@@ -48,6 +48,18 @@ export async function readImages(files: readonly File[], { room, limitMessage, m
   return { images, errors };
 }
 
+/** Leading bytes of each accepted format, base64-encoded. The declared type alone only reflects the file name. */
+const SIGNATURES: Record<string, string> = {
+  "image/png": "iVBORw0KGgo",
+  "image/jpeg": "/9j/",
+  "image/webp": "UklGR",
+  "image/gif": "R0lGOD",
+  "application/pdf": "JVBERi0",
+};
+
+export const matchesType = (data: string, type: string) =>
+  Object.hasOwn(SIGNATURES, type) && data.startsWith(`data:${type};base64,${SIGNATURES[type]}`);
+
 export const isImageData = (data: string) => /^data:image\/(png|jpeg|webp|gif);base64,/.test(data);
 export const isEvidenceData = (data: string) => isImageData(data) || data.startsWith("data:application/pdf;base64,");
 

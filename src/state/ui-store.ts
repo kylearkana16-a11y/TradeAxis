@@ -72,6 +72,7 @@ export const setUi = store.set;
 
 const THEME_KEY = "tradeaxis.theme";
 const SIDEBAR_KEY = "tradeaxis.sidebar-collapsed";
+const SIGNED_OUT_KEY = "tradeaxis.demo-signed-out";
 
 function remember(key: string, value: string) {
   try {
@@ -111,6 +112,18 @@ export function toggleSidebarCollapsed() {
   remember(SIDEBAR_KEY, String(sidebarCollapsed));
   applyPreferences({ sidebarCollapsed });
 }
+
+/**
+ * Demo sign-out only: there is no account, session or credential behind it. It hides the workspace in this
+ * browser until the owner returns, and keeps every saved record.
+ */
+export function setDemoSignedOut(signedOut: boolean) {
+  remember(SIGNED_OUT_KEY, String(signedOut));
+  document.documentElement.classList.toggle("axis-signed-out", signedOut);
+}
+
+/** The preferences script in layout.tsx restores this class before first paint. */
+export const isDemoSignedOut = () => document.documentElement.classList.contains("axis-signed-out");
 
 export const moveMonth = (delta: number) => setUi((s) => shiftMonth(s.year, s.month, delta));
 

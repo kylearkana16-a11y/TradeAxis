@@ -12,8 +12,8 @@ The owner approved V13 (`docs/design/TradeAxis_UI_Preview_V13.html`) as the fina
 | P1-P2D | Prop Firms and Finances | Complete, approved with deferred issues |
 | P1-P2E | Calendar and Journal | Complete, approved with deferred issues |
 | P1-P2F | Analytics and Strategies | Complete, approved with deferred issues |
-| P1-P2G | Certificates, Reports and Imports | Complete, awaiting owner review |
-| P1-P2H | Profile and Settings | Not started; profile store exists |
+| P1-P2G | Certificates, Reports and Imports | Complete, approved with deferred issues |
+| P1-P2H | Profile and Settings | Complete, awaiting owner review |
 | P1-P2I | Final visual verification | Not started |
 
 Each phase starts only when the owner authorizes it. Details: `docs/frontend-progress.md`.
@@ -21,7 +21,8 @@ Each phase starts only when the owner authorizes it. Details: `docs/frontend-pro
 ## Deferred from P1-P2D
 
 - Pending-to-received payout settlement.
-- Full browser regression after the finance test correction.
+
+Resolved: the full browser regression after the finance test correction.
 
 ## Deferred from P1-P2E
 
@@ -31,6 +32,12 @@ Each phase starts only when the owner authorizes it. Details: `docs/frontend-pro
 
 - Removing a saved strategy reference image.
 - Archiving a strategy.
+
+## Deferred from P1-P2G
+
+- MT5 CSV limitations: statements that list profit, commission and swap separately need a net P&L column first.
+- Imported trade corrections: imported trades cannot be edited or removed.
+- Saved PDF verification: the PDF saved from the report print window has not been checked.
 
 ## Deferred until frontend approval
 

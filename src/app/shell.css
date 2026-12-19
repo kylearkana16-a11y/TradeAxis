@@ -20,7 +20,18 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Demo sign-out: V13 hides the sidebar and top bar; saved links also hide the page until the redirect. */
+html.axis-signed-out .shell {
+  display: none;
+}
+
 /* V13 sets these inline. */
+.profile-card .photo-help {
+  font-size: 11px;
+}
+.profile-card .btn {
+  margin-top: 12px;
+}
 .cert-preview {
   width: 100%;
   max-height: 650px;

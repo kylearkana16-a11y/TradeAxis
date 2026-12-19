@@ -1,4 +1,4 @@
-import { ButtonLink } from "@/components/ui/button";
+import { ReturnToPreview } from "@/components/layout/return-to-preview";
 
 export default function SignedOutPage() {
   return (
@@ -11,9 +11,7 @@ export default function SignedOutPage() {
             This is a UI prototype, not an authenticated Supabase session. A real logout will be connected to
             authentication during application development.
           </p>
-          <ButtonLink variant="primary" href="/">
-            Return to preview
-          </ButtonLink>
+          <ReturnToPreview />
         </div>
       </div>
     </main>

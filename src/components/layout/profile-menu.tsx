@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { DropdownMenu } from "radix-ui";
 import type { TraderProfile } from "@/lib/domain/types";
-import { setUi } from "@/state/ui-store";
+import { setDemoSignedOut, setUi } from "@/state/ui-store";
 import { ProfilePhoto } from "./sidebar";
 
 /** Account control anchored to the sidebar footer. The menu opens upward, or sideways when collapsed. */
@@ -12,6 +12,10 @@ export function ProfileMenu({ profile, collapsed }: { profile: TraderProfile; co
   const open = (href: string) => {
     setUi({ mobileNavOpen: false });
     router.push(href);
+  };
+  const signOut = () => {
+    setDemoSignedOut(true);
+    open("/signed-out");
   };
   const placement = collapsed
     ? ({ side: "right", align: "end", sideOffset: 12 } as const)
@@ -37,7 +41,7 @@ export function ProfileMenu({ profile, collapsed }: { profile: TraderProfile; co
               <span className="simple-menu-icon" aria-hidden="true">⚙</span>Settings
             </button>
           </DropdownMenu.Item>
-          <DropdownMenu.Item asChild onSelect={() => open("/signed-out")}>
+          <DropdownMenu.Item asChild onSelect={signOut}>
             <button type="button">
               <span className="simple-menu-icon logout-icon" aria-hidden="true">↪</span>Log out
             </button>
