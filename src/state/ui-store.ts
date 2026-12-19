@@ -1,0 +1,120 @@
+import { DEMO_ALL_TIME_START, DEMO_MONTH_START, DEMO_TODAY, DEMO_WEEK_START, shiftMonth } from "@/lib/dates";
+import type { AccountScope, Period } from "@/lib/domain/types";
+import { createStore } from "./create-store";
+
+export type Theme = "light" | "dark";
+export type CalendarMode = "trading" | "cash" | "both";
+export type FinanceTab = "prop" | "pending" | "transfer" | "liveExpense" | "overhead";
+
+export interface ReportSettings {
+  scope: AccountScope;
+  from: string;
+  to: string;
+  strategyId: string;
+  maskLogins: boolean;
+  includeTrades: boolean;
+  includeCertificates: boolean;
+}
+
+export interface UiState {
+  theme: Theme;
+  sidebarCollapsed: boolean;
+  mobileNavOpen: boolean;
+  period: Period;
+  accountFilter: string;
+  /** Visible calendar month, zero-based. */
+  month: number;
+  year: number;
+  calendarMode: CalendarMode;
+  calendarScope: AccountScope;
+  overviewType: "prop" | "live";
+  overviewAccount: string;
+  accountTab: "all" | "prop" | "live";
+  financeTab: FinanceTab;
+  financeEntry: { open: boolean; accountId: string };
+  strategyNotice: { strategyId: string; text: string } | null;
+  report: ReportSettings;
+}
+
+/** View state that survives navigation between pages. Contains no financial records. */
+const store = createStore<UiState>({
+  theme: "light",
+  sidebarCollapsed: false,
+  mobileNavOpen: false,
+  period: "month",
+  accountFilter: "all",
+  month: 11,
+  year: 2026,
+  calendarMode: "trading",
+  calendarScope: "all",
+  overviewType: "prop",
+  overviewAccount: "all",
+  accountTab: "all",
+  financeTab: "prop",
+  financeEntry: { open: false, accountId: "" },
+  strategyNotice: null,
+  report: {
+    scope: "all",
+    from: DEMO_MONTH_START,
+    to: DEMO_TODAY,
+    strategyId: "all",
+    maskLogins: true,
+    includeTrades: false,
+    includeCertificates: false,
+  },
+});
+
+export const useUi = store.use;
+export const setUi = store.set;
+
+const THEME_KEY = "tradeaxis.theme";
+const SIDEBAR_KEY = "tradeaxis.sidebar-collapsed";
+
+function remember(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Storage unavailable: the preference lasts for this session only.
+  }
+}
+
+/** Mirrors theme and sidebar state onto <html>, where the stylesheet reads them. */
+function applyPreferences(patch: Partial<Pick<UiState, "theme" | "sidebarCollapsed">>) {
+  setUi(patch);
+  const { theme, sidebarCollapsed } = store.get();
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.classList.toggle("axis-collapsed", sidebarCollapsed);
+}
+
+export function hydratePreferences() {
+  try {
+    applyPreferences({
+      theme: localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light",
+      sidebarCollapsed: localStorage.getItem(SIDEBAR_KEY) === "true",
+    });
+  } catch {
+    // Storage unavailable: keep defaults.
+  }
+}
+
+export function toggleTheme() {
+  const theme = store.get().theme === "dark" ? "light" : "dark";
+  remember(THEME_KEY, theme);
+  applyPreferences({ theme });
+}
+
+export function toggleSidebarCollapsed() {
+  const sidebarCollapsed = !store.get().sidebarCollapsed;
+  remember(SIDEBAR_KEY, String(sidebarCollapsed));
+  applyPreferences({ sidebarCollapsed });
+}
+
+export const moveMonth = (delta: number) => setUi((s) => shiftMonth(s.year, s.month, delta));
+
+export const updateReport = (patch: Partial<ReportSettings>) => setUi((s) => ({ report: { ...s.report, ...patch } }));
+
+/** Points the report builder at the scope and period the owner is currently viewing. */
+export function prepareReport(scope: AccountScope, strategyId = "all") {
+  const starts: Record<Period, string> = { month: DEMO_MONTH_START, week: DEMO_WEEK_START, all: DEMO_ALL_TIME_START };
+  updateReport({ scope, strategyId, from: starts[store.get().period], to: DEMO_TODAY });
+}

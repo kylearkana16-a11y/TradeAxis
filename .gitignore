@@ -155,3 +155,9 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# TradeAxis
+next-env.d.ts
+test-results/
+playwright-report/
+artifacts/

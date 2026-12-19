@@ -1,0 +1,93 @@
+import type { Account, Trade } from "@/lib/domain/types";
+import { roundCents, sumBy } from "./money";
+
+export interface TradeStats {
+  net: number;
+  count: number;
+  wins: number;
+  losses: number;
+  breakEven: number;
+  /** Wins ÷ all closed trades, break-even included; null without trades. */
+  winRate: number | null;
+  /** Winning ÷ absolute losing P&L; null without losing trades. */
+  profitFactor: number | null;
+  averageWin: number | null;
+  averageLoss: number | null;
+  fees: number;
+}
+
+export function tradeStats(trades: readonly Trade[]): TradeStats {
+  const wins = trades.filter((t) => t.net > 0);
+  const losses = trades.filter((t) => t.net < 0);
+  const won = sumBy(wins, (t) => t.net);
+  const lost = sumBy(losses, (t) => t.net);
+  return {
+    net: sumBy(trades, (t) => t.net),
+    count: trades.length,
+    wins: wins.length,
+    losses: losses.length,
+    breakEven: trades.length - wins.length - losses.length,
+    winRate: trades.length ? (wins.length / trades.length) * 100 : null,
+    profitFactor: losses.length ? won / -lost : null,
+    averageWin: wins.length ? won / wins.length : null,
+    averageLoss: losses.length ? lost / losses.length : null,
+    fees: sumBy(trades, (t) => t.fees),
+  };
+}
+
+export const winLossText = (s: TradeStats) => `${s.wins} wins · ${s.losses} losses · ${s.breakEven} BE`;
+
+export interface DailyPoint {
+  date: string;
+  value: number;
+}
+
+/** Running total per active date. */
+export function cumulativeByDate<T extends { date: string }>(records: readonly T[], pick: (r: T) => number): DailyPoint[] {
+  const dates = [...new Set(records.map((r) => r.date))].sort();
+  let running = 0;
+  return dates.map((date) => {
+    running = roundCents(running + sumBy(records.filter((r) => r.date === date), pick));
+    return { date, value: running };
+  });
+}
+
+export interface SnapshotPoint {
+  date: string;
+  balance: number;
+  equity: number;
+}
+
+const ILLUSTRATIVE_FLOATING = [-120, 75, -180, 20, -60];
+
+/** Illustrative balance/equity path that ends on the latest account snapshot. Not broker-observed. */
+export function snapshotSeries(account: Account, trades: readonly Trade[]): SnapshotPoint[] {
+  const { balance, equity } = account;
+  if (balance == null || equity == null) return [];
+  const pnl = cumulativeByDate(trades, (t) => t.net);
+  if (!pnl.length) return [];
+  const opening = balance - pnl[pnl.length - 1].value;
+  return pnl.map(({ date, value }, i) => {
+    const floating = i === pnl.length - 1 ? equity - balance : ILLUSTRATIVE_FLOATING[i % ILLUSTRATIVE_FLOATING.length];
+    return { date, balance: opening + value, equity: opening + value + floating };
+  });
+}
+
+/** Peak-to-date decline in percent (zero or negative) for each snapshot. */
+export function drawdownSeries(points: readonly SnapshotPoint[]): number[] {
+  let peak = 0;
+  return points.map((p) => {
+    peak = Math.max(peak, p.equity);
+    return peak > 0 ? (p.equity / peak - 1) * 100 : 0;
+  });
+}
+
+export function maxDrawdown(points: readonly SnapshotPoint[]): number | null {
+  return points.length ? Math.abs(Math.min(0, ...drawdownSeries(points))) : null;
+}
+
+export const byDateDesc = <T extends { date: string }>(records: readonly T[]): T[] =>
+  [...records].sort((a, b) => b.date.localeCompare(a.date));
+
+export const monthsDesc = (records: readonly { date: string }[]): string[] =>
+  [...new Set(records.map((r) => r.date.slice(0, 7)))].sort().reverse();

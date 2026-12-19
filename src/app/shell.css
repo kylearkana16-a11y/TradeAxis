@@ -1,0 +1,16 @@
+/* Adapts V13 rules to links styled as buttons and to the Radix-positioned profile menu. */
+a:where(.btn) {
+  text-align: center;
+  text-decoration: none;
+}
+
+#sidebar .sidebar-profile-menu {
+  position: static;
+  width: var(--radix-dropdown-menu-trigger-width);
+}
+
+@media (min-width: 851px) {
+  html.axis-collapsed #sidebar .sidebar-profile-menu {
+    width: 170px;
+  }
+}

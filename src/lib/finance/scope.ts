@@ -1,0 +1,35 @@
+import { DEMO_MONTH, DEMO_WEEK_START } from "@/lib/dates";
+import { isLive, isProp, type Account, type AccountScope, type Period } from "@/lib/domain/types";
+
+interface Scoped {
+  date: string;
+  account: string;
+}
+
+export function inPeriod<T extends Scoped>(records: readonly T[], period: Period): T[] {
+  return records.filter(
+    (r) => period === "all" || (r.date.startsWith(DEMO_MONTH) && (period !== "week" || r.date >= DEMO_WEEK_START)),
+  );
+}
+
+export function accountsInScope(accounts: readonly Account[], scope: AccountScope): Account[] {
+  return accounts.filter(
+    (a) => scope === "all" || (scope === "prop" ? isProp(a) : scope === "live" ? isLive(a) : a.id === scope),
+  );
+}
+
+export function forAccounts<T extends Scoped>(records: readonly T[], accounts: readonly Account[]): T[] {
+  const ids = new Set(accounts.map((a) => a.id));
+  return records.filter((r) => ids.has(r.account));
+}
+
+export function scopeLabel(accounts: readonly Account[], scope: AccountScope): string {
+  if (scope === "all") return "All accounts";
+  if (scope === "prop") return "Prop firm accounts";
+  if (scope === "live") return "Live trading accounts";
+  return accounts.find((a) => a.id === scope)?.label ?? "Account";
+}
+
+export function firmNames(accounts: readonly Account[]): string[] {
+  return [...new Set(accounts.filter(isProp).map((a) => a.name))];
+}

@@ -1,0 +1,114 @@
+import { useMemo } from "react";
+import type { Account, CashRecord, Certificate, JournalEntry, Strategy, TraderProfile } from "@/lib/domain/types";
+import { attributeTrades, defaultAssignments } from "@/lib/finance/attribution";
+import { fixtureAccounts } from "@/lib/fixtures/accounts";
+import { fixtureCash } from "@/lib/fixtures/cash";
+import { fixtureProfile } from "@/lib/fixtures/profile";
+import { fixtureStrategies } from "@/lib/fixtures/strategies";
+import { fixtureTrades } from "@/lib/fixtures/trades";
+import { browserRepository as repository, type WorkspaceRecords } from "@/lib/storage/workspace-repository";
+import { createStore } from "./create-store";
+
+interface WorkspaceState extends WorkspaceRecords {
+  hydrated: boolean;
+  storageAvailable: boolean;
+}
+
+/** `accounts` and `cash` here hold only owner-entered records; fixtures are merged in useWorkspace. */
+const store = createStore<WorkspaceState>({
+  accounts: [],
+  cash: [],
+  strategies: fixtureStrategies,
+  assignments: {},
+  attribution: {},
+  journal: {},
+  certificates: [],
+  profile: fixtureProfile,
+  hydrated: false,
+  storageAvailable: true,
+});
+
+export function hydrateWorkspace() {
+  if (store.get().hydrated) return;
+  const { records, available } = repository.load();
+  if (!records.strategies?.length) delete records.strategies;
+  store.set({
+    ...records,
+    profile: { ...fixtureProfile, ...records.profile },
+    hydrated: true,
+    storageAvailable: available,
+  });
+}
+
+export function useWorkspace() {
+  const state = store.use();
+  return useMemo(() => {
+    const accounts = [...fixtureAccounts, ...state.accounts];
+    return {
+      ...state,
+      accounts,
+      cash: [...fixtureCash, ...state.cash],
+      trades: attributeTrades(fixtureTrades, state.attribution, state.strategies),
+      assignments: { ...defaultAssignments(accounts, fixtureTrades), ...state.assignments },
+    };
+  }, [state]);
+}
+
+export type Workspace = ReturnType<typeof useWorkspace>;
+
+export const emptyJournal: JournalEntry = { notes: "", lesson: "", images: [] };
+
+/** Updates memory first, then storage. Returns whether the change was stored. */
+function commit(patch: Partial<WorkspaceRecords>): boolean {
+  const storageAvailable = repository.save(patch);
+  store.set({ ...patch, storageAvailable });
+  return storageAvailable;
+}
+
+export const newId = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+export function addAccount(account: Account, records: CashRecord[], strategyIds: string[]): boolean {
+  const { accounts, cash, assignments } = store.get();
+  return commit({
+    accounts: [...accounts, account],
+    cash: [...cash, ...records],
+    assignments: { ...assignments, [account.id]: strategyIds },
+  });
+}
+
+export const addCashRecord = (record: CashRecord) => commit({ cash: [...store.get().cash, record] });
+
+export const assignStrategies = (accountId: string, strategyIds: string[]) =>
+  commit({ assignments: { ...store.get().assignments, [accountId]: strategyIds } });
+
+/** Saves a strategy and the exact set of accounts planned for it. Trade attribution is untouched. */
+export function saveStrategy(strategy: Strategy, accountIds: string[], workspace: Workspace): boolean {
+  const { strategies } = store.get();
+  const exists = strategies.some((s) => s.id === strategy.id);
+  const assignments = Object.fromEntries(
+    workspace.accounts.map((a) => {
+      const others = (workspace.assignments[a.id] ?? []).filter((id) => id !== strategy.id);
+      return [a.id, accountIds.includes(a.id) ? [...others, strategy.id] : others];
+    }),
+  );
+  return commit({
+    strategies: exists ? strategies.map((s) => (s.id === strategy.id ? strategy : s)) : [...strategies, strategy],
+    assignments,
+  });
+}
+
+export const attributeTrade = (tradeId: string, strategyId: string | null) =>
+  commit({ attribution: { ...store.get().attribution, [tradeId]: strategyId } });
+
+export function updateJournal(tradeId: string, change: (entry: JournalEntry) => JournalEntry): boolean {
+  const { journal } = store.get();
+  return commit({ journal: { ...journal, [tradeId]: change(journal[tradeId] ?? emptyJournal) } });
+}
+
+export const saveProfile = (patch: Partial<TraderProfile>) => commit({ profile: { ...store.get().profile, ...patch } });
+
+export const addCertificate = (certificate: Certificate) =>
+  commit({ certificates: [...store.get().certificates, certificate] });
+
+export const removeCertificate = (id: string) =>
+  commit({ certificates: store.get().certificates.filter((c) => c.id !== id) });

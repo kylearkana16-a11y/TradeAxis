@@ -1,0 +1,76 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const PAGES = [
+  ["Accounts", "/accounts"], ["Prop Firms", "/prop-firms"], ["Finances", "/finances"], ["Calendar", "/calendar"],
+  ["Journal", "/journal"], ["Analytics", "/analytics"], ["Strategies", "/strategies"], ["Reports", "/reports"],
+  ["Certificates", "/certificates"], ["Imports", "/imports"], ["Overview", "/"],
+];
+
+const sidebarWidth = (page: Page) => page.locator("#sidebar").evaluate((el) => el.getBoundingClientRect().width);
+let problems: string[];
+
+test.beforeEach(({ page }) => {
+  problems = [];
+  page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
+  page.on("pageerror", (e) => problems.push(e.message));
+  page.on("request", (r) => {
+    if (/^(https?|wss?):/.test(r.url()) && new URL(r.url()).hostname !== "localhost") problems.push(`external request: ${r.url()}`);
+  });
+});
+test.afterEach(() => expect(problems).toEqual([]));
+
+test("sidebar navigation reaches every section", async ({ page }) => {
+  await page.goto("/");
+  for (const [name, path] of PAGES) {
+    const link = page.locator("#sidebar").getByRole("link", { name, exact: true });
+    await link.click();
+    await expect(page).toHaveURL(path);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
+    await expect(link).toHaveAttribute("aria-current", "page");
+  }
+});
+
+test("theme and sidebar collapse persist across reloads", async ({ page }) => {
+  await page.goto("/");
+  const expanded = await sidebarWidth(page);
+  await page.getByRole("button", { name: "Switch to dark mode" }).click();
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await expect.poll(() => sidebarWidth(page)).toBe(64);
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect.poll(() => sidebarWidth(page)).toBe(64);
+  await page.getByRole("button", { name: "Switch to light mode" }).click();
+  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect.poll(() => sidebarWidth(page)).toBe(expanded);
+});
+
+test("profile menu sits at the sidebar bottom and opens upward", async ({ page }) => {
+  await page.goto("/");
+  const trigger = page.getByRole("button", { name: "Trader account menu" });
+  await trigger.click();
+  const menu = page.getByRole("menu");
+  const [above, anchor] = [await menu.boundingBox(), await trigger.boundingBox()];
+  expect(above!.y + above!.height).toBeLessThanOrEqual(anchor!.y);
+  expect(anchor!.y).toBeGreaterThan(800);
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await trigger.click();
+  await page.getByRole("menuitem", { name: "Settings" }).click();
+  await expect(page).toHaveURL("/settings?tab=profile");
+  await trigger.click();
+  await page.getByRole("menuitem", { name: "Log out" }).click();
+  await page.getByRole("link", { name: "Return to preview" }).click();
+  await expect(page).toHaveURL("/");
+});
+
+test("mobile navigation opens, navigates and closes without overflow", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await expect(page.locator("#sidebar")).toBeInViewport();
+  await page.getByRole("link", { name: "Journal" }).click();
+  await expect(page).toHaveURL("/journal");
+  await expect(page.locator("#sidebar")).not.toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});

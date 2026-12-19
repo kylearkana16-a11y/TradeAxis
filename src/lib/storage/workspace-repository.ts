@@ -1,0 +1,62 @@
+import type {
+  Account,
+  CashRecord,
+  Certificate,
+  JournalEntry,
+  Strategy,
+  StrategyAssignments,
+  TradeAttribution,
+  TraderProfile,
+} from "@/lib/domain/types";
+
+/** Owner-entered data layered on top of the synthetic fixtures. */
+export interface WorkspaceRecords {
+  accounts: Account[];
+  cash: CashRecord[];
+  strategies: Strategy[];
+  assignments: StrategyAssignments;
+  attribution: TradeAttribution;
+  journal: Record<string, JournalEntry>;
+  certificates: Certificate[];
+  profile: TraderProfile;
+}
+
+/**
+ * Persistence boundary. The preview uses browser storage; a backend
+ * implementation can replace it without touching the UI.
+ */
+export interface WorkspaceRepository {
+  load(): { records: Partial<WorkspaceRecords>; available: boolean };
+  /** Returns false when the records could not be stored. */
+  save(records: Partial<WorkspaceRecords>): boolean;
+}
+
+const PREFIX = "tradeaxis.preview.";
+const LISTS = ["accounts", "cash", "strategies", "certificates"];
+const MAPS = ["assignments", "attribution", "journal", "profile"];
+
+export const browserRepository: WorkspaceRepository = {
+  load() {
+    const records: Record<string, unknown> = {};
+    let available = true;
+    for (const key of [...LISTS, ...MAPS]) {
+      try {
+        const raw = localStorage.getItem(PREFIX + key);
+        if (!raw) continue;
+        const value: unknown = JSON.parse(raw);
+        if (value && typeof value === "object" && Array.isArray(value) === LISTS.includes(key)) records[key] = value;
+      } catch {
+        available = false;
+      }
+    }
+    return { records: records as Partial<WorkspaceRecords>, available };
+  },
+  save(records) {
+    try {
+      for (const [key, value] of Object.entries(records)) localStorage.setItem(PREFIX + key, JSON.stringify(value));
+      return true;
+    } catch {
+      return false;
+    }
+  },
+};

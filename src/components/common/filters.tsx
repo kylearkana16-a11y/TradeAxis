@@ -1,0 +1,65 @@
+"use client";
+
+import type { ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { NativeSelect, type SelectOption } from "@/components/ui/native-select";
+import type { Account, Period, Trade } from "@/lib/domain/types";
+import { downloadText, toCsv } from "@/lib/files";
+import { strategyName } from "@/lib/finance/attribution";
+import { setUi, useUi } from "@/state/ui-store";
+import { useWorkspace } from "@/state/workspace-store";
+
+const PERIODS: SelectOption[] = [
+  { value: "month", label: "This month" },
+  { value: "week", label: "This week" },
+  { value: "all", label: "All time" },
+];
+
+export function PeriodSelect({ label }: { label: string }) {
+  const { period } = useUi();
+  return <NativeSelect aria-label={label} value={period} options={PERIODS} onValueChange={(v) => setUi({ period: v as Period })} />;
+}
+
+/** Account options with the login appended, e.g. "Alpha Pro 50K · #87041026". */
+export const accountOptions = (accounts: readonly Account[], allLabel?: string): SelectOption[] => [
+  ...(allLabel ? [{ value: "all", label: allLabel }] : []),
+  ...accounts.map((a) => ({ value: a.id, label: `${a.label} · #${a.login}` })),
+];
+
+/** Period, account and CSV controls shared by the portfolio-wide pages. */
+export function PageFilters({ trades, withAccount = true, fileName = "axis-synthetic-trades.csv", children }: {
+  /** Trades currently in view; these are what Export writes. */
+  trades: readonly Trade[];
+  withAccount?: boolean;
+  fileName?: string;
+  children?: ReactNode;
+}) {
+  const { accountFilter } = useUi();
+  const { accounts, strategies } = useWorkspace();
+  const exportTrades = () =>
+    downloadText(
+      toCsv([
+        ["date", "execution_id", "account", "symbol", "strategy", "direction", "net_pnl_usd"],
+        ...trades.map((t) => [t.date, t.id, t.account, t.symbol, strategyName(strategies, t.strategyId), t.direction, t.net]),
+      ]),
+      "text/csv;charset=utf-8",
+      fileName,
+    );
+  return (
+    <div className="filters">
+      <PeriodSelect label="Date range" />
+      {withAccount && (
+        <NativeSelect
+          aria-label="Account filter"
+          value={accountFilter}
+          options={[{ value: "all", label: "All accounts" }, ...accounts.map((a) => ({ value: a.id, label: a.label }))]}
+          onValueChange={(v) => setUi({ accountFilter: v })}
+        />
+      )}
+      <Button title="Export filtered synthetic trades" onClick={exportTrades}>
+        ↓ Export
+      </Button>
+      {children}
+    </div>
+  );
+}

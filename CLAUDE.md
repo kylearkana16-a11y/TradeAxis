@@ -1,0 +1,146 @@
+# TradeAxis — Project Instructions
+
+## STRICT TOKEN MODE V2
+
+These rules apply to every future task in this repository.
+
+- One phase, one focused objective.
+- Work only within the explicitly authorized scope.
+- Zero subagents unless the owner authorizes them.
+- No full repository audits unless explicitly requested.
+- Use targeted searches and relevant line ranges.
+- Never repeatedly read entire files.
+- Never repeatedly read all project documentation.
+- Read docs/frontend-progress.md when resuming work.
+- Inspect only files necessary for the current task.
+- Reuse existing components, utilities and services.
+- Do not rebuild completed functionality.
+- Avoid duplicate tool calls and repeated inspections.
+- Keep terminal output concise.
+- Suppress verbose successful command output when safe.
+- Preserve full relevant error details when debugging.
+- Run focused tests for the current phase.
+- Run typecheck and build at appropriate checkpoints.
+- Do not repeatedly run successful checks without
+  relevant code changes.
+- Do not run full visual regression during every phase.
+- Do not generate unnecessary documentation.
+- Do not provide lengthy progress narration.
+- Do not explain routine implementation decisions.
+- Final reports must not exceed 300 words.
+- Never fabricate test results or verification evidence.
+
+## Context Management
+
+- Target 20k–40k context tokens per focused phase
+  where practical.
+- This is a working target, not a guaranteed hard limit.
+- If context grows excessively, stop expanding scope.
+- Save a concise checkpoint before context compaction
+  or starting a fresh session.
+- Continue from the checkpoint instead of reconstructing
+  the entire conversation.
+- Do not automatically start another phase.
+- Stop after completing the authorized phase.
+
+## Design Authority
+
+TradeAxis_UI_Preview_V13.html is the final approved
+visual and interactive reference.
+
+- Reproduce the V13 layout faithfully.
+- Do not redesign or reinterpret the approved UI.
+- Read only the relevant reference sections.
+- Preserve typography, colors, spacing and alignment.
+- Preserve navigation and component placement.
+- Preserve light and dark modes.
+- Preserve responsive behavior.
+- Use shadcn/ui with V13-specific styling.
+- Do not introduce generic component-library styling.
+- Keep the interface clean and minimalistic.
+- Metric cards use short labels and values.
+- Avoid unnecessary descriptions, badges and decorations.
+- Retain essential warnings and data limitations.
+- Trader profile stays at the bottom of the sidebar.
+- Overview displays one finance section at a time.
+- Account choices follow the selected finance type.
+- Dedicated account and strategy pages must remain
+  full-page views.
+
+## Engineering Standards
+
+- Next.js App Router and TypeScript.
+- Tailwind CSS and shadcn/ui.
+- Reusable components before new components.
+- Server Components by default.
+- Client Components only where interaction requires them.
+- Separate UI, fixtures, state and future backend services.
+- No monolithic HTML implementation.
+- No iframe-based application.
+- No unnecessary dependencies.
+- Do not modify existing test expectations to hide failures.
+- Fix root causes, not symptoms.
+
+## Financial Integrity
+
+- Trading P&L and business cash flow remain separate.
+- Net prop cash equals received payouts plus received
+  refunds minus paid prop expenses.
+- Prop ROI equals net prop cash divided by paid expenses
+  multiplied by 100.
+- Zero paid expenses returns N/A.
+- Pending payouts are not received cash.
+- Funded allocation is not personal cash.
+- Broker deposits are not trading profit.
+- Never silently combine different currencies.
+- Preserve failed challenge costs and history.
+- Strategy assignment does not automatically attribute
+  trades to a strategy.
+- Unclassified trades remain Unassigned.
+- Do not fabricate missing financial values.
+
+## Security and Backend Boundaries
+
+- Supabase PostgreSQL and Supabase Auth.
+- Prisma is the sole migration authority.
+- Approved Supabase project:
+  sojvleebwyeuzuskeufw
+- Never expose credentials or secrets.
+- Never use real financial records as test fixtures.
+- No fake production authentication.
+- No database or migration changes without authorization.
+- No remote Supabase access during frontend-only phases.
+- No real broker connections during frontend-only phases.
+- No automatic trade execution.
+- Synthetic demo data must remain distinguishable
+  from production data.
+
+## Git and Release Rules
+
+- Verify repository and Git status before editing.
+- Preserve existing owner changes.
+- Never discard unrelated work.
+- Never use git reset --hard or git clean -fd.
+- Stage only explicitly reviewed files.
+- Commit verified phase changes locally.
+- Never push without owner approval.
+- Never deploy without owner approval.
+- A completed phase requires a clean working tree.
+- If unfinished or unrelated changes prevent a clean
+  working tree, report BLOCKED rather than discarding them.
+
+## Final Report Format
+
+Report only:
+- Phase
+- Completed work
+- Changed files
+- Validation results
+- Remaining issues
+- Commit SHA
+- Git status
+- Exact final status
+
+Maximum 300 words.
+Do not include unsolicited recommendations.
+Stop after the final report.

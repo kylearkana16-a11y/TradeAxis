@@ -1,0 +1,129 @@
+export type AccountType = "Prop Funded" | "Prop Evaluation" | "Personal Live";
+export type AccountStatus = "Active" | "Breached" | "Created";
+
+export interface Account {
+  id: string;
+  /** Prop firm or broker display name. */
+  name: string;
+  label: string;
+  type: AccountType;
+  status: AccountStatus;
+  /** Nominal allocation in USD. Never personal capital. */
+  size: number | null;
+  equity: number | null;
+  balance: number | null;
+  /** Short code shown in the firm icon. */
+  code: string;
+  login: string;
+  broker: string;
+  server: string;
+  platform: "MT5";
+  observedAt: string | null;
+}
+
+export interface Trade {
+  id: string;
+  date: string;
+  account: string;
+  symbol: string;
+  /** Strategy recorded at source; owners may re-attribute it (see TradeAttribution). */
+  strategyId: string | null;
+  direction: "Buy" | "Sell";
+  /** Realized net P&L in USD, after `fees`. */
+  net: number;
+  fees: number;
+}
+
+/**
+ * Cash groups are deliberately distinct from trading P&L:
+ * - expense / payout / refund: settled prop business cash
+ * - pending: payout not yet received, excluded from every received total
+ * - transfer: personal broker deposits and withdrawals
+ * - liveExpense: costs of a personal live account, excluding execution fees
+ * - overhead: general operating expenses
+ */
+export type CashGroup = "expense" | "payout" | "refund" | "pending" | "transfer" | "liveExpense" | "overhead";
+export type CashStatus = "Paid" | "Received" | "Pending" | "Settled";
+
+export interface CashRecord {
+  id: string;
+  date: string;
+  account: string;
+  kind: string;
+  group: CashGroup;
+  /** Unsigned USD amount; the sign comes from `group` and `kind`. */
+  amount: number;
+  status: CashStatus;
+  source: "Synthetic" | "Manual preview";
+  reference?: string;
+}
+
+export interface StoredImage {
+  name: string;
+  data: string;
+}
+
+export interface Strategy {
+  id: string;
+  name: string;
+  description: string;
+  instruments: string;
+  timeframe: string;
+  rr: string;
+  target: string;
+  maxTrades: string;
+  risk: string;
+  breakEven: string;
+  entry: string;
+  exit: string;
+  session: string;
+  images: StoredImage[];
+}
+
+/** Account id -> planned strategy ids. A plan only; it never classifies trades. */
+export type StrategyAssignments = Record<string, string[]>;
+/** Trade id -> its single primary strategy, or null for Unassigned. */
+export type TradeAttribution = Record<string, string | null>;
+
+export interface JournalImage extends StoredImage {
+  id: string;
+  source: string;
+  category: string;
+  time: string;
+}
+
+export interface JournalEntry {
+  notes: string;
+  lesson: string;
+  images: JournalImage[];
+}
+
+export interface Certificate {
+  id: string;
+  title: string;
+  type: string;
+  account: string;
+  date: string;
+  notes: string;
+  filename: string;
+  mime: string;
+  data: string;
+}
+
+export interface TraderProfile {
+  name: string;
+  email: string;
+  displayName: string;
+  bio: string;
+  country: string;
+  style: string;
+  timezone: string;
+  photo: string;
+}
+
+export type Period = "month" | "week" | "all";
+/** "all", "prop", "live", or a specific account id. */
+export type AccountScope = string;
+
+export const isLive = (account: Account) => account.type === "Personal Live";
+export const isProp = (account: Account) => !isLive(account);
