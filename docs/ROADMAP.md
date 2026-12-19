@@ -13,16 +13,14 @@ The owner approved V13 (`docs/design/TradeAxis_UI_Preview_V13.html`) as the fina
 | P1-P2E | Calendar and Journal | Complete, approved with deferred issues |
 | P1-P2F | Analytics and Strategies | Complete, approved with deferred issues |
 | P1-P2G | Certificates, Reports and Imports | Complete, approved with deferred issues |
-| P1-P2H | Profile and Settings | Complete, awaiting owner review |
-| P1-P2I | Final visual verification | Not started |
+| P1-P2H | Profile and Settings | Complete, approved |
+| P1-P2I | Final frontend closeout and verification | Complete, awaiting owner review |
 
 Each phase starts only when the owner authorizes it. Details: `docs/frontend-progress.md`.
 
 ## Deferred from P1-P2D
 
-- Pending-to-received payout settlement.
-
-Resolved: the full browser regression after the finance test correction.
+Resolved: the full browser regression after the finance test correction, and pending-to-received payout settlement (P1-P2I).
 
 ## Deferred from P1-P2E
 
@@ -30,18 +28,29 @@ Resolved: the full browser regression after the finance test correction.
 
 ## Deferred from P1-P2F
 
-- Removing a saved strategy reference image.
-- Archiving a strategy.
+- Archiving a strategy: recommendation in `docs/strategy-lifecycle.md`, awaiting an owner decision.
+
+Resolved in P1-P2I: removing a saved strategy reference image.
 
 ## Deferred from P1-P2G
 
 - MT5 CSV limitations: statements that list profit, commission and swap separately need a net P&L column first.
 - Imported trade corrections: imported trades cannot be edited or removed.
-- Saved PDF verification: the PDF saved from the report print window has not been checked.
+
+Resolved in P1-P2I: saved PDF verification.
 
 ## Deferred until frontend approval
 
-Authentication, database integration and all backend functionality. These gates still apply when that work begins:
+Authentication, database integration and all backend functionality, including:
+
+- Permanent private file storage for certificates, screenshots and strategy images.
+- MT5 CSV compatibility.
+- Imported trade correction and audit history.
+- Financial rounding policy (half-cent averages differ from V13 by 1 cent).
+- Repository reconciliation with the server commit `db1b2f3`.
+- Production authentication and persistence.
+
+These gates still apply when that work begins:
 
 - Supabase PostgreSQL and Auth, with Prisma as the sole migration authority.
 - No migration, remote database access, broker connection, push or deployment without owner authorization.

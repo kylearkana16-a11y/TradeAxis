@@ -146,6 +146,9 @@ test("reports export CSV, HTML and a print layout", async ({ page, context }) =>
   const printed = await popup;
   await expect(printed.getByRole("heading", { name: "Trading Portfolio Report" })).toBeVisible();
   await expect(printed.locator("aside, button")).toHaveCount(0);
+  // Browsers drop backgrounds in print by default, which would leave the monthly bars blank.
+  await printed.emulateMedia({ media: "print" });
+  await expect(printed.locator(".report-section").nth(1).locator("tbody td div div div").first()).toHaveCSS("print-color-adjust", "exact");
   await printed.close();
 
   await page.getByLabel("Mask account login numbers").uncheck();

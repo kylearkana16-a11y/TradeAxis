@@ -72,3 +72,7 @@ html.axis-signed-out .shell {
 .portfolio-report-options .full {
   grid-column: 1/-1;
 }
+/* Saved reference images in the strategy form do not open a viewer. */
+.strat-saved-image {
+  cursor: default;
+}

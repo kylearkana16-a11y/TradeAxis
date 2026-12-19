@@ -90,6 +90,39 @@ test("creating a strategy assigns accounts without claiming their trades", async
   await expect(page.getByRole("img", { name: "setup.png" })).toBeVisible();
 });
 
+test("saved reference images can be removed without changing the rest of the strategy", async ({ page }) => {
+  await open(page, "/strategies");
+  await page.getByRole("button", { name: "Edit SNR" }).click();
+  await page.getByLabel("Reference chart images (optional)").setInputFiles([
+    { name: "one.png", mimeType: "image/png", buffer: PNG },
+    { name: "two.png", mimeType: "image/png", buffer: PNG },
+  ]);
+  await page.getByRole("button", { name: "Save strategy" }).click();
+  await expect(page).toHaveURL("/strategies/snr");
+  const saved = () =>
+    page.evaluate(() => ({
+      strategies: JSON.parse(localStorage.getItem("tradeaxis.preview.strategies")!) as { id: string; images: { name: string }[] }[],
+      assignments: localStorage.getItem("tradeaxis.preview.assignments"),
+    }));
+  const before = await saved();
+
+  await open(page, "/strategies");
+  await page.getByRole("button", { name: "Edit SNR" }).click();
+  await page.getByRole("button", { name: "Remove one.png" }).click();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  expect(await saved()).toEqual(before);
+
+  await page.getByRole("button", { name: "Edit SNR" }).click();
+  await page.getByRole("button", { name: "Remove one.png" }).click();
+  await expect(page.getByText("1 image will be removed when you save.")).toBeVisible();
+  await page.getByRole("button", { name: "Save strategy" }).click();
+  await expect(page).toHaveURL("/strategies/snr");
+  const strategies = before.strategies.map((s) => (s.id === "snr" ? { ...s, images: s.images.filter((i) => i.name === "two.png") } : s));
+  expect(await saved()).toEqual({ ...before, strategies });
+  await page.getByRole("button", { name: "Strategy rules" }).click();
+  await expect(page.locator(".strategy-images img")).toHaveCount(1);
+});
+
 test("editing changes the playbook and assignments but keeps tagged history", async ({ page }) => {
   await open(page, "/strategies");
   const before = await card(page, "SNR").innerText();
@@ -134,6 +167,8 @@ test("strategy calendar, day and journal links return to where they were opened"
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("SNR · 2026-12-01");
   await expect(metrics(page).first()).toHaveText("+$180.00");
   await page.getByRole("button", { name: "Open journal for T-1001" }).click();
+  // The day page has a link of the same name, so wait until the journal has replaced it.
+  await expect(page).toHaveURL(/\/journal\/T-1001/);
   await page.getByRole("link", { name: "‹ Back to strategy" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("SNR · 2026-12-01");
   await page.getByRole("link", { name: "‹ Back to strategy" }).click();

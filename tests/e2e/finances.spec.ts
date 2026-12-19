@@ -139,6 +139,60 @@ test("an account page opens the form for that account and live cash stays separa
   await expect(page.locator(".ov-finance-box .metric-val")).toHaveText(["$500.00", "$120.00", "$15.00", "+$380.00"]);
 });
 
+test("a pending payout is marked received once, with its history, on every page", async ({ page }) => {
+  await open(page, "/finances");
+  await tab(page, "Pending payouts");
+  await page.getByRole("button", { name: "Mark payout of $750.00 received" }).click();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(ledger(page)).toContainText("Pending");
+  await page.getByRole("button", { name: "Mark payout of $750.00 received" }).click();
+  await page.getByLabel("Received date").fill("2026-12-17");
+  await page.getByRole("button", { name: "Confirm received" }).click();
+  await expect(page.getByText("Enter a received date from 2026-12-18 to 2026-12-19.")).toBeVisible();
+  await page.getByLabel("Received date").fill("2026-12-19");
+  await page.getByRole("button", { name: "Confirm received" }).click();
+  await expect(page.getByText("Payout marked received.")).toBeVisible();
+
+  const totals = ["$1,245.00", "$3,000.00", "+$1,854.00", "148.9%"];
+  await expect(metrics(page)).toHaveText(totals);
+  await expect(ledger(page).first()).toContainText("2026-12-19");
+  await expect(ledger(page).first()).toContainText("Pending since 2026-12-18");
+  await tab(page, "Pending payouts");
+  await expect(ledger(page)).toHaveText("No matching financial entries.");
+
+  await page.reload();
+  await page.getByLabel("Date range").selectOption("all");
+  await expect(metrics(page)).toHaveText(totals);
+  await navigate(page, "Prop Firms");
+  await expect(metrics(page)).toHaveText(totals);
+  await navigate(page, "Overview");
+  await expect(page.locator(".ov-finance-box .metric-val")).toHaveText(totals);
+  await open(page, "/accounts/acg?tab=cash");
+  await expect(page.locator(".v7-metrics .metric-val")).toHaveText(["$149.00", "$3,000.00", "+$2,851.00", "1913.4%"]);
+  await expect(page.getByRole("group", { name: /\$0\.00 pending, excluded/ })).toBeVisible();
+  await expect(page.locator(".account-summary .metric-val").last()).toHaveText("+$868.68");
+  await open(page, "/calendar/2026-12-18");
+  await expect(page.locator("main")).not.toContainText("Pending since");
+  await open(page, "/calendar/2026-12-19");
+  await expect(page.locator("main")).toContainText("Pending since 2026-12-18");
+});
+
+test("a payout that was already recorded is linked, not counted twice", async ({ page }) => {
+  await open(page, "/finances");
+  const totals = ["$1,245.00", "$3,000.00", "+$1,854.00", "148.9%"];
+  page.once("dialog", (d) => d.accept());
+  await addRecord(page, "acg", "Payout received", "750", "Wire 12");
+  await expect(metrics(page)).toHaveText(totals);
+  await tab(page, "Pending payouts");
+  await page.getByRole("button", { name: "Mark payout of $750.00 received" }).click();
+  await expect(page.getByLabel("Received cash").locator("option:checked")).toHaveText("Already recorded on 2026-12-19 · Wire 12");
+  await page.getByRole("button", { name: "Confirm received" }).click();
+  await expect(metrics(page)).toHaveText(totals);
+  await expect(ledger(page).filter({ hasText: "Pending since 2026-12-18" })).toHaveCount(1);
+  await tab(page, "Pending payouts");
+  await expect(ledger(page)).toHaveText("No matching financial entries.");
+});
+
 test("mobile layouts do not overflow", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   for (const path of ["/prop-firms", "/finances"]) {

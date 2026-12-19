@@ -1,6 +1,7 @@
 import { useMemo } from "react";
-import type { Account, CashRecord, Certificate, JournalEntry, Strategy, Trade, TraderProfile } from "@/lib/domain/types";
+import type { Account, CashRecord, Certificate, JournalEntry, Settlement, Strategy, Trade, TraderProfile } from "@/lib/domain/types";
 import { attributeTrades, defaultAssignments } from "@/lib/finance/attribution";
+import { applySettlements } from "@/lib/finance/settlement";
 import { fixtureAccounts } from "@/lib/fixtures/accounts";
 import { fixtureCash } from "@/lib/fixtures/cash";
 import { fixtureProfile } from "@/lib/fixtures/profile";
@@ -21,6 +22,7 @@ interface WorkspaceState extends WorkspaceRecords {
 const store = createStore<WorkspaceState>({
   accounts: [],
   cash: [],
+  settlements: {},
   trades: [],
   strategies: fixtureStrategies,
   assignments: {},
@@ -52,7 +54,7 @@ export function useWorkspace() {
     return {
       ...state,
       accounts,
-      cash: [...fixtureCash, ...state.cash],
+      cash: applySettlements([...fixtureCash, ...state.cash], state.settlements),
       trades: attributeTrades([...fixtureTrades, ...state.trades], state.attribution, state.strategies),
       assignments: { ...defaultAssignments(accounts, fixtureTrades), ...state.assignments },
     };
@@ -84,6 +86,12 @@ export function addAccount(account: Account, records: CashRecord[], strategyIds:
 }
 
 export const addCashRecord = (record: CashRecord) => commit({ cash: [...store.get().cash, record] });
+
+/** Records when a pending payout was received. One settled in another tab is read back first and keeps its receipt. */
+export function settlePayout(pendingId: string, settlement: Settlement): boolean {
+  const saved = repository.load().records.settlements;
+  return commit({ settlements: { [pendingId]: settlement, ...store.get().settlements, ...saved } });
+}
 
 /**
  * Adds reviewed trades and never changes an existing one. Trades imported in another tab are read back

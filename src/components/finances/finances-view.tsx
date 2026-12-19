@@ -6,12 +6,14 @@ import { LedgerTable } from "@/components/common/ledger-table";
 import { PropCashMetrics } from "@/components/common/metrics";
 import { Notice, PageFooter, PageHeader, PanelHead, SectionTitle, Tabs } from "@/components/common/primitives";
 import { Button } from "@/components/ui/button";
+import type { CashRecord } from "@/lib/domain/types";
 import { propCash } from "@/lib/finance/cash";
 import { ledgerRecords } from "@/lib/finance/records";
 import { accountsInScope, forAccounts, inPeriod } from "@/lib/finance/scope";
 import { setUi, useUi } from "@/state/ui-store";
 import { useWorkspace } from "@/state/workspace-store";
 import { FinancialRecordForm } from "./financial-record-form";
+import { SettlePayoutForm } from "./settle-payout-form";
 
 const TABS = [
   ["prop", "Prop ledger"],
@@ -25,9 +27,18 @@ export function FinancesView() {
   const { period, accountFilter, financeTab, financeEntry } = useUi();
   const { accounts, trades, cash, storageAvailable } = useWorkspace();
   const [message, setMessage] = useState("");
+  const [settlingId, setSettlingId] = useState<string | null>(null);
+  const settling = cash.find((r) => r.id === settlingId && r.group === "pending");
   const shown = accountsInScope(accounts, accountFilter);
   const records = forAccounts(inPeriod(cash, period), shown);
   const setEntry = (patch: Partial<typeof financeEntry>) => setUi({ financeEntry: { ...financeEntry, ...patch } });
+
+  const settle = (record: CashRecord) => {
+    setMessage("");
+    setEntry({ open: false });
+    setSettlingId(record.id);
+    window.scrollTo(0, 0);
+  };
 
   return (
     <>
@@ -37,7 +48,10 @@ export function FinancesView() {
         actions={
           <>
             <PageFilters trades={forAccounts(inPeriod(trades, period), shown)} />
-            <Button variant="primary" onClick={() => setEntry({ open: true })}>
+            <Button variant="primary" onClick={() => {
+                setSettlingId(null);
+                setEntry({ open: true });
+              }}>
               + Add financial record
             </Button>
           </>
@@ -52,6 +66,9 @@ export function FinancesView() {
           onCancel={() => setEntry({ open: false })}
         />
       )}
+      {settling && (
+        <SettlePayoutForm key={settling.id} payout={settling} onSaved={setMessage} onCancel={() => setSettlingId(null)} />
+      )}
       <SectionTitle title="Prop firm finances">
         <small>Settled USD · selected period/account</small>
       </SectionTitle>
@@ -60,7 +77,7 @@ export function FinancesView() {
         <Tabs label="Financial record type" items={TABS} value={financeTab} onChange={(tab) => setUi({ financeTab: tab })} />
         <div className="panel">
           <PanelHead title="Financial records" />
-          <LedgerTable records={ledgerRecords(records, financeTab)} />
+          <LedgerTable records={ledgerRecords(records, financeTab)} onSettle={financeTab === "pending" ? settle : undefined} />
         </div>
       </div>
       <PageFooter>TradeAxis · Browser-only financial record preview. {storageAvailable ? "" : "Session-only storage."}</PageFooter>

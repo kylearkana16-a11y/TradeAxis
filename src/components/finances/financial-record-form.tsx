@@ -8,6 +8,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { DEMO_TODAY } from "@/lib/dates";
 import type { Account } from "@/lib/domain/types";
 import { buildFinancialRecord, recordTypeOptions } from "@/lib/finance/records";
+import { pendingMatch } from "@/lib/finance/settlement";
 import { setUi } from "@/state/ui-store";
 import { addCashRecord, newId, useWorkspace } from "@/state/workspace-store";
 
@@ -20,7 +21,7 @@ interface FinancialRecordFormProps {
 
 /** Adds one cash record to an existing account. Trading P&L is never entered here. */
 export function FinancialRecordForm({ account, onAccountChange, onSaved, onCancel }: FinancialRecordFormProps) {
-  const { accounts } = useWorkspace();
+  const { accounts, cash } = useWorkspace();
   const [error, setError] = useState("");
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
@@ -38,6 +39,14 @@ export function FinancialRecordForm({ account, onAccountChange, onSaved, onCance
       newId,
     );
     if ("error" in result) return setError(result.error);
+    const duplicate = pendingMatch(result.record, cash);
+    if (
+      duplicate &&
+      !window.confirm(
+        `A payout of the same amount is pending since ${duplicate.date}. If this is that payout, cancel and use “Mark received” under Pending payouts. Record a separate payout?`,
+      )
+    )
+      return;
     const stored = addCashRecord(result.record);
     // Clear the filters so the new record is always visible.
     setUi({ period: "all", accountFilter: "all", financeTab: result.tab, financeEntry: { open: false, accountId: account.id } });

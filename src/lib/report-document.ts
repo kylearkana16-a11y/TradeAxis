@@ -26,9 +26,8 @@ a{color:#2563a6}
 .metric-grid{grid-template-columns:1fr 1fr}
 .scroll-table{overflow:auto}
 .report-cert-list{grid-template-columns:1fr}}
-@media print{body{padding:0;max-width:none}
+@media print{body{padding:0;max-width:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .metric-grid{grid-template-columns:repeat(4,1fr)}
-.report-caution{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 tr{break-inside:avoid}
 .report-section{break-inside:auto}
 h3{break-after:avoid}

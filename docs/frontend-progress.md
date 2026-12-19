@@ -1,6 +1,6 @@
 # Frontend Progress
 
-- **Phase:** P1-P2H, Profile and Settings. Complete, awaiting owner review. P1-P2D, P1-P2E, P1-P2F and P1-P2G are approved with the deferred issues below.
+- **Phase:** P1-P2I, Final frontend closeout. Complete, awaiting owner review. P1-P2H and earlier are approved with the deferred issues below.
 - **Branch:** `feat/v13-frontend`, local only.
 - **Reference:** `docs/design/TradeAxis_UI_Preview_V13.html` (do not edit).
 
@@ -23,7 +23,7 @@ Next.js 16 App Router, React 19, TypeScript, Tailwind 4, Radix primitives styled
 - `overview/`: Overview page view
 - `accounts/`: account list, account details, performance chart and statistics, strategy assignments, connections, add-connection form
 - `prop-firms/`: Prop Firms page view
-- `finances/`: Finances page view, financial record form
+- `finances/`: Finances page view, financial record form, payout settlement form
 - `analytics/`: Analytics page view
 - `certificates/`: Certificates page view, upload form
 - `reports/`: Reports page view, report body
@@ -51,6 +51,9 @@ them against V13 in the phase that first uses them.
   `account.ts` does the same for one account and shapes its performance charts.
 - Financial records: `src/lib/finance/records.ts` holds the record types per account type, validates entries and assigns each
   record to one ledger section. Every page derives its totals from the same records, so nothing is counted twice.
+- Payout settlement: `src/lib/finance/settlement.ts`. Settlements are stored beside the cash records, keyed by the pending payout's id, and
+  applied once in `useWorkspace`, so every page sees one received payout dated on receipt, with `pendingSince`. The pending entry is never
+  edited. A received payout already in the ledger (same account and amount) is linked instead of counted again.
 - Account setup validation: `src/lib/accounts/manual-account.ts`. It builds an unconnected account and its cash records.
 - Analytics filters and breakdowns: `src/lib/finance/analytics.ts`. Strategy attribution: `src/lib/finance/attribution.ts`.
   Win rate, profit factor and expectancy come only from `tradeStats` in `trading.ts`, on every page.
@@ -72,9 +75,7 @@ them against V13 in the phase that first uses them.
 ## Validation (2026-12-20)
 
 - Typecheck, ESLint and production build: pass.
-- `tests/unit`: 42 of 42 pass. P1-P2H ran these `tests/e2e` files in Chrome: `profile-settings` 6 of 6, `foundation` 4 of 4 and
-  `certificates-reports-imports` 9 of 9. Earlier phases: `certificates-reports-imports` 9 of 9, `calendar-journal` 10 of 10,
-  `analytics-strategies` 7 of 7, `accounts` 8 of 8, `finances` 6 of 6, `overview` 4 of 4 and `foundation` 4 of 4 pass.
+- `tests/unit`: 47 of 47 pass. `tests/e2e`, full suite in Chrome on the final build: 60 of 60 pass.
 - Overview compared with V13 in Chrome at 1440x900 and 390x844, light and dark, both finance types: element positions and
   styles match, with 0 to 26 differing pixels per full page. Text and charts match in all 63 combinations of finance type,
   account, period and calendar mode (Trading P&L, Cash flow, Both).
@@ -99,28 +100,37 @@ them against V13 in the phase that first uses them.
   sizes match.
 - Sidebar and top bar measured against V13 at 1440x900 in light, dark and collapsed dark: positions, sizes, text colors
   and backgrounds match. The open profile menu sits 0.6px higher.
-- Not done: full visual regression (P1-P2I). `pixelmatch` and `pngjs` are installed for it but unused.
+- P1-P2I: Finances (ledger, pending section without its added action column, entry form), account finances, strategy edit form and strategy
+  rules compared with V13 at 1440x900 and 390x844, light and dark (24 comparisons): 0 differing pixels in 23, 3 in the other (account
+  finances, desktop, dark). Unchanged pages rely on the results above.
+- P1-P2I control audit: 427 button clicks across 23 routes, no dead controls, no placeholder text and no console errors. The final browser
+  tests open every route in both themes at 1440, 768 and 390 px and follow every internal link.
+- P1-P2I saved PDF: the report's print window saved as PDF by Chrome's print engine, on Letter and A4, with all 48 trades and two
+  certificates. All text present, table headers repeat, no row is split or clipped, logins are masked. Fixed: the monthly bars printed blank.
+  Chrome's own "Save as PDF" dialog was not operated; its margin and header settings can change the page count.
+- Final screenshots and PDFs: `artifacts/p1-p2i/` (local, ignored by Git).
 
 ## Known issues
 
 - The CSS minifier moves a `font` shorthand after `font-variant-*` in the same rule, which resets it. `shell.css` restates
   `tabular-nums` for this reason.
 - Realized R always reads N/A: trades carry no initial risk, and it is never estimated.
-- Deferred from P1-P2F: a saved strategy reference image cannot be removed, and a strategy cannot be archived. V13 has neither.
+- Strategies cannot be archived or deleted; V13 has neither. Recommendation: `docs/strategy-lifecycle.md`.
+- A settlement cannot be undone or edited in the preview.
 - Temporary file storage: certificates, screenshots and imported trades share about 5 MB of browser storage. Files are base64
   encoded, so a 3 MB certificate needs about 4 MB. A change that does not fit lasts for the session only; the page says so.
 - Deferred from P1-P2G, MT5 CSV limitations: imports accept net P&L after costs. MT5 statements that list profit, commission and swap separately need a net column first.
 - Deferred from P1-P2G, imported trade corrections: imported trades cannot be removed or edited in the preview.
-- Deferred from P1-P2G, saved PDF verification: the PDF saved from the report print window has not been checked.
 - Deferred from P1-P2E, screenshot storage: browser storage holds about 5 MB in total, so large screenshots may last for the session only. The page says so when it happens.
 - "Average win" for the Phase 1 account reads $208.34; V13 shows $208.33. The exact average is $208.335 and V13 loses the
   half cent to floating-point drift.
 - The same half-cent drift changes "Average win" or "Average loss" by 1 cent on some strategy views (e.g. SNR, all time: −$75.42;
   V13 shows −$75.41).
-- Deferred from P1-P2D: as in V13, a pending payout cannot be marked received. Recording the received payout leaves the pending entry listed; it is
-  never counted as received cash.
 - Intended differences from V13: "V2"/"V7" removed from footers, "this HTML" reads "this preview", and "Manage
   connections" opens Account Connections directly instead of through Settings.
+- Intended differences on Finances: pending payouts have a "Mark received" action and form, settled payouts show their pending date, and
+  entering a received payout that matches a pending one asks for confirmation.
+- Intended difference on Strategies: the edit form lists saved reference images with a remove button. Removal applies on save.
 - Intended differences on Analytics: instrument and strategy filters, advanced statistics, and account, instrument and monthly
   breakdowns are added by owner request, using V13 panels. The cash chart omits clipped label fragments that V13 draws at both ends.
 - Intended differences on Certificates: an evidence type filter, an "Open PDF" button, saved notes in the preview, and a check that
@@ -135,10 +145,17 @@ them against V13 in the phase that first uses them.
   suite".
 - The server commit `db1b2f3` and its foundation docs are not in this clone. Merge them with this branch later.
 
-## Remaining tasks
+## Frontend readiness
 
-P1-P2I, as listed in `docs/ROADMAP.md`.
+The frontend is ready for owner review. It is a browser-only preview on synthetic data, not a production release. Deferred to the backend:
+
+- Permanent private file storage.
+- MT5 CSV compatibility.
+- Imported trade correction and audit history.
+- Financial rounding policy (the 1-cent differences above).
+- Repository reconciliation with `db1b2f3`.
+- Production authentication and persistence.
 
 ## Exact next task
 
-P1-P2I, Final visual verification, only after owner authorization.
+None authorized. Backend work starts only after the owner approves the frontend.

@@ -59,7 +59,18 @@ export interface CashRecord {
   status: CashStatus;
   source: "Synthetic" | "Manual preview";
   reference?: string;
+  /** Original pending date of a payout that was settled later. */
+  pendingSince?: string;
 }
+
+export interface Settlement {
+  receivedDate: string;
+  /** Received payout already in the ledger that this settles; absent when the settlement itself is the receipt. */
+  recordId?: string;
+}
+
+/** Pending payout id -> its receipt. The pending entry keeps its original values. */
+export type Settlements = Record<string, Settlement>;
 
 export interface StoredImage {
   name: string;

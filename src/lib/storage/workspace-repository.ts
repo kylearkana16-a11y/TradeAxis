@@ -3,6 +3,7 @@ import type {
   CashRecord,
   Certificate,
   JournalEntry,
+  Settlements,
   Strategy,
   StrategyAssignments,
   Trade,
@@ -14,6 +15,7 @@ import type {
 export interface WorkspaceRecords {
   accounts: Account[];
   cash: CashRecord[];
+  settlements: Settlements;
   /** CSV-imported trades only. */
   trades: Trade[];
   strategies: Strategy[];
@@ -36,7 +38,7 @@ export interface WorkspaceRepository {
 
 const PREFIX = "tradeaxis.preview.";
 const LISTS = ["accounts", "cash", "trades", "strategies", "certificates"];
-const MAPS = ["assignments", "attribution", "journal", "profile"];
+const MAPS = ["settlements", "assignments", "attribution", "journal", "profile"];
 
 export const browserRepository: WorkspaceRepository = {
   load() {

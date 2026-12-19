@@ -2,12 +2,14 @@
 
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { DataImage } from "@/components/common/primitives";
 import { CheckGrid } from "@/components/ui/check-grid";
 import { Field, formText, TextField } from "@/components/ui/field";
 import { NativeSelect, toOptions } from "@/components/ui/native-select";
 import type { Strategy } from "@/lib/domain/types";
-import { IMAGE_ACCEPT, readImages } from "@/lib/files";
+import { IMAGE_ACCEPT, isImageData, readImages } from "@/lib/files";
 import { isAssigned } from "@/lib/finance/attribution";
+import { plural } from "@/lib/format";
 import { emptyStrategy, MAX_REFERENCE_IMAGES, strategyNameError, TARGET_METHODS } from "@/lib/strategies";
 import { setUi } from "@/state/ui-store";
 import { newId, saveStrategy, useWorkspace } from "@/state/workspace-store";
@@ -37,6 +39,8 @@ export function StrategyForm({ strategy, onSaved, onCancel }: StrategyFormProps)
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const initial = strategy ?? emptyStrategy;
+  /** Saved images still kept. A removal applies only when the strategy is saved. */
+  const [kept, setKept] = useState(initial.images);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -51,7 +55,7 @@ export function StrategyForm({ strategy, onSaved, onCancel }: StrategyFormProps)
     // An empty file input still submits one nameless entry.
     const files = form.getAll(FILES).filter((f): f is File => f instanceof File && f.name !== "");
     const { images, errors } = await readImages(files, {
-      room: MAX_REFERENCE_IMAGES - initial.images.length,
+      room: MAX_REFERENCE_IMAGES - kept.length,
       limitMessage: `Maximum ${MAX_REFERENCE_IMAGES} reference images per strategy.`,
       maxMegabytes: 2,
     });
@@ -71,7 +75,7 @@ export function StrategyForm({ strategy, onSaved, onCancel }: StrategyFormProps)
         entry: text("stratEntry"),
         exit: text("stratExit"),
         session: text("stratSession"),
-        images: [...initial.images, ...images],
+        images: [...kept, ...images],
       },
       form.getAll(ACCOUNTS).map(String),
       workspace,
@@ -114,6 +118,37 @@ export function StrategyForm({ strategy, onSaved, onCancel }: StrategyFormProps)
               checked={accounts.filter((a) => isAssigned(assignments, initial.id, a.id)).map((a) => a.id)}
             />
           </div>
+          {initial.images.length > 0 && (
+            <div className="profile-field full" role="group" aria-labelledby="stratImagesLabel">
+              <label id="stratImagesLabel">Saved reference images</label>
+              <span className="help">
+                {kept.length < initial.images.length
+                  ? `${plural(initial.images.length - kept.length, "image")} will be removed when you save.`
+                  : "Removed images are deleted when you save."}
+              </span>
+              <div className="attachment-grid">
+                {kept.map((image, index) => (
+                  <div key={initial.images.indexOf(image)} className="attachment-card">
+                    {isImageData(image.data) && <DataImage className="attachment-img strat-saved-image" src={image.data} alt={image.name} />}
+                    <div className="attachment-caption">
+                      <div>
+                        <strong>{image.name}</strong>
+                      </div>
+                      <Button
+                        size="small"
+                        variant="ghost"
+                        aria-label={`Remove ${image.name}`}
+                        disabled={saving}
+                        onClick={() => setKept(kept.filter((_, i) => i !== index))}
+                      >
+                        ✕
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           <Field
             label="Reference chart images (optional)"
             htmlFor={FILES}
