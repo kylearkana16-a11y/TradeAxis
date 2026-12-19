@@ -1,10 +1,10 @@
 import { DEMO_ALL_TIME_START, DEMO_MONTH_START, DEMO_TODAY, DEMO_WEEK_START, shiftMonth } from "@/lib/dates";
 import type { AccountScope, Period } from "@/lib/domain/types";
+import type { FinanceTab } from "@/lib/finance/records";
 import { createStore } from "./create-store";
 
 export type Theme = "light" | "dark";
 export type CalendarMode = "trading" | "cash" | "both";
-export type FinanceTab = "prop" | "pending" | "transfer" | "liveExpense" | "overhead";
 
 export interface ReportSettings {
   scope: AccountScope;

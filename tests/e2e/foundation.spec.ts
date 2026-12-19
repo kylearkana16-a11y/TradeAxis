@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 const PAGES = [
-  ["Accounts", "/accounts"], ["Prop Firms", "/prop-firms"], ["Finances", "/finances"], ["Calendar", "/calendar"],
+  ["Accounts", "/accounts"], ["Prop Firms", "/prop-firms", "Prop firms"], ["Finances", "/finances"], ["Calendar", "/calendar"],
   ["Journal", "/journal"], ["Analytics", "/analytics"], ["Strategies", "/strategies"], ["Reports", "/reports"],
   ["Certificates", "/certificates"], ["Imports", "/imports"], ["Overview", "/"],
 ];
@@ -21,11 +21,11 @@ test.afterEach(() => expect(problems).toEqual([]));
 
 test("sidebar navigation reaches every section", async ({ page }) => {
   await page.goto("/");
-  for (const [name, path] of PAGES) {
+  for (const [name, path, title = name] of PAGES) {
     const link = page.locator("#sidebar").getByRole("link", { name, exact: true });
     await link.click();
     await expect(page).toHaveURL(path);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
     await expect(link).toHaveAttribute("aria-current", "page");
   }
 });
