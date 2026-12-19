@@ -20,6 +20,7 @@ const SESSION_ONLY = "Saved for this session only; browser storage is unavailabl
 
 function returnLabel(path: string) {
   if (path.startsWith("/calendar/")) return "daily overview";
+  if (path.startsWith("/strategies/")) return "strategy";
   return path.startsWith("/accounts/") ? "account" : "trade history";
 }
 

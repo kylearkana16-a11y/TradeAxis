@@ -13,6 +13,8 @@ export interface TradeStats {
   profitFactor: number | null;
   averageWin: number | null;
   averageLoss: number | null;
+  /** Net P&L ÷ all closed trades; null without trades. */
+  expectancy: number | null;
   fees: number;
 }
 
@@ -21,8 +23,9 @@ export function tradeStats(trades: readonly Trade[]): TradeStats {
   const losses = trades.filter((t) => t.net < 0);
   const won = sumBy(wins, (t) => t.net);
   const lost = sumBy(losses, (t) => t.net);
+  const net = sumBy(trades, (t) => t.net);
   return {
-    net: sumBy(trades, (t) => t.net),
+    net,
     count: trades.length,
     wins: wins.length,
     losses: losses.length,
@@ -31,11 +34,15 @@ export function tradeStats(trades: readonly Trade[]): TradeStats {
     profitFactor: losses.length ? won / -lost : null,
     averageWin: wins.length ? won / wins.length : null,
     averageLoss: losses.length ? lost / losses.length : null,
+    expectancy: trades.length ? net / trades.length : null,
     fees: sumBy(trades, (t) => t.fees),
   };
 }
 
 export const winLossText = (s: TradeStats) => `${s.wins} wins · ${s.losses} losses · ${s.breakEven} BE`;
+
+/** Trades carry no initial risk, so an R-multiple is reported as missing and never estimated. */
+export const REALIZED_R_MISSING = "N/A — initial risk not supplied";
 
 export interface DailyPoint {
   date: string;

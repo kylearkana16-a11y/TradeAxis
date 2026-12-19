@@ -1,3 +1,5 @@
+import type { StoredImage } from "@/lib/domain/types";
+
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 export const IMAGE_ACCEPT = IMAGE_TYPES.join(",");
 export const MEGABYTE = 1024 * 1024;
@@ -14,6 +16,36 @@ export function readAsDataUrl(file: File): Promise<string> {
     };
     reader.readAsDataURL(file);
   });
+}
+
+interface ReadImagesOptions {
+  /** How many more images fit. */
+  room: number;
+  limitMessage: string;
+  maxMegabytes: number;
+  read?: (file: File) => Promise<string>;
+}
+
+/** Reads the acceptable images and explains each rejection. */
+export async function readImages(files: readonly File[], { room, limitMessage, maxMegabytes, read = readAsDataUrl }: ReadImagesOptions) {
+  const images: StoredImage[] = [];
+  const errors: string[] = [];
+  for (const file of files) {
+    if (images.length >= room) {
+      errors.push(limitMessage);
+      break;
+    }
+    if (!IMAGE_TYPES.includes(file.type)) errors.push(`${file.name}: unsupported image type.`);
+    else if (file.size > maxMegabytes * MEGABYTE) errors.push(`${file.name}: exceeds ${maxMegabytes} MB.`);
+    else {
+      try {
+        images.push({ name: file.name, data: await read(file) });
+      } catch {
+        errors.push(`${file.name}: could not read image.`);
+      }
+    }
+  }
+  return { images, errors };
 }
 
 export const isImageData = (data: string) => /^data:image\/(png|jpeg|webp|gif);base64,/.test(data);

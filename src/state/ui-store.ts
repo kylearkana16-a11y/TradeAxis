@@ -22,6 +22,9 @@ export interface UiState {
   mobileNavOpen: boolean;
   period: Period;
   accountFilter: string;
+  analyticsInstrument: string;
+  /** "all", "unassigned" or a strategy id. */
+  analyticsStrategy: string;
   /** Visible calendar month, zero-based. */
   month: number;
   year: number;
@@ -34,6 +37,8 @@ export interface UiState {
   accountTab: "all" | "prop" | "live";
   financeTab: FinanceTab;
   financeEntry: { open: boolean; accountId: string };
+  /** Visible strategy calendar month, independent of the main calendar. */
+  strategyMonth: { year: number; month: number };
   strategyNotice: { strategyId: string; text: string } | null;
   report: ReportSettings;
 }
@@ -45,6 +50,8 @@ const store = createStore<UiState>({
   mobileNavOpen: false,
   period: "month",
   accountFilter: "all",
+  analyticsInstrument: "all",
+  analyticsStrategy: "all",
   month: 11,
   year: 2026,
   calendarMode: "trading",
@@ -56,6 +63,7 @@ const store = createStore<UiState>({
   accountTab: "all",
   financeTab: "prop",
   financeEntry: { open: false, accountId: "" },
+  strategyMonth: { year: 2026, month: 11 },
   strategyNotice: null,
   report: {
     scope: "all",
@@ -114,6 +122,9 @@ export function toggleSidebarCollapsed() {
 }
 
 export const moveMonth = (delta: number) => setUi((s) => shiftMonth(s.year, s.month, delta));
+
+export const moveStrategyMonth = (delta: number) =>
+  setUi((s) => ({ strategyMonth: shiftMonth(s.strategyMonth.year, s.strategyMonth.month, delta) }));
 
 export const updateReport = (patch: Partial<ReportSettings>) => setUi((s) => ({ report: { ...s.report, ...patch } }));
 

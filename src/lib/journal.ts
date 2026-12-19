@@ -1,10 +1,9 @@
 import type { Account, JournalEntry, JournalImage, Strategy, Trade } from "@/lib/domain/types";
-import { IMAGE_TYPES, MEGABYTE, readAsDataUrl } from "@/lib/files";
+import { readImages } from "@/lib/files";
 import { strategyName } from "@/lib/finance/attribution";
 
 export const IMAGE_CATEGORIES = ["Trade chart", "Entry", "Exit", "Analysis", "Other"] as const;
 export const MAX_IMAGES = 8;
-const MAX_IMAGE_BYTES = 3 * MEGABYTE;
 
 export const isReviewed = (entry: JournalEntry | undefined) => Boolean(entry?.notes || entry?.lesson);
 
@@ -32,25 +31,17 @@ interface ReadOptions {
   read?: (file: File) => Promise<string>;
 }
 
-/** Reads the acceptable files and explains each rejection. */
-export async function readTradeImages(files: readonly File[], { category, room, newId, read = readAsDataUrl }: ReadOptions) {
-  const images: JournalImage[] = [];
-  const errors: string[] = [];
-  for (const file of files) {
-    if (images.length >= room) {
-      errors.push(`Maximum ${MAX_IMAGES} images per trade in this preview.`);
-      break;
-    }
-    if (!IMAGE_TYPES.includes(file.type)) errors.push(`${file.name}: unsupported image type.`);
-    else if (file.size > MAX_IMAGE_BYTES) errors.push(`${file.name}: exceeds 3 MB.`);
-    else {
-      try {
-        const data = await read(file);
-        images.push({ id: newId("image"), name: file.name, data, source: "Manual upload", category, time: new Date().toISOString() });
-      } catch {
-        errors.push(`${file.name}: could not read image.`);
-      }
-    }
-  }
-  return { images, errors };
+/** Reads the acceptable files as trade screenshots and explains each rejection. */
+export async function readTradeImages(files: readonly File[], { category, room, newId, read }: ReadOptions) {
+  const { images, errors } = await readImages(files, {
+    room,
+    limitMessage: `Maximum ${MAX_IMAGES} images per trade in this preview.`,
+    maxMegabytes: 3,
+    read,
+  });
+  const time = new Date().toISOString();
+  return {
+    images: images.map((image): JournalImage => ({ ...image, id: newId("image"), source: "Manual upload", category, time })),
+    errors,
+  };
 }

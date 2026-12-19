@@ -27,7 +27,7 @@ export function accountData(account: Account, data: { trades: readonly Trade[]; 
     drawdown: maxDrawdown(snapshots),
     best: results.length ? Math.max(...results) : null,
     worst: results.length ? Math.min(...results) : null,
-    expectancy: stats.count ? stats.net / stats.count : null,
+    expectancy: stats.expectancy,
   };
 }
 

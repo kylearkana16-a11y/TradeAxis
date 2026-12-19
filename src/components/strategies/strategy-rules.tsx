@@ -1,0 +1,54 @@
+import { DataImage, StatLine } from "@/components/common/primitives";
+import type { Strategy } from "@/lib/domain/types";
+import { isImageData } from "@/lib/files";
+
+const PLAN = [
+  ["Instruments", "instruments"],
+  ["Timeframe", "timeframe"],
+  ["Planned RR", "rr"],
+  ["Target method", "target"],
+  ["Max trades/day", "maxTrades"],
+  ["Risk per trade", "risk"],
+  ["Break-even rule", "breakEven"],
+  ["Session", "session"],
+] as const;
+
+export function StrategyRules({ strategy }: { strategy: Strategy }) {
+  const { description, entry, exit, images } = strategy;
+  return (
+    <>
+      <div className="strategy-rules-grid">
+        <div className="panel info-card">
+          <h2>Trading plan</h2>
+          {PLAN.map(([label, key]) => (
+            <StatLine key={key} label={label} value={strategy[key] || "Not set"} />
+          ))}
+        </div>
+        <div className="panel info-card">
+          <h2>Description & criteria</h2>
+          <p className="strategy-rule-text">{description || "No description"}</p>
+          <h3>Entry criteria</h3>
+          <p className="strategy-rule-text">{entry || "Not set"}</p>
+          <h3>Exit criteria</h3>
+          <p className="strategy-rule-text">{exit || "Not set"}</p>
+        </div>
+      </div>
+      <div className="panel info-card page-panel">
+        <h2>Reference images</h2>
+        <div className="strategy-images">
+          {images
+            .filter((i) => isImageData(i.data))
+            .map((i, index) => (
+              <div key={index}>
+                <DataImage src={i.data} alt={i.name} />
+                <div className="muted" style={{ fontSize: 11 }}>
+                  {i.name}
+                </div>
+              </div>
+            ))}
+        </div>
+        {!images.length && <p>No reference images uploaded.</p>}
+      </div>
+    </>
+  );
+}
