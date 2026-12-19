@@ -7,8 +7,8 @@ The owner approved V13 (`docs/design/TradeAxis_UI_Preview_V13.html`) as the fina
 | Phase | Scope | Status |
 | --- | --- | --- |
 | P1-P2A | Frontend foundation and shared components | Complete, awaiting owner review |
-| P1-P2B | Overview | Not started; shared parts exist |
-| P1-P2C | Accounts and Account Connections | Not started; shared parts exist |
+| P1-P2B | Overview | Complete |
+| P1-P2C | Accounts and Account Connections | Complete, awaiting owner review |
 | P1-P2D | Prop Firms and Finances | Not started; cash logic exists |
 | P1-P2E | Calendar and Journal | Not started; calendar component exists |
 | P1-P2F | Analytics and Strategies | Not started; attribution logic exists |

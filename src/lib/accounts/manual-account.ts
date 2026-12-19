@@ -1,0 +1,83 @@
+import { isValidIsoDate } from "@/lib/dates";
+import type { Account, CashGroup, CashRecord, CashStatus } from "@/lib/domain/types";
+import { parseCents } from "@/lib/finance/money";
+
+export const PROP_FEES = ["Evaluation fee", "Activation fee", "Reset fee", "Subscription fee", "Other prop fee"];
+export const LIVE_FEES = ["Account setup fee", "Broker platform fee", "Other account expense"];
+
+export interface ManualAccountInput {
+  type: "prop" | "live";
+  provider: string;
+  name: string;
+  login: string;
+  server: string;
+  date: string;
+  stage: "Prop Evaluation" | "Prop Funded";
+  /** Nominal allocation; prop accounts only. */
+  size: string;
+  /** Initial broker deposit; live accounts only. */
+  deposit: string;
+  feeType: string;
+  fee: string;
+}
+
+type Result = { error: string } | { account: Account; records: CashRecord[] };
+
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .map((word) => word[0])
+    .join("")
+    .slice(0, 3)
+    .toUpperCase();
+
+/** Validates the setup form and builds an unconnected account plus the cash records it implies. */
+export function buildManualAccount(input: ManualAccountInput, existing: readonly Account[], newId: (prefix: string) => string): Result {
+  const { provider, name, login, server, date } = input;
+  const prop = input.type === "prop";
+  const fee = parseCents(input.fee, true);
+  const deposit = prop ? 0 : parseCents(input.deposit, true);
+  const size = prop ? parseCents(input.size) : null;
+  const identified = provider && name && /^\d+$/.test(login) && server && isValidIsoDate(date);
+  const feeTypeKnown = (prop ? PROP_FEES : LIVE_FEES).includes(input.feeType);
+  if (!identified || !feeTypeKnown || fee === null || deposit === null || (prop && !size)) {
+    return { error: "Complete account details and enter valid non-negative amounts (two decimals maximum)." };
+  }
+  if (existing.some((a) => a.login === login && a.server.toLowerCase() === server.toLowerCase())) {
+    return { error: "A matching MT5 account number and server already exists." };
+  }
+
+  const id = newId("manual");
+  const record = (kind: string, group: CashGroup, cents: number, status: CashStatus): CashRecord => ({
+    id: newId("M"),
+    account: id,
+    date,
+    kind,
+    group,
+    amount: cents / 100,
+    status,
+    source: "Manual preview",
+  });
+  return {
+    account: {
+      id,
+      name: provider,
+      label: name,
+      type: prop ? input.stage : "Personal Live",
+      status: "Created",
+      size: size === null ? null : size / 100,
+      equity: null,
+      balance: null,
+      code: prop ? initials(provider) : "MT5",
+      login,
+      broker: provider,
+      server,
+      platform: "MT5",
+      observedAt: null,
+    },
+    records: [
+      ...(fee > 0 ? [record(input.feeType, prop ? "expense" : "liveExpense", fee, "Paid")] : []),
+      ...(deposit > 0 ? [record("Deposit", "transfer", deposit, "Settled")] : []),
+    ],
+  };
+}

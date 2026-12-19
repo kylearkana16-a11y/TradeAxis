@@ -123,6 +123,7 @@ visual and interactive reference.
 - Never use git reset --hard or git clean -fd.
 - Stage only explicitly reviewed files.
 - Commit verified phase changes locally.
+- Update roadmap and progress status after every phase.
 - Never push without owner approval.
 - Never deploy without owner approval.
 - A completed phase requires a clean working tree.

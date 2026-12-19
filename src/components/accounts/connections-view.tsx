@@ -1,0 +1,68 @@
+"use client";
+
+import { useState } from "react";
+import { FirmIcon } from "@/components/common/firm-icon";
+import { Badge, Notice, PageFooter, PageHeader, PanelHead } from "@/components/common/primitives";
+import { Button, ButtonLink } from "@/components/ui/button";
+import type { Account } from "@/lib/domain/types";
+import { useOpen } from "@/state/use-open";
+import { useWorkspace } from "@/state/workspace-store";
+import { ConnectionForm } from "./connection-form";
+
+export function ConnectionsView() {
+  const { accounts } = useWorkspace();
+  const [adding, setAdding] = useState(false);
+  const [message, setMessage] = useState("");
+  const onSaved = (text: string) => {
+    setMessage(text);
+    setAdding(false);
+  };
+
+  return (
+    <>
+      <ButtonLink size="small" className="back-button" href="/accounts">
+        ‹ Accounts
+      </ButtonLink>
+      <PageHeader
+        title="Account connections"
+        description="Manage connection identities and account setup costs."
+        actions={
+          <Button variant="primary" onClick={() => setAdding(true)}>
+            + Add connection
+          </Button>
+        }
+      />
+      <div role="status">{message && <Notice>{message}</Notice>}</div>
+      {adding && <ConnectionForm onSaved={onSaved} onCancel={() => setAdding(false)} />}
+      <div className="panel conn-list">
+        <PanelHead title="Trading accounts and sync status" description="Saved accounts remain available even while disconnected." />
+        {accounts.map((a) => (
+          <ConnectionCard key={a.id} account={a} />
+        ))}
+      </div>
+      <PageFooter>TradeAxis · Manual records and synthetic sample data; no live sync.</PageFooter>
+    </>
+  );
+}
+
+function ConnectionCard({ account }: { account: Account }) {
+  const open = useOpen();
+  return (
+    <div className="connection-card">
+      <FirmIcon account={account} />
+      <div>
+        <h3>{account.label}</h3>
+        <div className="conn-detail">{`${account.name} · ${account.platform} #${account.login} · ${account.server}`}</div>
+        <Badge label="Not connected" tone="neutral" /> <span className="portfolio-sub">Last sync: —</span>
+      </div>
+      <div className="financial-actions">
+        <Button size="small" onClick={() => open.account(account.id)}>
+          Overview ›
+        </Button>
+        <Button size="small" onClick={() => open.financeEntry(account.id)}>
+          + Financial entry
+        </Button>
+      </div>
+    </div>
+  );
+}

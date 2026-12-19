@@ -10,20 +10,24 @@ interface ChartPanelProps {
   valueTone?: string;
   note?: string;
   legend?: ReactNode;
+  /** Switches shown between the heading and the headline value. */
+  controls?: ReactNode;
+  bodyClassName?: string;
   children: ReactNode;
 }
 
-export function ChartPanel({ title, description, aside, value, valueTone, note, legend, children }: ChartPanelProps) {
+export function ChartPanel({ title, description, aside, value, valueTone, note, legend, controls, bodyClassName, children }: ChartPanelProps) {
   return (
     <div className="panel">
       <PanelHead title={title} description={description}>
         {aside}
       </PanelHead>
+      {controls}
       <div className="chart-summary">
         <strong className={valueTone}>{value}</strong>
         {note && <span className="muted text-[11px]">{note}</span>}
       </div>
-      <div className="chart-body chart-wrap">{children}</div>
+      <div className={cn("chart-body chart-wrap", bodyClassName)}>{children}</div>
       {legend && <div className="legend">{legend}</div>}
     </div>
   );
