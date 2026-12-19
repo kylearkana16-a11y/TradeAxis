@@ -50,7 +50,7 @@ const BADGE_PREFIX: Record<string, string> = {
 };
 
 /** Status text with an optional tone override; by default the tone follows the label. */
-export function Badge({ label, tone }: { label: string; tone?: "neutral" | "info" | "pending" | "received" }) {
+export function Badge({ label, tone }: { label: string; tone?: "neutral" | "info" | "pending" | "received" | "breached" }) {
   return <span className={cn("badge", tone ?? label.toLowerCase())}>{(BADGE_PREFIX[label] ?? "") + label}</span>;
 }
 

@@ -1,6 +1,6 @@
 # Frontend Progress
 
-- **Phase:** P1-P2F, Analytics and Strategies. Complete, awaiting owner review. P1-P2D and P1-P2E are approved with the deferred issues below.
+- **Phase:** P1-P2G, Certificates, Reports and Imports. Complete, awaiting owner review. P1-P2D, P1-P2E and P1-P2F are approved with the deferred issues below.
 - **Branch:** `feat/v13-frontend`, local only.
 - **Reference:** `docs/design/TradeAxis_UI_Preview_V13.html` (do not edit).
 
@@ -25,6 +25,9 @@ Next.js 16 App Router, React 19, TypeScript, Tailwind 4, Radix primitives styled
 - `prop-firms/`: Prop Firms page view
 - `finances/`: Finances page view, financial record form
 - `analytics/`: Analytics page view
+- `certificates/`: Certificates page view, upload form
+- `reports/`: Reports page view, report body
+- `imports/`: Imports page view, import review
 - `strategies/`: strategy list, strategy form, full-page strategy overview, calendar, rules
 
 Checked against V13 in a browser: `layout/`, buttons, native select, page header, panel head, badges, metrics, data table,
@@ -36,9 +39,9 @@ them against V13 in the phase that first uses them.
 - Complete: app shell layout, `/` (Overview), `/accounts`, `/accounts/[accountId]` (section in `?tab=`),
   `/accounts/connections`, `/prop-firms`, `/finances`,
   `/calendar`, `/calendar/[date]` (account in `?scope=`), `/journal`, `/journal/[tradeId]`, `/analytics`,
-  `/strategies`, `/strategies/[strategyId]` (`?scope=`, `?account=`, `?tab=`, `?date=`), `/signed-out`, not-found page.
+  `/strategies`, `/strategies/[strategyId]` (`?scope=`, `?account=`, `?tab=`, `?date=`), `/certificates`, `/reports`, `/imports`, `/signed-out`, not-found page.
 - Partial (title and "not built yet" text only):
-  `/reports`, `/certificates`, `/imports`, `/settings`.
+  `/settings`.
 - These come from `src/app/(workspace)/[...slug]/page.tsx`. Remove a section's entry there when adding its route.
 
 ## Fixtures and state
@@ -52,6 +55,12 @@ them against V13 in the phase that first uses them.
 - Analytics filters and breakdowns: `src/lib/finance/analytics.ts`. Strategy attribution: `src/lib/finance/attribution.ts`.
   Win rate, profit factor and expectancy come only from `tradeStats` in `trading.ts`, on every page.
 - Strategy name rules and limits: `src/lib/strategies.ts`. Shared image reading: `readImages` in `src/lib/files.ts`.
+- Certificate validation and filters: `src/lib/certificates.ts`.
+- Report figures, masking and CSV: `src/lib/reports.ts`. `src/lib/report-document.ts` wraps the preview's own markup for the
+  HTML export and the print window, so all three always match.
+- CSV parsing, mapping, row review and duplicate rules: `src/lib/imports.ts`. Imported trades are stored under `trades`, carry a
+  `ticket`, start Unassigned and join the fixtures in `useWorkspace`, so every page counts them. `fees` is null when the file has none.
+- `unsaved` in the workspace store lists record kinds whose last change did not fit in browser storage.
 - Journal search and screenshot checks: `src/lib/journal.ts`. Calendar and daily figures come from `src/lib/finance/activity.ts`.
 - View state: `src/state/ui-store.ts`. Records: `src/state/workspace-store.ts`.
 - Browser storage adapter: `src/lib/storage/workspace-repository.ts`.
@@ -60,9 +69,8 @@ them against V13 in the phase that first uses them.
 ## Validation (2026-12-20)
 
 - Typecheck, ESLint and production build: pass.
-- `tests/unit`: 29 of 29 pass. `tests/e2e/analytics-strategies.spec.ts`: 7 of 7 pass. `tests/e2e/calendar-journal.spec.ts`: 10 of 10 pass.
-- P1-P2F did not rerun `finances.spec.ts` or `overview.spec.ts`; their counts are from earlier phases. `tests/e2e/finances.spec.ts`: 6 of 6 pass. `tests/e2e/accounts.spec.ts`: 8 of 8 pass. `tests/e2e/overview.spec.ts`: 4 of 4 pass. `tests/e2e/foundation.spec.ts`: 4 of 4 pass in Chrome (navigation, theme, collapse, profile
-  menu, mobile navigation, no console errors, no external requests).
+- `tests/unit`: 40 of 40 pass. `tests/e2e` in Chrome: `certificates-reports-imports` 9 of 9, `calendar-journal` 10 of 10,
+  `analytics-strategies` 7 of 7, `accounts` 8 of 8, `finances` 6 of 6, `overview` 4 of 4 and `foundation` 4 of 4 pass.
 - Overview compared with V13 in Chrome at 1440x900 and 390x844, light and dark, both finance types: element positions and
   styles match, with 0 to 26 differing pixels per full page. Text and charts match in all 63 combinations of finance type,
   account, period and calendar mode (Trading P&L, Cash flow, Both).
@@ -79,6 +87,9 @@ them against V13 in the phase that first uses them.
   create and edit forms), with the footer removed: 0 differing pixels on every Strategies state. Analytics, compared without its
   added filters and panels, differs by 44 to 51 pixels, all in the cash chart labels described below. Text matches in 134 of 138
   filter states; the other 4 are the 1-cent rounding difference listed below.
+- Certificates and Reports compared with V13 in Chrome at 1440x900 and 390x844, light and dark (7 states each, including the upload
+  form, saved files, image preview and a strategy report), with the footer and added type filter hidden: 0 differing pixels.
+  The Imports four-step card matches apart from its notice text. The added import steps have no V13 reference; checked by eye.
 - Sidebar and top bar measured against V13 at 1440x900 in light, dark and collapsed dark: positions, sizes, text colors
   and backgrounds match. The open profile menu sits 0.6px higher.
 - Not done: full visual regression (P1-P2I). `pixelmatch` and `pngjs` are installed for it but unused.
@@ -87,9 +98,12 @@ them against V13 in the phase that first uses them.
 
 - The CSS minifier moves a `font` shorthand after `font-variant-*` in the same rule, which resets it. `shell.css` restates
   `tabular-nums` for this reason.
-- Links to Reports, including the strategy "Portfolio report" button, lead to a page that is not built yet.
 - Realized R always reads N/A: trades carry no initial risk, and it is never estimated.
-- As in V13, a strategy cannot be deleted and a saved reference image cannot be removed.
+- Deferred from P1-P2F: a saved strategy reference image cannot be removed, and a strategy cannot be archived. V13 has neither.
+- Temporary file storage: certificates, screenshots and imported trades share about 5 MB of browser storage. Files are base64
+  encoded, so a 3 MB certificate needs about 4 MB. A change that does not fit lasts for the session only; the page says so.
+- Imports accept net P&L after costs. MT5 statements that list profit, commission and swap separately need a net column first.
+- Imported trades cannot be removed or edited in the preview.
 - Deferred from P1-P2E, screenshot storage: browser storage holds about 5 MB in total, so large screenshots may last for the session only. The page says so when it happens.
 - "Average win" for the Phase 1 account reads $208.34; V13 shows $208.33. The exact average is $208.335 and V13 loses the
   half cent to floating-point drift.
@@ -102,6 +116,11 @@ them against V13 in the phase that first uses them.
   connections" opens Account Connections directly instead of through Settings.
 - Intended differences on Analytics: instrument and strategy filters, advanced statistics, and account, instrument and monthly
   breakdowns are added by owner request, using V13 panels. The cash chart omits clipped label fragments that V13 draws at both ends.
+- Intended differences on Certificates: an evidence type filter, an "Open PDF" button, saved notes in the preview, and a check that
+  the file content matches its type.
+- Intended difference on Reports: a login of four digits or fewer is masked completely.
+- Intended differences on Imports: V13 shows only the four-step card. Statement choice, mapping, review and confirmation are added
+  with V13 panels.
 - The strategy calendar reads "1 trade"; V13 shows "1 trades".
 - Run Vitest from a path with an uppercase drive letter (`C:\...`). With `c:\...` it reports "failed to find the current
   suite".
@@ -109,8 +128,8 @@ them against V13 in the phase that first uses them.
 
 ## Remaining tasks
 
-P1-P2G to P1-P2I, in the order listed in `docs/ROADMAP.md`.
+P1-P2H and P1-P2I, in the order listed in `docs/ROADMAP.md`.
 
 ## Exact next task
 
-P1-P2G, Certificates, Reports and Imports, only after owner authorization.
+P1-P2H, Profile and Settings, only after owner authorization.

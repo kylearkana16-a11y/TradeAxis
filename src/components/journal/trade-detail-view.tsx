@@ -41,7 +41,7 @@ export function TradeDetailView({ tradeId }: { tradeId: string }) {
   }
 
   const back = safeReturnPath(params.get("from"), "/journal");
-  const gross = roundCents(trade.net + trade.fees);
+  const gross = trade.fees === null ? null : roundCents(trade.net + trade.fees);
   return (
     <>
       <ButtonLink size="small" className="back-button" href={back}>
@@ -131,7 +131,7 @@ function TradeReview({ trade, account }: { trade: Trade; account: Account }) {
             />
             <div className="journal-actions">
               <span className="muted" style={{ fontSize: 11 }}>
-                Manual journal · synthetic trade
+                {`Manual journal · ${trade.ticket ? "imported" : "synthetic"} trade`}
               </span>
               <Button variant="primary" onClick={() => setStatus(saveNotes() ? "Saved locally in this preview." : SESSION_ONLY)}>
                 Save journal
@@ -217,7 +217,7 @@ function ExecutionDetails({ trade, account }: { trade: Trade; account: Account }
       <StatLine label="Symbol" value={trade.symbol} />
       <StatLine label="Entry / exit price" value="Not supplied" />
       <StatLine label="Lot size" value="Not supplied" />
-      <StatLine label="Source" value="Synthetic data" />
+      <StatLine label="Source" value={trade.ticket ? "CSV import · not verified" : "Synthetic data"} />
     </div>
   );
 }

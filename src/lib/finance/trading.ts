@@ -15,7 +15,8 @@ export interface TradeStats {
   averageLoss: number | null;
   /** Net P&L ÷ all closed trades; null without trades. */
   expectancy: number | null;
-  fees: number;
+  /** Null when any trade has no recorded costs, so a partial total is never shown as complete. */
+  fees: number | null;
 }
 
 export function tradeStats(trades: readonly Trade[]): TradeStats {
@@ -35,7 +36,7 @@ export function tradeStats(trades: readonly Trade[]): TradeStats {
     averageWin: wins.length ? won / wins.length : null,
     averageLoss: losses.length ? lost / losses.length : null,
     expectancy: trades.length ? net / trades.length : null,
-    fees: sumBy(trades, (t) => t.fees),
+    fees: trades.some((t) => t.fees === null) ? null : sumBy(trades, (t) => t.fees ?? 0),
   };
 }
 

@@ -11,8 +11,8 @@ The owner approved V13 (`docs/design/TradeAxis_UI_Preview_V13.html`) as the fina
 | P1-P2C | Accounts and Account Connections | Complete, approved |
 | P1-P2D | Prop Firms and Finances | Complete, approved with deferred issues |
 | P1-P2E | Calendar and Journal | Complete, approved with deferred issues |
-| P1-P2F | Analytics and Strategies | Complete, awaiting owner review |
-| P1-P2G | Certificates, Reports and Imports | Not started; file helpers exist |
+| P1-P2F | Analytics and Strategies | Complete, approved with deferred issues |
+| P1-P2G | Certificates, Reports and Imports | Complete, awaiting owner review |
 | P1-P2H | Profile and Settings | Not started; profile store exists |
 | P1-P2I | Final visual verification | Not started |
 
@@ -26,6 +26,11 @@ Each phase starts only when the owner authorizes it. Details: `docs/frontend-pro
 ## Deferred from P1-P2E
 
 - Screenshot storage: browser storage holds about 5 MB in total, so large images may last for the session only.
+
+## Deferred from P1-P2F
+
+- Removing a saved strategy reference image.
+- Archiving a strategy.
 
 ## Deferred until frontend approval
 

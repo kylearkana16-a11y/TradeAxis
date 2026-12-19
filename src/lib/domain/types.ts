@@ -31,7 +31,10 @@ export interface Trade {
   direction: "Buy" | "Sell";
   /** Realized net P&L in USD, after `fees`. */
   net: number;
-  fees: number;
+  /** Null when the imported file supplied no execution costs. */
+  fees: number | null;
+  /** Broker ticket of a CSV-imported trade, unique per account. Absent on synthetic fixtures. */
+  ticket?: string;
 }
 
 /**

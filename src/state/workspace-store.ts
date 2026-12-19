@@ -1,23 +1,27 @@
 import { useMemo } from "react";
-import type { Account, CashRecord, Certificate, JournalEntry, Strategy, TraderProfile } from "@/lib/domain/types";
+import type { Account, CashRecord, Certificate, JournalEntry, Strategy, Trade, TraderProfile } from "@/lib/domain/types";
 import { attributeTrades, defaultAssignments } from "@/lib/finance/attribution";
 import { fixtureAccounts } from "@/lib/fixtures/accounts";
 import { fixtureCash } from "@/lib/fixtures/cash";
 import { fixtureProfile } from "@/lib/fixtures/profile";
 import { fixtureStrategies } from "@/lib/fixtures/strategies";
 import { fixtureTrades } from "@/lib/fixtures/trades";
+import { newTrades, type TradeDraft } from "@/lib/imports";
 import { browserRepository as repository, type WorkspaceRecords } from "@/lib/storage/workspace-repository";
 import { createStore } from "./create-store";
 
 interface WorkspaceState extends WorkspaceRecords {
   hydrated: boolean;
   storageAvailable: boolean;
+  /** Record kinds whose latest change is held in memory only. */
+  unsaved: string[];
 }
 
-/** `accounts` and `cash` here hold only owner-entered records; fixtures are merged in useWorkspace. */
+/** `accounts`, `cash` and `trades` here hold only owner-entered records; fixtures are merged in useWorkspace. */
 const store = createStore<WorkspaceState>({
   accounts: [],
   cash: [],
+  trades: [],
   strategies: fixtureStrategies,
   assignments: {},
   attribution: {},
@@ -26,6 +30,7 @@ const store = createStore<WorkspaceState>({
   profile: fixtureProfile,
   hydrated: false,
   storageAvailable: true,
+  unsaved: [],
 });
 
 export function hydrateWorkspace() {
@@ -48,7 +53,7 @@ export function useWorkspace() {
       ...state,
       accounts,
       cash: [...fixtureCash, ...state.cash],
-      trades: attributeTrades(fixtureTrades, state.attribution, state.strategies),
+      trades: attributeTrades([...fixtureTrades, ...state.trades], state.attribution, state.strategies),
       assignments: { ...defaultAssignments(accounts, fixtureTrades), ...state.assignments },
     };
   }, [state]);
@@ -61,7 +66,9 @@ export const emptyJournal: JournalEntry = { notes: "", lesson: "", images: [] };
 /** Updates memory first, then storage. Returns whether the change was stored. */
 function commit(patch: Partial<WorkspaceRecords>): boolean {
   const storageAvailable = repository.save(patch);
-  store.set({ ...patch, storageAvailable });
+  const keys = Object.keys(patch);
+  const others = store.get().unsaved.filter((key) => !keys.includes(key));
+  store.set({ ...patch, storageAvailable, unsaved: storageAvailable ? others : [...others, ...keys] });
   return storageAvailable;
 }
 
@@ -77,6 +84,19 @@ export function addAccount(account: Account, records: CashRecord[], strategyIds:
 }
 
 export const addCashRecord = (record: CashRecord) => commit({ cash: [...store.get().cash, record] });
+
+/**
+ * Adds reviewed trades and never changes an existing one. Trades imported in another tab are read back
+ * first, so they are neither overwritten nor duplicated.
+ */
+export function importTrades(drafts: readonly TradeDraft[]) {
+  const saved = repository.load().records.trades ?? [];
+  const savedIds = new Set(saved.map((t) => t.id));
+  const imported: Trade[] = [...saved, ...store.get().trades.filter((t) => !savedIds.has(t.id))];
+  const added = newTrades(drafts, [...fixtureTrades, ...imported]);
+  const stored = commit({ trades: [...imported, ...added] });
+  return { stored, added: added.length, skipped: drafts.length - added.length };
+}
 
 export const assignStrategies = (accountId: string, strategyIds: string[]) =>
   commit({ assignments: { ...store.get().assignments, [accountId]: strategyIds } });

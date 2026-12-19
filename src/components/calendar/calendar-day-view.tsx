@@ -17,7 +17,7 @@ import { useQueryState } from "@/state/use-query-state";
 import { useWorkspace } from "@/state/workspace-store";
 
 /** An amount, or an em dash when nothing of that kind was recorded. */
-const recorded = (has: boolean, value: number, signed = false) => (has ? formatUsd(value, signed) : "—");
+const recorded = (has: boolean, value: number | null, signed = false) => (has ? formatUsd(value, signed) : "—");
 
 export function CalendarDayView({ date }: { date: string }) {
   const router = useRouter();
@@ -82,7 +82,7 @@ export function CalendarDayView({ date }: { date: string }) {
 }
 
 /** `prop` and `live` split the day's scoped trades by account type. */
-function DaySummary({ activity, fees, prop, live }: { activity: Activity; fees: number; prop: Activity; live: Activity }) {
+function DaySummary({ activity, fees, prop, live }: { activity: Activity; fees: number | null; prop: Activity; live: Activity }) {
   const { has } = activity;
   return (
     <div className="cash-separated">

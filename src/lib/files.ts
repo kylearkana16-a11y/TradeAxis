@@ -74,3 +74,11 @@ export function csvCell(value: Cell): string {
 }
 
 export const toCsv = (rows: Cell[][]) => rows.map((r) => r.map(csvCell).join(",")).join("\n");
+
+/** Opens a stored PDF in the browser's own viewer. Browsers block data URLs there, so it becomes a blob. */
+export function openPdf(dataUrl: string) {
+  const bytes = Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(",") + 1)), (c) => c.charCodeAt(0));
+  const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+  window.open(url, "_blank", "noopener");
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}

@@ -5,6 +5,7 @@ import type {
   JournalEntry,
   Strategy,
   StrategyAssignments,
+  Trade,
   TradeAttribution,
   TraderProfile,
 } from "@/lib/domain/types";
@@ -13,6 +14,8 @@ import type {
 export interface WorkspaceRecords {
   accounts: Account[];
   cash: CashRecord[];
+  /** CSV-imported trades only. */
+  trades: Trade[];
   strategies: Strategy[];
   assignments: StrategyAssignments;
   attribution: TradeAttribution;
@@ -32,7 +35,7 @@ export interface WorkspaceRepository {
 }
 
 const PREFIX = "tradeaxis.preview.";
-const LISTS = ["accounts", "cash", "strategies", "certificates"];
+const LISTS = ["accounts", "cash", "trades", "strategies", "certificates"];
 const MAPS = ["assignments", "attribution", "journal", "profile"];
 
 export const browserRepository: WorkspaceRepository = {

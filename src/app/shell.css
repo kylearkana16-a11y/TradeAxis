@@ -19,3 +19,45 @@ a:where(.btn) {
 body {
   font-variant-numeric: tabular-nums;
 }
+
+/* V13 sets these inline. */
+.cert-preview {
+  width: 100%;
+  max-height: 650px;
+  object-fit: contain;
+  background: var(--canvas);
+}
+
+/* Imports: V13 shows only the four-step card, so the working steps reuse its panels with this spacing. */
+.import-notice {
+  margin-top: 16px;
+}
+.import-tabs {
+  padding: 15px 17px 0;
+}
+.import-note {
+  min-width: 260px;
+  white-space: normal;
+}
+.import-confirm {
+  display: grid;
+  gap: 8px;
+  padding: 17px;
+  font-size: 12px;
+}
+.import-confirm p {
+  margin: 0;
+}
+.import-result {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 12px;
+}
+.import-result:empty {
+  display: none;
+}
+.portfolio-report-options .full {
+  grid-column: 1/-1;
+}

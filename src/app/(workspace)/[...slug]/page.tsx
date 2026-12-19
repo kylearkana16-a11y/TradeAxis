@@ -3,9 +3,6 @@ import { PendingPage } from "@/components/layout/pending-page";
 
 /** Sections whose V13 page is not built yet. Remove an entry when its real route is added. */
 const PENDING: Record<string, string> = {
-  reports: "Reports",
-  certificates: "Certificates",
-  imports: "Imports",
   settings: "Settings",
 };
 
