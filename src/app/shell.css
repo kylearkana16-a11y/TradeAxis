@@ -14,3 +14,8 @@ a:where(.btn) {
     width: 170px;
   }
 }
+
+/* The CSS minifier moves V13's body `font` shorthand after this property and resets it, so it needs its own rule. */
+body {
+  font-variant-numeric: tabular-nums;
+}

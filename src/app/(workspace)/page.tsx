@@ -1,5 +1,5 @@
-import { PendingPage } from "@/components/layout/pending-page";
+import { OverviewView } from "@/components/overview/overview-view";
 
 export default function OverviewPage() {
-  return <PendingPage title="Overview" />;
+  return <OverviewView />;
 }

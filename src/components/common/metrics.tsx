@@ -62,7 +62,6 @@ export function LiveFundingMetrics({ funding, className, broker = false }: { fun
         label={broker ? "Net broker funding" : "Net funding"}
         value={formatUsd(funding.net, true)}
         hint="Deposits minus withdrawals; not trading profit"
-        tone={broker ? "" : toneOf(funding.net)}
       />
     </MetricGrid>
   );
