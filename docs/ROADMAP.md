@@ -9,14 +9,19 @@ The owner approved V13 (`docs/design/TradeAxis_UI_Preview_V13.html`) as the fina
 | P1-P2A | Frontend foundation and shared components | Complete, awaiting owner review |
 | P1-P2B | Overview | Complete |
 | P1-P2C | Accounts and Account Connections | Complete, approved |
-| P1-P2D | Prop Firms and Finances | Complete, awaiting owner review |
-| P1-P2E | Calendar and Journal | Not started; calendar component exists |
+| P1-P2D | Prop Firms and Finances | Complete, approved with deferred issues |
+| P1-P2E | Calendar and Journal | Complete, awaiting owner review |
 | P1-P2F | Analytics and Strategies | Not started; attribution logic exists |
 | P1-P2G | Certificates, Reports and Imports | Not started; file helpers exist |
 | P1-P2H | Profile and Settings | Not started; profile store exists |
 | P1-P2I | Final visual verification | Not started |
 
 Each phase starts only when the owner authorizes it. Details: `docs/frontend-progress.md`.
+
+## Deferred from P1-P2D
+
+- Pending-to-received payout settlement.
+- Full browser regression after the finance test correction.
 
 ## Deferred until frontend approval
 

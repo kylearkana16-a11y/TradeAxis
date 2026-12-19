@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 const PAGES = [
   ["Accounts", "/accounts"], ["Prop Firms", "/prop-firms", "Prop firms"], ["Finances", "/finances"], ["Calendar", "/calendar"],
-  ["Journal", "/journal"], ["Analytics", "/analytics"], ["Strategies", "/strategies"], ["Reports", "/reports"],
+  ["Journal", "/journal", "Trade journal"], ["Analytics", "/analytics"], ["Strategies", "/strategies"], ["Reports", "/reports"],
   ["Certificates", "/certificates"], ["Imports", "/imports"], ["Overview", "/"],
 ];
 

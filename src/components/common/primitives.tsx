@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 interface PageHeaderProps {
@@ -102,6 +102,16 @@ export function Tabs<T extends string>({ items, value, onChange, label, variant 
 
 /** Owner-supplied image held as a data URL, which next/image cannot optimize. */
 export function DataImage({ src, alt, className, onClick }: { src: string; alt: string; className?: string; onClick?: () => void }) {
+  const interactive = onClick && {
+    role: "button",
+    tabIndex: 0,
+    onClick,
+    onKeyDown: (e: KeyboardEvent) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      onClick();
+    },
+  };
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt={alt} className={className} onClick={onClick} />;
+  return <img src={src} alt={alt} className={className} {...interactive} />;
 }

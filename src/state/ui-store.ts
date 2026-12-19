@@ -27,6 +27,8 @@ export interface UiState {
   year: number;
   calendarMode: CalendarMode;
   calendarScope: AccountScope;
+  journalQuery: string;
+  journalHasImages: boolean;
   overviewType: "prop" | "live";
   overviewAccount: string;
   accountTab: "all" | "prop" | "live";
@@ -47,6 +49,8 @@ const store = createStore<UiState>({
   year: 2026,
   calendarMode: "trading",
   calendarScope: "all",
+  journalQuery: "",
+  journalHasImages: false,
   overviewType: "prop",
   overviewAccount: "all",
   accountTab: "all",

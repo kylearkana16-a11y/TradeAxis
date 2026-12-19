@@ -1,0 +1,194 @@
+import { expect, test, type Page } from "@playwright/test";
+
+/** Expected figures were read from docs/design/TradeAxis_UI_Preview_V13.html in the same state. */
+const metrics = (page: Page) => page.locator("main .metric-val");
+const rows = (page: Page) => page.locator("main .account-row");
+const title = (page: Page) => page.getByRole("heading", { level: 1 });
+
+/** Interactions made before hydration are discarded, so wait until React has attached to the page. */
+async function open(page: Page, path: string) {
+  await page.goto(path);
+  await page.waitForFunction(() => {
+    const el = document.querySelector("main button, main a");
+    return el !== null && Object.keys(el).some((key) => key.startsWith("__reactProps"));
+  });
+}
+
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+const image = (name: string, mimeType = "image/png") => ({ name, mimeType, buffer: PNG });
+
+let problems: string[];
+test.beforeEach(({ page }) => {
+  problems = [];
+  page.on("console", (m) => m.type() === "error" && problems.push(`${m.text()} ${m.location().url}`));
+  page.on("pageerror", (e) => problems.push(e.message));
+  page.on("request", (r) => {
+    if (/^(https?|wss?):/.test(r.url()) && new URL(r.url()).hostname !== "localhost") problems.push(`external request: ${r.url()}`);
+  });
+});
+test.afterEach(() => expect(problems).toEqual([]));
+
+test("calendar filters by account, month and display mode", async ({ page }) => {
+  await open(page, "/calendar");
+  const first = page.getByRole("button", { name: /^View 2026-12-01 / });
+  await expect(first).toContainText("+$341.67");
+  await expect(first).not.toContainText("Prop cash");
+  await page.getByRole("button", { name: "Cash flow" }).click();
+  await expect(first).toContainText("−$149");
+  await expect(first).not.toContainText("trades");
+  await page.getByRole("button", { name: "Both" }).click();
+  await expect(first).toContainText("P&L +$341.67");
+  await expect(first).toContainText("Cash −$149");
+
+  await page.getByLabel("Calendar account scope").selectOption("acg");
+  await expect(first).toContainText("P&L +$180");
+  await expect(page.locator(".v3-cal-legend").first()).toContainText("+$868.68");
+  await page.getByRole("button", { name: "Previous month" }).click();
+  await expect(page.getByText("November 2026")).toBeVisible();
+  await expect(first).toHaveCount(0);
+});
+
+test("a date opens its daily overview, moves between days and returns", async ({ page }) => {
+  await open(page, "/calendar");
+  await page.getByRole("button", { name: /^View 2026-12-01 / }).click();
+  await expect(page).toHaveURL(/\/calendar\/2026-12-01\?scope=all/);
+  await expect(title(page)).toHaveText("Tuesday, December 1, 2026");
+  await expect(metrics(page)).toHaveText(["+$341.67", "3", "66.7%", "5.10", "$149.00", "$0.00", "$0.00", "−$149.00"]);
+
+  await page.getByRole("button", { name: "Previous date" }).click();
+  await expect(title(page)).toHaveText("Monday, November 30, 2026");
+  await expect(metrics(page).first()).toHaveText("—");
+  await page.getByRole("button", { name: "Next date" }).click();
+  await expect(title(page)).toHaveText("Tuesday, December 1, 2026");
+
+  // Choosing an account narrows both trading and cash to it.
+  await page.locator("tr", { hasText: "Personal Live" }).getByRole("button", { name: /^View day/ }).click();
+  await expect(page).toHaveURL(/scope=personal/);
+  await expect(metrics(page)).toHaveText(["+$245.00", "1", "100.0%", "N/A", "$0.00", "$0.00", "$0.00", "$0.00"]);
+
+  await rows(page).first().click();
+  await expect(title(page)).toContainText("T-1003");
+  await page.getByRole("link", { name: "Back to daily overview" }).click();
+  await expect(page).toHaveURL(/\/calendar\/2026-12-01\?scope=personal/);
+  await page.getByRole("link", { name: "Back to calendar" }).click();
+  await expect(page).toHaveURL("/calendar");
+});
+
+test("pending payouts and transfers stay out of settled prop cash", async ({ page }) => {
+  await open(page, "/calendar/2026-12-18");
+  await expect(page.locator(".stat-line", { hasText: "Pending payouts" })).toContainText("$750.00");
+  await expect(metrics(page).last()).toHaveText("$0.00");
+  await open(page, "/calendar/2026-12-03?scope=live");
+  await expect(page.locator(".stat-line", { hasText: "Personal transfers" })).toContainText("+$500.00");
+  await expect(metrics(page).last()).toHaveText("$0.00");
+});
+
+test("an account calendar opens that account's day and returns to the account", async ({ page }) => {
+  await open(page, "/accounts/acg");
+  await page.getByRole("button", { name: /^View 2026-12-01 / }).click();
+  await expect(page).toHaveURL(/\/calendar\/2026-12-01\?scope=acg/);
+  await expect(metrics(page).first()).toHaveText("+$180.00");
+  await page.getByRole("link", { name: "Back to calendar" }).click();
+  await expect(page).toHaveURL("/accounts/acg");
+});
+
+test("journal filters and search keep their state across a trade visit", async ({ page }) => {
+  await open(page, "/journal");
+  await expect(rows(page)).toHaveCount(42);
+  await page.getByLabel("Account filter").selectOption("acg");
+  await expect(metrics(page)).toHaveText(["+$868.68", "50.0%", "3.61", "12"]);
+  await expect(rows(page)).toHaveCount(12);
+  await page.getByLabel("Search trades").fill("t-1001");
+  await expect(rows(page)).toHaveCount(1);
+  await rows(page).getByRole("button").click();
+  await expect(title(page)).toHaveText("XAUUSD · T-1001");
+  await expect(metrics(page)).toHaveText(["+$180.00", "+$183.20", "$3.20", "N/A"]);
+  await page.getByRole("link", { name: "Back to trade history" }).click();
+  await expect(page.getByLabel("Search trades")).toHaveValue("t-1001");
+  await page.getByLabel("Has images").check();
+  await expect(page.getByText("No matching trades.")).toBeVisible();
+});
+
+test("strategy attribution keeps typed notes, persists, and supports Unassigned", async ({ page }) => {
+  await open(page, "/journal/T-1001");
+  const strategy = page.getByLabel("Primary trade strategy");
+  await expect(strategy).toHaveValue("snr");
+  await page.getByLabel("Trade notes").fill("Clean retest.");
+  await strategy.selectOption("unassigned");
+  await page.getByRole("button", { name: "Save strategy" }).click();
+  await expect(page.getByText("Primary strategy updated.")).toBeVisible();
+  await page.getByLabel("Lessons & improvements").fill("Hold longer.");
+  await page.getByRole("button", { name: "Save journal" }).click();
+  await expect(page.getByText("Saved locally in this preview.")).toBeVisible();
+
+  await page.reload();
+  await expect(strategy).toHaveValue("unassigned");
+  await expect(page.locator(".stat-line", { hasText: "Strategy" })).toContainText("Unassigned");
+  await expect(page.getByLabel("Trade notes")).toHaveValue("Clean retest.");
+  await expect(page.getByLabel("Lessons & improvements")).toHaveValue("Hold longer.");
+  await expect(metrics(page).first()).toHaveText("+$180.00");
+
+  await open(page, "/journal");
+  await page.getByLabel("Search trades").fill("unassigned");
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page)).toContainText("Notes saved");
+  await expect(metrics(page).last()).toHaveText("42");
+});
+
+test("screenshots attach by category, preview, persist and can be removed", async ({ page }) => {
+  await open(page, "/journal/T-1002");
+  const upload = page.getByLabel("Upload trade screenshots");
+  const cards = page.locator(".attachment-card");
+  await page.getByLabel("Trade notes").fill("Typed before upload");
+  await page.getByLabel("Screenshot type").selectOption("Entry");
+  await upload.setInputFiles([image("entry-1.png"), image("entry-2.png"), image("vector.svg", "image/svg+xml")]);
+  await expect(cards).toHaveCount(2);
+  await expect(page.getByText("vector.svg: unsupported image type.")).toBeVisible();
+  await page.getByLabel("Screenshot type").selectOption("Exit");
+  await upload.setInputFiles(image("exit.png"));
+  await expect(cards.locator("small")).toHaveText(["Manual upload · Entry", "Manual upload · Entry", "Manual upload · Exit"]);
+
+  await page.reload();
+  await expect(cards).toHaveCount(3);
+  await expect(page.getByLabel("Trade notes")).toHaveValue("Typed before upload");
+  await cards.first().locator("img").click();
+  const viewer = page.getByRole("dialog", { name: "entry-1.png" });
+  await expect(viewer.getByRole("img", { name: "entry-1.png" })).toBeVisible();
+  await viewer.getByRole("button", { name: /Close/ }).click();
+  await expect(viewer).toBeHidden();
+
+  await page.getByRole("button", { name: "Remove entry-1.png" }).click();
+  await expect(cards).toHaveCount(2);
+  await upload.setInputFiles(Array.from({ length: 7 }, (_, i) => image(`more-${i}.png`)));
+  await expect(cards).toHaveCount(8);
+  await expect(page.getByText("Maximum 8 images per trade in this preview.")).toBeVisible();
+
+  await page.locator("#sidebar").getByRole("link", { name: "Journal" }).click();
+  await page.getByLabel("Has images").check();
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page)).toContainText("8 images");
+});
+
+test("unknown trades and dates are reported", async ({ page }) => {
+  await open(page, "/journal/nope");
+  await expect(title(page)).toHaveText("Trade not found");
+  expect((await page.request.get("/calendar/2026-02-30")).status()).toBe(404);
+});
+
+test.describe("in a browser outside Manila", () => {
+  test.use({ timezoneId: "America/Los_Angeles" });
+  test("dates stay on the reporting day", async ({ page }) => {
+    await open(page, "/calendar/2026-12-01");
+    await expect(title(page)).toHaveText("Tuesday, December 1, 2026");
+    await page.getByRole("button", { name: "Next date" }).click();
+    await expect(title(page)).toHaveText("Wednesday, December 2, 2026");
+  });
+});
+
+test("mobile layouts do not overflow", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const path of ["/calendar", "/calendar/2026-12-03", "/journal", "/journal/T-1001"]) {
+    await open(page, path);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBe(390);
+  }
+});

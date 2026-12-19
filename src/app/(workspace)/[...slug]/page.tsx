@@ -3,8 +3,6 @@ import { PendingPage } from "@/components/layout/pending-page";
 
 /** Sections whose V13 page is not built yet. Remove an entry when its real route is added. */
 const PENDING: Record<string, string> = {
-  calendar: "Calendar",
-  journal: "Journal",
   analytics: "Analytics",
   strategies: "Strategies",
   reports: "Reports",
@@ -13,8 +11,8 @@ const PENDING: Record<string, string> = {
   settings: "Settings",
 };
 
-/** Sections whose detail pages are already linked to, e.g. /journal/[tradeId]. */
-const WITH_DETAILS = ["calendar", "journal", "strategies"];
+/** Sections whose detail pages are already linked to, e.g. /strategies/[strategyId]. */
+const WITH_DETAILS = ["strategies"];
 
 export const generateStaticParams = () => Object.keys(PENDING).map((section) => ({ slug: [section] }));
 

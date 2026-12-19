@@ -59,10 +59,10 @@ function DayContent({ activity, mode }: { activity: Activity; mode: CalendarMode
               <span className="cal-distinct">Prop cash</span>
             </>
           )}
-          {has.transfers && <span className="cal-distinct">Transfer {formatUsdCompact(live.net, true)}</span>}
-          {has.overhead && <span className="cal-distinct">Overhead −{formatUsdCompact(overhead)}</span>}
-          {has.liveExpenses && <span className="cal-distinct">Live costs −{formatUsdCompact(live.expenses)}</span>}
-          {prop.pending > 0 && <span className="cal-distinct text-warn">Pending {formatUsdCompact(prop.pending)}</span>}
+          {has.transfers && <span className="cal-distinct">{`Transfer ${formatUsdCompact(live.net, true)}`}</span>}
+          {has.overhead && <span className="cal-distinct">{`Overhead −${formatUsdCompact(overhead)}`}</span>}
+          {has.liveExpenses && <span className="cal-distinct">{`Live costs −${formatUsdCompact(live.expenses)}`}</span>}
+          {prop.pending > 0 && <span className="cal-distinct text-warn">{`Pending ${formatUsdCompact(prop.pending)}`}</span>}
         </>
       )}
     </>
@@ -76,7 +76,8 @@ function MonthSummary({ activity, mode }: { activity: Activity; mode: CalendarMo
       {mode !== "cash" && (
         <span>
           <b>Realized P&L: </b>
-          <strong className={toneOf(net)}>{trades.length ? formatUsd(net, true) : "—"}</strong> · {trades.length} trades
+          <strong className={toneOf(net)}>{trades.length ? formatUsd(net, true) : "—"}</strong>
+          {` · ${trades.length} trades`}
         </span>
       )}
       {mode !== "trading" && (
@@ -85,10 +86,10 @@ function MonthSummary({ activity, mode }: { activity: Activity; mode: CalendarMo
             <b>Settled prop cash: </b>
             <strong className={toneOf(prop.net)}>{formatUsd(prop.net, true)}</strong>
           </span>
-          <span>Personal transfers: {formatUsd(live.net, true)}</span>
-          <span>Overhead: {formatUsd(overhead)}</span>
-          <span>Live account costs: {formatUsd(live.expenses)}</span>
-          <span>Pending payouts: {formatUsd(prop.pending)} (excluded)</span>
+          <span>{`Personal transfers: ${formatUsd(live.net, true)}`}</span>
+          <span>{`Overhead: ${formatUsd(overhead)}`}</span>
+          <span>{`Live account costs: ${formatUsd(live.expenses)}`}</span>
+          <span>{`Pending payouts: ${formatUsd(prop.pending)} (excluded)`}</span>
         </>
       )}
     </div>

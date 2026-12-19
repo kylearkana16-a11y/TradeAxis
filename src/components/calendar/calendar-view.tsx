@@ -1,0 +1,29 @@
+"use client";
+
+import { Notice, PageFooter, PageHeader } from "@/components/common/primitives";
+import { scopeLabel } from "@/lib/finance/scope";
+import { useUi } from "@/state/ui-store";
+import { useWorkspace } from "@/state/workspace-store";
+import { ActivityCalendar, CalendarModeButtons } from "./activity-calendar";
+
+export function CalendarView() {
+  const { calendarScope } = useUi();
+  const { accounts } = useWorkspace();
+  return (
+    <>
+      <PageHeader
+        title="Calendar"
+        description="Trading P&L and financial cash activity, with separate accounting."
+        actions={<CalendarModeButtons />}
+      />
+      <Notice>
+        <b>Scope:</b>
+        {` ${scopeLabel(accounts, calendarScope)} · Trading P&L includes both selected prop and live-account closed trades. Cash flow shows settled prop expenses/payouts/refunds separately from personal transfers and overhead. Click any date to view its complete daily overview.`}
+      </Notice>
+      <div className="panel">
+        <ActivityCalendar scope={calendarScope} showScopeFilter />
+      </div>
+      <PageFooter>TradeAxis · Calendar uses synthetic records only.</PageFooter>
+    </>
+  );
+}
