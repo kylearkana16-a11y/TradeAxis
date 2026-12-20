@@ -72,9 +72,17 @@ function CashSummary({ activity: { prop, live, overhead } }: { activity: Activit
   );
 }
 
+interface ActivityCalendarProps {
+  scope: AccountScope;
+  showScopeFilter?: boolean;
+  /** Month chosen by the page. Without it the calendars share one visible month. */
+  visible?: { year: number; month: number; onMove: (delta: number) => void };
+}
+
 /** Trading and cash activity of the accounts in scope. */
-export function ActivityCalendar({ scope, showScopeFilter }: { scope: AccountScope; showScopeFilter?: boolean }) {
-  const { year, month, calendarMode: mode, resultDisplay: display } = useUi();
+export function ActivityCalendar({ scope, showScopeFilter, visible }: ActivityCalendarProps) {
+  const { calendarMode: mode, resultDisplay: display, ...shared } = useUi();
+  const { year, month } = visible ?? shared;
   const workspace = useWorkspace();
   const open = useOpen();
   const scopeName = scopeLabel(workspace.accounts, scope);
@@ -106,7 +114,7 @@ export function ActivityCalendar({ scope, showScopeFilter }: { scope: AccountSco
     <TradingCalendar
       year={year}
       month={month}
-      onMoveMonth={moveMonth}
+      onMoveMonth={visible?.onMove ?? moveMonth}
       controls={
         <>
           {showScopeFilter ? (

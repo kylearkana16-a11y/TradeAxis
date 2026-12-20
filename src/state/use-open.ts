@@ -19,6 +19,7 @@ export function useOpen() {
       },
       trade: (id: string) => router.push(`/journal/${id}?from=${here()}`),
       day: (date: string, scope: AccountScope) => router.push(`/calendar/${date}?scope=${scope}&from=${here()}`),
+      month: (month: string, scope: AccountScope) => router.push(`/calendar/month/${month}?scope=${scope}&from=${here()}`),
       strategy(id: string, accountId?: string) {
         setUi({ strategyNotice: null });
         router.push(`/strategies/${id}${accountId ? `?account=${accountId}` : ""}`);

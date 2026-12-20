@@ -32,6 +32,9 @@ const CASH_FLOW = {
   },
 };
 
+/** Cash records behind the Cash Flow figure of a finance type. */
+export const cashFlowOf = (type: FinanceType, records: readonly CashRecord[]): CashRecord[] => CASH_FLOW[type].pick(records);
+
 /** Every Overview figure, derived from one finance type, account and period. */
 export function overviewData({ accounts, trades, cash, period, type, accountId }: OverviewInput) {
   const choices = accountsInScope(accounts, type);

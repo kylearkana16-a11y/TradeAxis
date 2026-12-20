@@ -24,6 +24,8 @@ interface CategoryBarChartProps {
   minRange?: number;
   /** Prints each value at its bar. */
   labels?: boolean;
+  /** The caller prints the names below the bars on wide screens, so the axis only names them on small ones. */
+  namesBelow?: boolean;
   empty?: string;
   onSelect?: (id: string) => void;
   selected?: string;
@@ -33,16 +35,16 @@ interface CategoryBarChartProps {
 const HEIGHT = "h-[210px] min-[851px]:h-[240px]";
 
 /** One monochrome bar per category on a zero baseline. Values below zero run down in a lighter shade. */
-export function CategoryBarChart({ label, measure, items, format, formatTick, minRange, labels, empty = "No matching trades.", onSelect, selected, className }: CategoryBarChartProps) {
+export function CategoryBarChart({ label, measure, items, format, formatTick, minRange, labels, namesBelow, empty = "No matching trades.", onSelect, selected, className }: CategoryBarChartProps) {
   const values = items.map((i) => i.value).filter((v) => v !== null);
   if (!values.length) return <div className={cn("grid place-items-center text-center text-xs text-muted-foreground", HEIGHT, className)}>{empty}</div>;
   const ticks = usdTicks(values, minRange);
   const config: ChartConfig = { value: { label: measure, color: "var(--chart-1)" } };
   return (
-    <ChartContainer config={config} role="group" aria-label={label} className={cn(HEIGHT, className)}>
+    <ChartContainer config={config} role="group" aria-label={label} className={cn(HEIGHT, namesBelow && "min-[851px]:[&_.recharts-xAxis-tick-labels]:hidden", className)}>
       <BarChart data={[...items]} margin={{ top: labels ? 18 : 8, right: 12, bottom: labels && ticks[0] < 0 ? 14 : 0, left: 0 }} barCategoryGap="24%">
         <CartesianGrid vertical={false} strokeOpacity={0.7} />
-        <XAxis dataKey="name" tickMargin={8} minTickGap={4} {...AXIS} />
+        <XAxis dataKey="name" tickMargin={8} minTickGap={4} {...AXIS} {...(namesBelow && { interval: "equidistantPreserveStart" as const })} />
         <YAxis domain={[ticks[0], ticks[ticks.length - 1]]} ticks={ticks} tickFormatter={formatTick} width={56} {...AXIS} />
         <ReferenceLine y={0} stroke="var(--muted)" strokeOpacity={0.45} />
         <ChartTooltip

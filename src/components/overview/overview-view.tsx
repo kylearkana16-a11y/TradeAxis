@@ -17,6 +17,7 @@ import { overviewData, type FinanceType, type OverviewData } from "@/lib/finance
 import { setFinanceType, setUi, useUi } from "@/state/ui-store";
 import { useOpen } from "@/state/use-open";
 import { useWorkspace } from "@/state/workspace-store";
+import { MonthlyAnalytics } from "./monthly-analytics";
 
 const FINANCE_TYPES: SelectOption[] = [
   { value: "all", label: "All Finances" },
@@ -101,6 +102,7 @@ export function OverviewView() {
         </PanelHead>
         <ActivityCalendar scope={data.scope} />
       </Card>
+      <MonthlyAnalytics scope={data.scope} type={type} />
       <PageFooter>
         TradeAxis · Interactive design preview. All figures, account records and transactions are synthetic; no broker or Supabase connection.
       </PageFooter>

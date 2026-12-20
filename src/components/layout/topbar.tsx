@@ -13,12 +13,12 @@ function useBreadcrumb() {
   const pathname = usePathname();
   const { accounts, strategies } = useWorkspace();
   const name = activeItem(pathname)?.name ?? "TradeAxis";
-  const [, section, id] = pathname.split("/");
+  const [, section, id, detail] = pathname.split("/");
   if (!id) return name;
   if (id === "connections") return `${name} / Connections`;
   if (section === "accounts") return `${name} / ${accounts.find((a) => a.id === id)?.label ?? "Account"}`;
   if (section === "strategies") return `${name} / ${strategies.some((s) => s.id === id) ? strategyName(strategies, id) : "Strategy"}`;
-  return `${name} / ${id}`;
+  return `${name} / ${detail ?? id}`;
 }
 
 export function Topbar() {

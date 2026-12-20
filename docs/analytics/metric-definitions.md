@@ -66,6 +66,34 @@ result of each trading day; days without trades are skipped.
 
 A period runs to the reporting date and is compared with the same elapsed part of the period before it.
 
+## Calendar
+
+- A week runs Monday to Sunday. Its total counts only the days of the visible month; a week that crosses the month edge is marked partial.
+- The monthly total is the sum of its days, so weekly totals always add up to it.
+- Gain in a cell is the chain-linked gain of those days. It needs one account with a usable base.
+
+## Groups
+
+- Hour uses the opening time on the Asia/Manila clock. Weekday and month use the closing day, as the calendar does.
+- A trade without an opening time is counted under "Unknown", so every breakdown adds up to the total.
+
+## Monthly analytics
+
+- Trading metrics use the closing month, expenses the payment month, cash flow the same records as the Overview card.
+- A future month, a month without records and an unsupported metric have no bar and read unavailable. They are never shown as zero.
+
+## Goals
+
+- Progress is calculated from records on every view and never stored.
+- Daily loss is the largest net loss of one closing day, Asia/Manila. Overall loss is measured from the starting balance or from the highest
+  realized profit; the owner chooses. No firm's drawdown or reset rule is assumed.
+- Closed trades only. Open positions are unknown without a broker connection, so a limit here is not the firm's official count.
+
+## Forecast
+
+Hypothetical. The average result per trade is win rate × average win − loss rate × average loss, applied once per trade to a fixed amount,
+to a percentage of the starting balance, or to a percentage of the running balance. It shows one average path. It is not a simulation, a prediction or a risk-of-ruin estimate.
+
 ## Unavailable
 
 | Metric | Needs |

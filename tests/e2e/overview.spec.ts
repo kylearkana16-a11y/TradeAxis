@@ -72,8 +72,9 @@ test("one chart switches metric, unit and description", async ({ page }) => {
   await expect(headline(page)).toHaveText("$52,040.00");
   await chartTab(page, "Realized P&L").click();
   await expect(headline(page)).toHaveText("+$868.68");
-  await page.getByRole("group", { name: "Performance chart" }).locator("svg.recharts-surface").hover();
-  await expect(page.locator(".recharts-tooltip-wrapper")).toContainText("Realized P&L");
+  const chart = page.getByRole("group", { name: "Performance chart" });
+  await chart.locator("svg.recharts-surface").hover();
+  await expect(chart.locator(".recharts-tooltip-wrapper")).toContainText("Realized P&L");
 });
 
 test("the radial breakdown switches content and explains itself on hover", async ({ page }) => {
