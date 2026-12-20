@@ -48,9 +48,11 @@ test("details show one account's metrics, charts, trades and finances", async ({
   await open(page, "/accounts/acg");
   await expect(summary(page)).toHaveText(["$52,040.00", "$51,840.00", "−$200.00", "+$868.68"]);
   const headline = page.locator(".chart-summary strong");
-  for (const [mode, value] of [["Stage return", "1.74%"], ["Balance & equity", "$52,040.00"], ["Profit", "+$868.68"]]) {
+  for (const [mode, value] of [["Growth", "+1.73%"], ["Balance", "$52,040.00"], ["Equity", "N/A"], ["Margin", "N/A"], ["Profit", "+$868.68"]]) {
     await page.getByRole("button", { name: mode, exact: true }).click();
     await expect(headline).toHaveText(value);
+    // Without broker snapshots the chart explains itself and draws nothing.
+    await expect(page.getByText(/^Needs recorded .* from a broker connection\.$/)).toHaveCount(value === "N/A" ? 1 : 0);
   }
   await page.getByLabel("Date range").selectOption("all");
   await expect(summary(page).last()).toHaveText("+$1,088.68");
@@ -66,6 +68,21 @@ test("details show one account's metrics, charts, trades and finances", async ({
   await expect(main(page).locator("tbody tr")).toHaveCount(12);
   await section(page, "Connection").click();
   await expect(main(page)).toContainText("Not connected");
+});
+
+test("account details switch between information, statistics and general facts", async ({ page }) => {
+  await open(page, "/accounts/acg");
+  const panel = page.getByTestId("account-information");
+  const tab = (name: string) => panel.getByRole("button", { name, exact: true }).click();
+  await expect(panel).toContainText("+1.73%");
+  await expect(panel).toContainText("2026-12-18 17:30 PHT");
+  await tab("Statistics");
+  await expect(panel.locator(".stat-line", { hasText: "Closed trades" })).toContainText("12");
+  await expect(panel.locator(".stat-line", { hasText: "Sharpe" })).toContainText("N/A. Needs at least 20 trading days.");
+  await tab("General");
+  await expect(panel.locator(".stat-line", { hasText: "Sync status" })).toContainText("Not connected");
+  await expect(panel.locator(".stat-line", { hasText: "Leverage" })).toContainText("Not recorded");
+  await expect(panel.locator(".stat-line", { hasText: "Trading since" })).toContainText("November 23, 2026");
 });
 
 test("several strategies can be assigned and the choice persists", async ({ page }) => {

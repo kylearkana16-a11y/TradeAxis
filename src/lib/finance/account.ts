@@ -1,89 +1,46 @@
-import type { Account, CashRecord, Period, Trade } from "@/lib/domain/types";
+import { analyze } from "@/lib/analytics/query";
+import { chartSeries, type ChartMetric } from "@/lib/analytics/series";
+import { highestBalance } from "@/lib/analytics/returns";
+import { dayStreaks, tradeStreaks } from "@/lib/analytics/streaks";
+import { isProp, type Account, type CashRecord, type Period, type Trade } from "@/lib/domain/types";
 import { liveFunding, propCash } from "./cash";
 import { roundCents } from "./money";
-import { inPeriod } from "./scope";
-import { cumulativeByDate, drawdownSeries, maxDrawdown, snapshotSeries, START, tradeStats } from "./trading";
+import { inPeriod, periodRange } from "./scope";
+
+/** Charts of the account page. Equity and margin explain what they need until a broker records them. */
+export const ACCOUNT_CHARTS: readonly ChartMetric[] = ["growth", "balance", "equity", "profit", "drawdown", "margin"];
 
 /** Everything the account page shows for one account and period. */
 export function accountData(account: Account, data: { trades: readonly Trade[]; cash: readonly CashRecord[]; period: Period }) {
   const allTrades = data.trades.filter((t) => t.account === account.id);
-  const trades = inPeriod(allTrades, data.period);
-  const cash = inPeriod(data.cash, data.period).filter((r) => r.account === account.id);
-  const stats = tradeStats(trades);
-  const snapshots = snapshotSeries(account, trades);
-  const results = trades.map((t) => t.net);
+  const allCash = data.cash.filter((r) => r.account === account.id);
+  const records = { trades: allTrades, cash: allCash };
+  const range = periodRange(data.period);
+  const analysis = analyze({ accounts: [account], ...records }, range);
+  const { trades, stats } = analysis;
+  const cash = inPeriod(allCash, data.period);
   return {
     account,
     allTrades,
     trades,
     cash,
     stats,
-    snapshots,
+    analysis,
     prop: propCash(cash),
     live: liveFunding(cash),
     floating: account.balance == null || account.equity == null ? null : roundCents(account.equity - account.balance),
-    /** Realized P&L ÷ nominal allocation × 100. Not a time-weighted return. */
-    stageReturn: account.size && stats.count ? (stats.net / account.size) * 100 : null,
-    drawdown: maxDrawdown(snapshots),
-    best: results.length ? Math.max(...results) : null,
-    worst: results.length ? Math.min(...results) : null,
-    expectancy: stats.expectancy,
+    highest: highestBalance(account, records),
+    /** Date of the first closed trade on record. */
+    firstTrade: allTrades.reduce<string | null>((first, t) => (first === null || t.date < first ? t.date : first), null),
+    streaks: { trades: tradeStreaks(trades), days: dayStreaks(trades) },
+    chart: (metric: ChartMetric) =>
+      chartSeries(metric, {
+        analysis,
+        data: records,
+        range,
+        cash: { records: cash, description: isProp(account) ? "Cumulative settled prop cash" : "Cumulative net broker funding", signed: isProp(account) },
+      }),
   };
 }
 
 export type AccountData = ReturnType<typeof accountData>;
-
-export const CHART_MODES = [
-  ["pnl", "Profit"],
-  ["growth", "Stage return"],
-  ["balance", "Balance & equity"],
-  ["drawdown", "Drawdown"],
-] as const;
-export type ChartMode = (typeof CHART_MODES)[number][0];
-
-interface PerformanceSeries {
-  /** ISO dates, led by `START` in the cumulative modes. */
-  dates: string[];
-  values: number[];
-  /** Second line, used only by the balance chart. */
-  equity?: number[];
-  percent: boolean;
-  legend: string;
-  caption: string;
-}
-
-export function performanceSeries({ account, trades, snapshots }: AccountData, mode: ChartMode): PerformanceSeries {
-  if (mode === "balance" || mode === "drawdown") {
-    const dates = snapshots.map((s) => s.date);
-    return mode === "balance"
-      ? {
-          dates,
-          values: snapshots.map((s) => s.balance),
-          equity: snapshots.map((s) => s.equity),
-          percent: false,
-          legend: "Balance",
-          caption: "Illustrative snapshots · not broker-observed",
-        }
-      : {
-          dates,
-          values: drawdownSeries(snapshots),
-          percent: true,
-          legend: "Equity snapshot drawdown",
-          caption: "Illustrative peak-to-trough decline · not firm breach limit",
-        };
-  }
-  const points = cumulativeByDate(trades, (t) => t.net);
-  const dates = [START, ...points.map((p) => p.date)];
-  const pnl = [0, ...points.map((p) => p.value)];
-  if (mode === "pnl") return { dates, values: pnl, percent: false, legend: "Net realized P&L", caption: "Cumulative realized P&L" };
-  const { size } = account;
-  return {
-    dates,
-    values: size ? pnl.map((v) => (v / size) * 100) : [],
-    percent: true,
-    legend: "Stage return",
-    caption: "Realized P&L / nominal allocation · not TWR",
-  };
-}
-
-export { performanceDomain } from "./chart-domain";

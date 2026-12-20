@@ -23,14 +23,16 @@ const DISPLAY_OPTIONS: SelectOption[] = [
 export function ResultDisplaySelect({ disabled }: { disabled?: boolean }) {
   const { resultDisplay } = useUi();
   return (
-    <NativeSelect
-      aria-label="Calendar result display"
-      className="h-8 text-xs"
-      value={resultDisplay}
-      options={DISPLAY_OPTIONS}
-      disabled={disabled}
-      onValueChange={(v) => setResultDisplay(v as ResultDisplay)}
-    />
+    <div className="shrink-0">
+      <NativeSelect
+        aria-label="Calendar result display"
+        className="h-8 text-xs"
+        value={resultDisplay}
+        options={DISPLAY_OPTIONS}
+        disabled={disabled}
+        onValueChange={(v) => setResultDisplay(v as ResultDisplay)}
+      />
+    </div>
   );
 }
 

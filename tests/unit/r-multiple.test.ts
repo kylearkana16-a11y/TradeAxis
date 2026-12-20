@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { applyTradeRisks, formatPlannedRr, parseTradeRisk, realizedR, summarizeR } from "@/lib/finance/r-multiple";
 import { tradeStats } from "@/lib/finance/trading";
 import { fixtureTrades } from "@/lib/fixtures/trades";
-import { formatR, formatUsdShort } from "@/lib/format";
+import { formatDuration, formatR, formatUsdShort } from "@/lib/format";
 
 const [first, second, third] = fixtureTrades; // +180, −83.33, +245
 
@@ -41,4 +41,8 @@ test("R and short dollar labels", () => {
   expect([2.5, -1, 0, -0.001, 1.234, null].map(formatR)).toEqual(["+2.5R", "−1R", "0R", "0R", "+1.23R", "N/A"]);
   expect([formatPlannedRr(5), formatPlannedRr(null)]).toEqual(["1:5", "N/A"]);
   expect([341.67, -1234.5, -0.33, 0, 123456].map(formatUsdShort)).toEqual(["+$342", "−$1,235", "−$0.33", "$0", "+$123.5K"]);
+});
+
+test("durations read in days, hours and minutes", () => {
+  expect([0, 40, 60, 85, 1440, 3075].map(formatDuration)).toEqual(["0m", "40m", "1h", "1h 25m", "1d", "2d 3h"]);
 });

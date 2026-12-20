@@ -55,6 +55,16 @@ export function formatRatio(value: number | null): string {
   return value == null ? "N/A" : value.toFixed(2);
 }
 
+/** At most two decimals, e.g. "1.5". */
+export const formatNumber = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 2 });
+
+/** Minutes as "2d 3h", "1h 25m" or "40m". */
+export function formatDuration(minutes: number): string {
+  const total = Math.round(minutes);
+  const [days, hours, rest] = [Math.floor(total / 1440), Math.floor((total % 1440) / 60), total % 60];
+  return (days ? [`${days}d`, hours && `${hours}h`] : [hours && `${hours}h`, (rest || !hours) && `${rest}m`]).filter(Boolean).join(" ");
+}
+
 /** Positive/negative text colour class for a signed amount. */
 export function toneOf(value: number | null | undefined): "positive" | "negative" | "" {
   return value == null || value === 0 ? "" : value > 0 ? "positive" : "negative";

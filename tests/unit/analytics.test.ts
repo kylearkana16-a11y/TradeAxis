@@ -57,7 +57,7 @@ test("expectancy is net P&L per closed trade and matches the account page", () =
   const { stats } = analyze({ accountId: "acg", period: "month" });
   const account = accounts.find((a) => a.id === "acg")!;
   expect(stats.expectancy).toBeCloseTo(868.68 / 12);
-  expect(accountData(account, { trades: fixtureTrades, cash, period: "month" }).expectancy).toBe(stats.expectancy);
+  expect(accountData(account, { trades: fixtureTrades, cash, period: "month" }).stats.expectancy).toBe(stats.expectancy);
   expect(tradeStats([])).toMatchObject({ expectancy: null, winRate: null, profitFactor: null });
 });
 

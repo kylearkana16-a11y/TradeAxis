@@ -1,4 +1,4 @@
-import { isValidIsoDate } from "@/lib/dates";
+import { DEMO_TODAY, isValidIsoDate } from "@/lib/dates";
 import type { Account, CashGroup, CashRecord, CashStatus } from "@/lib/domain/types";
 import { parseCents } from "@/lib/finance/money";
 
@@ -74,6 +74,7 @@ export function buildManualAccount(input: ManualAccountInput, existing: readonly
       server,
       platform: "MT5",
       observedAt: null,
+      addedAt: DEMO_TODAY,
     },
     records: [
       ...(fee > 0 ? [record(input.feeType, prop ? "expense" : "liveExpense", fee, "Paid")] : []),

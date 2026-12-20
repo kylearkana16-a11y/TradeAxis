@@ -19,6 +19,8 @@ export interface Account {
   server: string;
   platform: "MT5";
   observedAt: string | null;
+  /** Date the owner added the account. Absent on synthetic fixtures. */
+  addedAt?: string;
   /** Date the owner archived the account. Its history still counts; it only leaves the lists used for new work. */
   archivedAt?: string;
 }

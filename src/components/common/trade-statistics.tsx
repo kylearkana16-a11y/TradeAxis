@@ -4,7 +4,7 @@ import { formatR, formatUsd } from "@/lib/format";
 import { StatLine } from "./primitives";
 
 /** Total realized R, naming the trades it leaves out. */
-const realizedRText = ({ r }: TradeStats) =>
+export const realizedRText = ({ r }: TradeStats) =>
   r.total === null ? REALIZED_R_MISSING : formatR(r.total) + (isPartialR(r) ? ` · ${r.covered} of ${r.count} trades` : "");
 
 /** Win/loss detail, expectancy and realized R for one set of closed trades. */
