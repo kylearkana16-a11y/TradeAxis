@@ -54,8 +54,11 @@
 
 ## P1-P2K checkpoints
 
+Metric definitions, data contracts and the integration map: `docs/analytics/`.
+
 | Phase | Commit | Validation |
 | --- | --- | --- |
+| P1-P2J.6 | `1fffd4d` | Typecheck, lint, 59 unit tests, 18 browser tests (accounts, account actions) |
 
 ## Architecture
 

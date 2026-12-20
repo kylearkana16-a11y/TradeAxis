@@ -111,6 +111,28 @@ V13 stays in docs/design for phases not yet modernized.
 - Unclassified trades remain Unassigned.
 - Do not fabricate missing financial values.
 
+## TradeAxis Design and Data Contract
+
+1. Preserve the approved premium shadcn/ui design.
+2. No unauthorized UI/UX redesign.
+3. Myfxbook is a functionality reference only.
+4. One shared financial ledger and one analytics engine (`src/lib/finance`, `src/lib/analytics`).
+5. No duplicated formulas across pages. Definitions: docs/analytics/metric-definitions.md.
+6. Trading performance is separate from financial cash flow.
+7. Capital transfers are neither expenses nor revenue.
+8. General expenses do not require a trading account.
+9. Pending payouts are excluded from received cash.
+10. Daily, weekly and monthly calendar totals reconcile.
+11. Planned RR and realized R are separate metrics.
+12. Reports derive from the existing data sources.
+13. Unknown metrics remain unavailable.
+14. Never fabricate broker or production data.
+15. Archiving preserves every historical record and total.
+16. Permanent deletion requires exact-text confirmation.
+17. Follow Strict Token Mode.
+18. Use phased local commits and checkpoint documentation.
+19. No unauthorized push, merge, deployment or database change.
+
 ## Security and Backend Boundaries
 
 - Supabase PostgreSQL and Supabase Auth.

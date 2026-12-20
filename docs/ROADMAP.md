@@ -22,6 +22,17 @@ reference; existing functionality and financial calculations stay authoritative.
 | P1-P2J.4 | Owner corrections A to E: Overview layout, shared trading calendar, realized R, theme control, scrollbars | Complete, awaiting owner review |
 | P1-P2J.5 | Owner corrections F and G: account actions, account editing, guarded permanent deletion | Complete, awaiting owner review |
 | P1-P2J.6 | Separate Archive and permanent deletion with an exact-text cascade | Complete, awaiting owner review |
+| P1-P2K.1 | Shared analytics foundation | Complete |
+| P1-P2K.2 | General financial records | Authorized |
+| P1-P2K.3 | Overview restructuring and radial breakdown | Authorized |
+| P1-P2K.4 | Calendar grid, weekly and monthly summaries | Authorized |
+| P1-P2K.5 | Account information and charts | Authorized |
+| P1-P2K.6 | Periods and trade explorer | Authorized |
+| P1-P2K.7 | Advanced analytics, sessions and streaks | Authorized |
+| P1-P2K.8 | Goals and forecast | Authorized |
+| P1-P2K.9 | Monthly analytics | Authorized |
+| P1-P2K.10 | Financial reports and expense analytics | Authorized |
+| P1-P2K.11 | Final integration and regression closeout | Authorized |
 
 Each phase starts only when the owner authorizes it. Details: `docs/frontend-progress.md`.
 

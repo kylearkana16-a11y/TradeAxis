@@ -8,6 +8,12 @@ export interface TradeStats {
   wins: number;
   losses: number;
   breakEven: number;
+  /** Net result of the winning trades. */
+  grossProfit: number;
+  /** Net result of the losing trades, zero or negative. */
+  grossLoss: number;
+  best: number | null;
+  worst: number | null;
   /** Wins ÷ all closed trades, break-even included; null without trades. */
   winRate: number | null;
   /** Winning ÷ absolute losing P&L; null without losing trades. */
@@ -18,9 +24,40 @@ export interface TradeStats {
   expectancy: number | null;
   /** Null when any trade has no recorded costs, so a partial total is never shown as complete. */
   fees: number | null;
+  commission: number | null;
+  swap: number | null;
+  lots: number | null;
+  pips: number | null;
+  /** Average holding time, in minutes, of the trades that have both times. */
+  duration: Coverage;
+  /** Average planned reward per 1 of risk. A plan, never mixed with realized R. */
+  plannedRr: Coverage;
+  /** Average initial risk in USD. */
+  initialRisk: Coverage;
   /** Realized R with its coverage. */
   r: RSummary;
 }
+
+export interface Coverage {
+  average: number | null;
+  covered: number;
+  count: number;
+}
+
+type TradeValue = (t: Trade) => number | null | undefined;
+
+function averageOf(trades: readonly Trade[], pick: TradeValue): Coverage {
+  const values = trades.map(pick).filter((v) => typeof v === "number");
+  return { average: values.length ? values.reduce((a, b) => a + b, 0) / values.length : null, covered: values.length, count: trades.length };
+}
+
+/** A total only when every trade has the value, so a partial sum is never shown as complete. */
+const fullSum = (trades: readonly Trade[], pick: TradeValue) =>
+  trades.length && trades.every((t) => typeof pick(t) === "number") ? sumBy(trades, (t) => pick(t)!) : null;
+
+/** Holding time in minutes; null when a time is missing. */
+export const durationMinutes = ({ openedAt, closedAt }: Pick<Trade, "openedAt" | "closedAt">): number | null =>
+  openedAt && closedAt && closedAt >= openedAt ? (Date.parse(closedAt) - Date.parse(openedAt)) / 60_000 : null;
 
 export function tradeStats(trades: readonly Trade[]): TradeStats {
   const wins = trades.filter((t) => t.net > 0);
@@ -34,12 +71,23 @@ export function tradeStats(trades: readonly Trade[]): TradeStats {
     wins: wins.length,
     losses: losses.length,
     breakEven: trades.length - wins.length - losses.length,
+    grossProfit: won,
+    grossLoss: lost,
+    best: trades.length ? Math.max(...trades.map((t) => t.net)) : null,
+    worst: trades.length ? Math.min(...trades.map((t) => t.net)) : null,
     winRate: trades.length ? (wins.length / trades.length) * 100 : null,
     profitFactor: losses.length ? won / -lost : null,
     averageWin: wins.length ? won / wins.length : null,
     averageLoss: losses.length ? lost / losses.length : null,
     expectancy: trades.length ? net / trades.length : null,
     fees: trades.some((t) => t.fees === null) ? null : sumBy(trades, (t) => t.fees ?? 0),
+    commission: fullSum(trades, (t) => t.commission),
+    swap: fullSum(trades, (t) => t.swap),
+    lots: fullSum(trades, (t) => t.lots),
+    pips: fullSum(trades, (t) => t.pips),
+    duration: averageOf(trades, durationMinutes),
+    plannedRr: averageOf(trades, (t) => t.plannedRr),
+    initialRisk: averageOf(trades, (t) => t.initialRisk),
     r: summarizeR(trades),
   };
 }

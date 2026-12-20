@@ -37,6 +37,20 @@ export interface Trade {
   fees: number | null;
   /** Broker ticket of a CSV-imported trade, unique per account. Absent on synthetic fixtures. */
   ticket?: string;
+  /** UTC instants. `date` stays the closing day in Asia/Manila. */
+  openedAt?: string;
+  closedAt?: string;
+  /** IANA time zone the source used before conversion to UTC. */
+  sourceTimezone?: string;
+  entryPrice?: number;
+  exitPrice?: number;
+  stopLoss?: number;
+  takeProfit?: number;
+  lots?: number;
+  pips?: number;
+  /** Parts of `fees`, as costs above zero. A negative swap is interest received. */
+  commission?: number;
+  swap?: number;
   /** Owner-entered USD risk at entry, above zero. Missing risk means realized R is N/A. */
   initialRisk?: number | null;
   /** Owner-entered planned reward per 1 of risk, e.g. 2 for 1:2. A plan only; never aggregated. */

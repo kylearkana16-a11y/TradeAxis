@@ -14,6 +14,16 @@ const NOVEMBER_NET = [-80, 200, 0, -80, 300, 160];
 const EDGE_NET = [140, -55, 175, 0, -55, 90];
 const EDGE_DAYS = [3, 7, 9, 11, 14, 17];
 
+const OPEN_MINUTES = [9 * 60 + 20, 15 * 60 + 35, 21 * 60 + 5];
+const MANILA_OFFSET = 8 * 60;
+
+/** Synthetic execution times (Asia/Manila clock, stored in UTC). Every fifth trade opens in the Sydney morning. */
+function times(date: string, i: number) {
+  const open = i % 5 === 4 ? 6 * 60 + 40 : OPEN_MINUTES[i % 3];
+  const at = (minutes: number) => new Date(Date.parse(`${date}T00:00:00Z`) + (minutes - MANILA_OFFSET) * 60_000).toISOString();
+  return { openedAt: at(open), closedAt: at(open + 25 + ((i * 37) % 140)), sourceTimezone: "Asia/Manila" };
+}
+
 /** Synthetic closed trades: three executions per December session, plus November and Equity Edge history. */
 export const fixtureTrades: Trade[] = [
   ...DECEMBER_NET.map((net, i) => ({
@@ -25,6 +35,9 @@ export const fixtureTrades: Trade[] = [
     direction: direction(i),
     net,
     fees: 3.2,
+    commission: 3.2,
+    swap: 0,
+    ...times(`2026-12-${day(DECEMBER_DAYS[Math.floor(i / 3)])}`, i),
   })),
   ...NOVEMBER_NET.map((net, i) => ({
     id: `T-${900 + i}`,
@@ -35,6 +48,9 @@ export const fixtureTrades: Trade[] = [
     direction: direction(i),
     net,
     fees: 3.2,
+    commission: 3.2,
+    swap: 0,
+    ...times(`2026-11-${23 + i}`, i),
   })),
   ...EDGE_NET.map((net, i) => ({
     id: `T-E${101 + i}`,
@@ -45,5 +61,8 @@ export const fixtureTrades: Trade[] = [
     direction: direction(i),
     net,
     fees: 2.5,
+    commission: 2.5,
+    swap: 0,
+    ...times(`2026-12-${day(EDGE_DAYS[i])}`, i + 1),
   })),
 ];
