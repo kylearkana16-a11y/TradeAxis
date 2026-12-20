@@ -47,7 +47,7 @@ export function RadialBreakdown({ data, label }: RadialBreakdownProps) {
   const text = items.map((i) => `${i.label} ${format(i.value)}${i.share === null ? "" : `, ${formatPercent(i.share)}`}`).join("; ");
 
   return (
-    <div className="flex flex-1 flex-col">
+    <div className="@container flex min-w-0 flex-1 flex-col">
       <div data-radial className="relative mx-auto w-full max-w-[230px]" onPointerLeave={() => setHover(null)}>
         <svg viewBox={`0 0 ${SIZE} 186`} role="img" aria-label={`${label}: ${totalLabel} ${format(total)}${text ? `. ${text}` : ". No data"}`} className="block w-full">
           {Array.from({ length: SEGMENTS }, (_, i) => {
@@ -73,7 +73,7 @@ export function RadialBreakdown({ data, label }: RadialBreakdownProps) {
           })}
         </svg>
         <div className="pointer-events-none absolute inset-x-0 top-[40%] text-center">
-          <div className={cn("text-[19px] leading-tight font-semibold tabular-nums", signed && toneOf(total))}>{items.length ? format(total) : "—"}</div>
+          <div className={cn("leading-tight font-semibold tabular-nums", format(total).length > 14 ? "text-[14px]" : "text-[19px]", signed && toneOf(total))}>{items.length ? format(total) : "—"}</div>
           <div className="mt-0.5 text-[11px] text-muted-foreground">{totalLabel}</div>
         </div>
         {hover && hovered && (
@@ -87,19 +87,22 @@ export function RadialBreakdown({ data, label }: RadialBreakdownProps) {
           </div>
         )}
       </div>
-      <ul className="m-0 mt-2 grid list-none gap-1.5 p-0 text-xs">
+      {/* A name and its figures share a line where both fit. Otherwise the figures move to a second line; nothing is cut off. */}
+      <ul data-legend className="m-0 mt-2 grid list-none grid-cols-1 gap-x-8 gap-y-1.5 p-0 text-xs @lg:grid-cols-2">
         {items.map((item) => (
-          <li key={item.id} className="flex items-center gap-2">
-            <span
-              aria-hidden="true"
-              className={cn("size-2 shrink-0 rounded-[2px]", item.share === null && "border border-negative")}
-              style={item.share === null ? undefined : { background: color(item) }}
-            />
-            <span className="min-w-0 truncate text-muted-foreground" title={item.label}>
-              {item.label}
+          <li key={item.id} className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <span className="flex max-w-full min-w-0 items-baseline gap-2">
+              <span
+                aria-hidden="true"
+                className={cn("size-2 shrink-0 rounded-[2px]", item.share === null && "border border-negative")}
+                style={item.share === null ? undefined : { background: color(item) }}
+              />
+              <span className="min-w-0 wrap-anywhere text-muted-foreground">{item.label}</span>
             </span>
-            <span className={cn("ml-auto font-semibold tabular-nums", signed && toneOf(item.value))}>{format(item.value)}</span>
-            <span className="w-11 shrink-0 text-right text-muted-foreground tabular-nums">{item.share === null ? "Loss" : formatPercent(item.share)}</span>
+            <span className="ml-auto flex max-w-full items-baseline gap-2 pl-4 tabular-nums">
+              <span className={cn("min-w-0 font-semibold wrap-anywhere", signed && toneOf(item.value))}>{format(item.value)}</span>
+              <span className="min-w-11 shrink-0 text-right text-muted-foreground">{item.share === null ? (item.value < 0 ? "Loss" : "—") : formatPercent(item.share)}</span>
+            </span>
           </li>
         ))}
         {!items.length && <li className="text-center text-muted-foreground">Nothing to break down in this selection.</li>}

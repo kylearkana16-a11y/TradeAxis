@@ -17,7 +17,7 @@ const PERIODS: SelectOption[] = [
 ];
 
 export function PeriodSelect({ label }: { label: string }) {
-  const { period } = useUi();
+  const { period } = useUi("period");
   return <NativeSelect aria-label={label} value={period} options={PERIODS} onValueChange={(v) => setUi({ period: v as Period })} />;
 }
 
@@ -38,7 +38,7 @@ export function PageFilters({ trades, withAccount = true, fileName = "axis-synth
   fileName?: string;
   children?: ReactNode;
 }) {
-  const { accountFilter } = useUi();
+  const { accountFilter } = useUi("accountFilter");
   const { accounts, strategies } = useWorkspace();
   const exportTrades = () =>
     downloadText(

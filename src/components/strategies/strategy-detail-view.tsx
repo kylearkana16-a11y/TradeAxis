@@ -5,6 +5,7 @@ import { Glyph } from "@/components/ui/glyph";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { ChartPanel, LegendItem } from "@/components/charts/chart-panel";
+import { MonthlyChart, STRATEGY_MONTHLY } from "@/components/charts/monthly-chart";
 import { UsdAreaChart } from "@/components/charts/area-chart";
 import { DataTable } from "@/components/common/data-table";
 import { accountOptions, PeriodSelect } from "@/components/common/filters";
@@ -48,7 +49,7 @@ function StrategyMetrics({ trades }: { trades: readonly Trade[] }) {
 export function StrategyDetailView({ strategyId }: { strategyId: string }) {
   const router = useRouter();
   const open = useOpen();
-  const { period, strategyNotice } = useUi();
+  const { period, strategyNotice } = useUi("period", "strategyNotice");
   const workspace = useWorkspace();
   const [params, update] = useQueryState();
   const [editing, setEditing] = useState(false);
@@ -168,6 +169,14 @@ export function StrategyDetailView({ strategyId }: { strategyId: string }) {
           <StrategyMetrics trades={trades} />
           <StrategyPerformance trades={trades} />
           <AccountBreakdown strategyId={strategyId} accounts={shown} trades={trades} filtered={accountId !== "all"} onSelect={setAccount} />
+          <MonthlyChart
+            title="Monthly results"
+            className="panel page-panel"
+            scope={accountId === "all" ? scope : accountId}
+            type={scope}
+            strategyId={strategyId}
+            metrics={STRATEGY_MONTHLY}
+          />
           <div className="cash-separated">
             <Card className="panel">
               <PanelHead title="Performance by instrument" />

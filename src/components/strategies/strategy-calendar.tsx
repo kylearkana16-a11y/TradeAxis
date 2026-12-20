@@ -18,7 +18,7 @@ import { moveStrategyMonth, useUi } from "@/state/ui-store";
 
 /** Daily results of one strategy. The visible month replaces the reporting period. */
 export function StrategyCalendar({ trades, onOpenDay }: { trades: readonly Trade[]; onOpenDay: (date: string) => void }) {
-  const { strategyMonth, resultDisplay: display } = useUi();
+  const { strategyMonth, resultDisplay: display } = useUi("strategyMonth", "resultDisplay");
   const weeks = monthWeeks(strategyMonth.year, strategyMonth.month);
   const totals = monthTotals(trades, null, { from: weeks[0].from, to: weeks[weeks.length - 1].to });
   return (

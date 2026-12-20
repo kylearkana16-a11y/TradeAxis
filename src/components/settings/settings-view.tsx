@@ -45,7 +45,7 @@ export function SettingsView() {
 }
 
 function WorkspacePreferences() {
-  const { theme } = useUi();
+  const { theme } = useUi("theme");
   return (
     <Card className="panel info-card">
       <h2>Workspace</h2>

@@ -1,7 +1,9 @@
 "use client";
 
 import { Download, Plus } from "lucide-react";
+import { memo, useMemo } from "react";
 import { ActivityCalendar, CalendarModeButtons } from "@/components/calendar/activity-calendar";
+import { MonthlyChart } from "@/components/charts/monthly-chart";
 import { PerformanceChart } from "@/components/charts/performance-chart";
 import { RadialBreakdown } from "@/components/charts/radial-breakdown";
 import { accountOptions, PeriodSelect } from "@/components/common/filters";
@@ -18,7 +20,6 @@ import { overviewData, type FinanceType, type OverviewData } from "@/lib/finance
 import { setFinanceType, setUi, useUi } from "@/state/ui-store";
 import { useOpen } from "@/state/use-open";
 import { useWorkspace } from "@/state/workspace-store";
-import { MonthlyAnalytics } from "./monthly-analytics";
 
 const FINANCE_TYPES: SelectOption[] = [
   { value: "all", label: "All Finances" },
@@ -31,11 +32,14 @@ const CHART_METRICS: ChartMetric[] = ["growth", "balance", "profit", "profitMarg
 const selectAccount = (id: string) => setUi({ overviewAccount: id, accountFilter: "all" });
 
 export function OverviewView() {
-  const { period, overviewType: type, overviewAccount, overviewStrategy, overviewChart } = useUi();
+  const { period, overviewType: type, overviewAccount, overviewStrategy, overviewChart } = useUi("period", "overviewType", "overviewAccount", "overviewStrategy", "overviewChart");
   const { accounts, trades, cash, strategies } = useWorkspace();
   const open = useOpen();
   const strategyId = overviewStrategy === UNASSIGNED || strategies.some((s) => s.id === overviewStrategy) ? overviewStrategy : "all";
-  const data = overviewData({ accounts, trades, cash, period, type, accountId: overviewAccount, strategyId });
+  const data = useMemo(
+    () => overviewData({ accounts, trades, cash, period, type, accountId: overviewAccount, strategyId }),
+    [accounts, trades, cash, period, type, overviewAccount, strategyId],
+  );
 
   return (
     <div className="axis-overview-clean">
@@ -114,7 +118,7 @@ export function OverviewView() {
         </PanelHead>
         <ActivityCalendar scope={data.scope} strategyId={strategyId} />
       </Card>
-      <MonthlyAnalytics scope={data.scope} type={type} strategyId={strategyId} />
+      <MonthlyChart title="Monthly Analytics" scope={data.scope} type={type} strategyId={strategyId} />
       <PageFooter>
         TradeAxis · Interactive design preview. All figures, account records and transactions are synthetic; no broker or Supabase connection.
       </PageFooter>
@@ -122,8 +126,8 @@ export function OverviewView() {
   );
 }
 
-function BreakdownCard({ data, whole }: { data: OverviewData; whole: boolean }) {
-  const { overviewBreakdown: kind } = useUi();
+const BreakdownCard = memo(function BreakdownCard({ data, whole }: { data: OverviewData; whole: boolean }) {
+  const { overviewBreakdown: kind } = useUi("overviewBreakdown");
   const { strategies } = useWorkspace();
   const { accounts, trades, cash } = data;
   const [, name] = BREAKDOWNS.find(([id]) => id === kind)!;
@@ -143,4 +147,4 @@ function BreakdownCard({ data, whole }: { data: OverviewData; whole: boolean }) 
       </CardContent>
     </Card>
   );
-}
+});

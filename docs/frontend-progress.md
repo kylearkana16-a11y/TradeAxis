@@ -70,9 +70,38 @@ Metric definitions, data contracts and the integration map: `docs/analytics/`.
 | P1-P2K.9 | `141c391` | Typecheck, lint, 113 unit tests, browser tests for monthly analytics, overview, calendar, journal and foundation |
 | P1-P2K.10 | `039613d` | Typecheck, lint, 121 unit tests, 32 browser tests (reports, certificates, imports, overview, analytics), PDFs on A4 and Letter |
 | P1-P2K.11 | see log | Typecheck, lint, 121 unit tests, production build, all 105 browser tests, 248 views at four sizes in both themes, PDFs on A4 and Letter |
+| P1-P2K.12 | `feaa9e2` | Typecheck, lint, 133 unit tests, production build, 55 browser tests (calendar display, overview, monthly, analytics, strategies, journal, accounts) |
+| P1-P2K.13 | see log | Typecheck, lint, 136 unit tests, production build, all 116 browser tests (every page at ten sizes in both themes), timings below |
+
+### Navigation performance (P1-P2K.13)
+
+Median milliseconds from the click, in headless Chrome on the owner's PC. "Response" is the first visible change, "done" the finished page.
+Before the change nothing was visible until the page was done. "4x" slows the processor four times, as a rough stand-in for a phone.
+
+| Step | Production before | Production after (response / done) | 4x before | 4x after | Dev server before | Dev server after |
+| --- | --- | --- | --- | --- | --- | --- |
+| Warm Overview > Accounts | 91 | 14 / 34 | 336 | 157 | 568 | 251 |
+| Warm Accounts > Overview | 124 | 12 / 70 | 467 | 372 | 752 | 392 |
+| Warm Overview > Analytics | 173 | 12 / 81 | 556 | 364 | 672 | 440 |
+| Warm Analytics > Journal | 103 | 13 / 49 | 441 | 247 | 520 | 261 |
+| Finance dropdown | 83 | 42 | 291 | 204 | 442 | 198 |
+| Account filter | 75 | 39 | 269 | 193 | 296 | 143 |
+| Performance chart tab | 76 | 22 | 206 | 114 | 225 | 73 |
+| Theme switch | 65 | 32 | 233 | 127 | 201 | 32 |
+
+- Every target is met in production. At 4x, opening Overview and Analytics takes over 300 ms and the finance dropdown just over 200 ms: each
+  draws all its charts and the calendar at once. The dev server is slower because React and Next.js run unoptimized there, so judge speed on `npm run build`.
+- Causes fixed: the page being left was drawn again on each click, each component merged the records itself, formatters were created per call,
+  and nothing marked the pressed link.
+- Scripts, raw numbers and screenshots: `artifacts/p1-p2k12-13/` (local, ignored by Git).
 
 ### Where P1-P2K lives
 
+- `charts/monthly-chart.tsx` is the one monthly chart. A click opens a month; on touch the first tap selects it and the second opens it. The
+  Month list and the button beside it do the same from the keyboard.
+- `useUi("key", ...)` draws a component again only when one of the named values changes. Never subscribe to the whole store.
+- `useWorkspace` and `getWorkspace` share one merged workspace, rebuilt only when its records change.
+- Number and date formatters are created once, in `lib/format.ts` and `lib/dates.ts`.
 - `lib/analytics/` holds the trading calculations and `lib/finance/summary.ts` the cash totals. Pages only format their results.
 - `lib/report-builder.ts` makes every report except Portfolio Performance as one table model for the page, HTML, PDF and CSV.
 - `charts/category-bar-chart.tsx` is the one category bar chart. Recharts draws tick labels in a layer of their own, so style

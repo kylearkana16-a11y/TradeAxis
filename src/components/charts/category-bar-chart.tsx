@@ -1,6 +1,7 @@
 "use client";
 
-import { Bar, BarChart, CartesianGrid, Cell, LabelList, ReferenceLine, XAxis, YAxis } from "recharts";
+import type { MouseEvent } from "react";
+import { Bar, BarChart, CartesianGrid, Cell, LabelList, Rectangle, ReferenceLine, XAxis, YAxis, type BarShapeProps } from "recharts";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { cn } from "@/lib/utils";
 import { AXIS, usdTicks } from "./axes";
@@ -24,9 +25,10 @@ interface CategoryBarChartProps {
   minRange?: number;
   /** Prints each value at its bar. */
   labels?: boolean;
-  /** The caller prints the names below the bars on wide screens, so the axis only names them on small ones. */
-  namesBelow?: boolean;
+  /** Names every category, in smaller type on phones. By default the axis skips names that do not fit. */
+  allNames?: boolean;
   empty?: string;
+  /** Called with the category of a clicked column, with or without a bar. */
   onSelect?: (id: string) => void;
   selected?: string;
   className?: string;
@@ -34,17 +36,41 @@ interface CategoryBarChartProps {
 
 const HEIGHT = "h-[210px] min-[851px]:h-[240px]";
 
-/** One monochrome bar per category on a zero baseline. Values below zero run down in a lighter shade. */
-export function CategoryBarChart({ label, measure, items, format, formatTick, minRange, labels, namesBelow, empty = "No matching trades.", onSelect, selected, className }: CategoryBarChartProps) {
+const RADIUS = 4;
+
+/** Rounds the end away from the zero line, above or below it. */
+function RoundedBar({ x, y, width, height, fill, fillOpacity }: BarShapeProps) {
+  const [top, size] = [Math.min(Number(y), Number(y) + Number(height)), Math.abs(Number(height))];
+  const below = Number(height) < 0;
+  return (
+    <Rectangle x={Number(x)} y={top} width={Number(width)} height={size} fill={fill} fillOpacity={fillOpacity} radius={below ? [0, 0, RADIUS, RADIUS] : [RADIUS, RADIUS, 0, 0]} />
+  );
+}
+
+/**
+ * One monochrome bar per category on a zero baseline. Values below zero run down in a lighter shade. A bar fills three quarters of its
+ * column, so its width follows the container, up to 64px.
+ */
+export function CategoryBarChart({ label, measure, items, format, formatTick, minRange, labels, allNames, empty = "No matching trades.", onSelect, selected, className }: CategoryBarChartProps) {
   const values = items.map((i) => i.value).filter((v) => v !== null);
   if (!values.length) return <div className={cn("grid place-items-center text-center text-xs text-muted-foreground", HEIGHT, className)}>{empty}</div>;
   const ticks = usdTicks(values, minRange);
+  // Found by position. Recharts knows the column only after a hover has been drawn, so it misses a tap.
+  const select = (e: MouseEvent<HTMLElement>) => {
+    const plot = e.currentTarget.querySelector(".recharts-cartesian-grid")?.getBoundingClientRect();
+    const item = plot && items[Math.floor(((e.clientX - plot.left) / plot.width) * items.length)];
+    if (item) onSelect?.(item.id);
+  };
   const config: ChartConfig = { value: { label: measure, color: "var(--chart-1)" } };
   return (
-    <ChartContainer config={config} role="group" aria-label={label} className={cn(HEIGHT, namesBelow && "min-[851px]:[&_.recharts-xAxis-tick-labels]:hidden", className)}>
-      <BarChart data={[...items]} margin={{ top: labels ? 18 : 8, right: 12, bottom: labels && ticks[0] < 0 ? 14 : 0, left: 0 }} barCategoryGap="24%">
+    <ChartContainer config={config} role="group" aria-label={label} onClick={onSelect && select} className={cn(HEIGHT, allNames && "max-[600px]:[&_.recharts-xAxis-tick-labels]:text-[9.5px] max-[350px]:[&_.recharts-xAxis-tick-labels]:text-[8.5px]", onSelect && "[&_.recharts-surface]:cursor-pointer", className)}>
+      <BarChart
+        data={[...items]}
+        margin={{ top: labels ? 18 : 8, right: 12, bottom: labels && ticks[0] < 0 ? 14 : 0, left: 0 }}
+        barCategoryGap="13%"
+      >
         <CartesianGrid vertical={false} strokeOpacity={0.7} />
-        <XAxis dataKey="name" tickMargin={8} minTickGap={4} {...AXIS} {...(namesBelow && { interval: "equidistantPreserveStart" as const })} />
+        <XAxis dataKey="name" tickMargin={8} minTickGap={4} {...AXIS} {...(allNames && { interval: 0 as const })} />
         <YAxis domain={[ticks[0], ticks[ticks.length - 1]]} ticks={ticks} tickFormatter={formatTick} width={56} {...AXIS} />
         <ReferenceLine y={0} stroke="var(--muted)" strokeOpacity={0.45} />
         <ChartTooltip
@@ -54,11 +80,9 @@ export function CategoryBarChart({ label, measure, items, format, formatTick, mi
         />
         <Bar
           dataKey="value"
-          maxBarSize={40}
-          radius={[3, 3, 0, 0]}
+          maxBarSize={64}
+          shape={RoundedBar}
           isAnimationActive={false}
-          className={onSelect && "cursor-pointer"}
-          onClick={onSelect && ((bar) => onSelect((bar.payload as CategoryValue).id))}
         >
           {items.map((i) => (
             <Cell key={i.id} fill={(i.value ?? 0) < 0 ? "var(--chart-3)" : "var(--chart-1)"} fillOpacity={selected && selected !== i.id ? 0.45 : 1} />

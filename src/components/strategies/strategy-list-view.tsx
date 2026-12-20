@@ -62,7 +62,7 @@ export function StrategyListView() {
 }
 
 function StrategyRow({ strategy, onEdit }: { strategy: Strategy; onEdit: () => void }) {
-  const { period } = useUi();
+  const { period } = useUi("period");
   const { accounts, trades, assignments } = useWorkspace();
   const open = useOpen();
   const { id, name, instruments } = strategy;

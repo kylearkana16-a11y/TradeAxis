@@ -9,7 +9,7 @@ const NOTICE_ID = "account-notice";
 
 /** Result of the last account change. It takes focus after a deletion, because the row that had it is gone. */
 export function AccountNotice({ className }: { className?: string }) {
-  const { accountNotice } = useUi();
+  const { accountNotice } = useUi("accountNotice");
   useEffect(() => () => setUi({ accountNotice: "" }), []);
   return (
     <div id={NOTICE_ID} role="status" tabIndex={-1} className="focus:outline-none">

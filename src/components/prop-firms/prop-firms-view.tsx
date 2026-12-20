@@ -16,7 +16,7 @@ import { useOpen } from "@/state/use-open";
 import { useWorkspace } from "@/state/workspace-store";
 
 export function PropFirmsView() {
-  const { period, accountFilter } = useUi();
+  const { period, accountFilter } = useUi("period", "accountFilter");
   const { accounts, trades, cash } = useWorkspace();
   const open = useOpen();
   const shown = accountsInScope(accounts, accountFilter);

@@ -1,4 +1,4 @@
-import { DEMO_TODAY, isoDate, monthLayout } from "@/lib/dates";
+import { DEMO_TODAY, isoDate, monthLayout, monthName } from "@/lib/dates";
 import type { Account, AccountScope, CashRecord, Trade } from "@/lib/domain/types";
 import { currencyOf, BASE_CURRENCY, signedAmount } from "@/lib/finance/cash";
 import { sumBy } from "@/lib/finance/money";
@@ -68,9 +68,8 @@ export function monthlyValues(metric: MonthlyMetric, year: number, input: Monthl
   const valueOf = monthlyReader(metric, input, today);
   return Array.from({ length: 12 }, (_, index) => {
     const range = { from: isoDate(year, index, 1), to: isoDate(year, index, monthLayout(year, index).days) };
-    const name = new Date(year, index, 1).toLocaleString("en-US", { month: "short" });
     const future = range.from > today;
-    return { id: range.from.slice(0, 7), name, future, value: future ? null : valueOf(range) };
+    return { id: range.from.slice(0, 7), name: monthName(index), future, value: future ? null : valueOf(range) };
   });
 }
 

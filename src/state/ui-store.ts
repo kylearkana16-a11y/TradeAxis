@@ -95,7 +95,8 @@ const store = createStore<UiState>({
   },
 });
 
-export const useUi = store.use;
+/** Names the view state a component shows; changes to anything else do not render it. */
+export const useUi = store.usePick;
 export const setUi = store.set;
 
 const THEME_KEY = "tradeaxis.theme";

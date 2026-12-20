@@ -1,5 +1,6 @@
 "use client";
 
+import { memo, useMemo } from "react";
 import { accountOptions } from "@/components/common/filters";
 import { Tabs } from "@/components/common/primitives";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -36,7 +37,7 @@ const MODES: [CalendarMode, string][] = [
 ];
 
 export function CalendarModeButtons() {
-  const { calendarMode } = useUi();
+  const { calendarMode } = useUi("calendarMode");
   return <Tabs label="Calendar mode" items={MODES} value={calendarMode} onChange={(mode) => setUi({ calendarMode: mode })} />;
 }
 
@@ -83,18 +84,22 @@ interface ActivityCalendarProps {
 }
 
 /** Trading and cash activity of the accounts in scope. */
-export function ActivityCalendar({ scope, showScopeFilter, strategyId = "all", visible }: ActivityCalendarProps) {
-  const { calendarMode: mode, resultDisplay: display, ...shared } = useUi();
+export const ActivityCalendar = memo(function ActivityCalendar({ scope, showScopeFilter, strategyId = "all", visible }: ActivityCalendarProps) {
+  const { calendarMode: mode, resultDisplay: display, ...shared } = useUi("calendarMode", "resultDisplay", "year", "month");
   const { year, month } = visible ?? shared;
   const records = useWorkspace();
   const split = strategyId !== "all";
-  const workspace = split ? { ...records, trades: records.trades.filter((t) => (t.strategyId ?? UNASSIGNED) === strategyId) } : records;
+  const workspace = useMemo(
+    () => (split ? { ...records, trades: records.trades.filter((t) => (t.strategyId ?? UNASSIGNED) === strategyId) } : records),
+    [records, split, strategyId],
+  );
   const open = useOpen();
   const scopeName = scopeLabel(workspace.accounts, scope);
   const weeks = monthWeeks(year, month);
   const range = { from: weeks[0].from, to: weeks[weeks.length - 1].to };
   const monthActivity = activityFor(range, scope, workspace);
-  const returns = split ? null : portfolioDailyReturns(accountsInScope(workspace.accounts, scope), workspace);
+  const { accounts, trades, cash: ledger } = workspace;
+  const returns = useMemo(() => (split ? null : portfolioDailyReturns(accountsInScope(accounts, scope), { trades, cash: ledger })), [split, accounts, trades, ledger, scope]);
   const totals = monthTotals(monthActivity.trades, returns, range);
   const noGain = returns ? null : UNAVAILABLE[split ? "tradeFilter" : "noBase"];
   const trading = mode !== "cash";
@@ -159,4 +164,4 @@ export function ActivityCalendar({ scope, showScopeFilter, strategyId = "all", v
       }}
     />
   );
-}
+});

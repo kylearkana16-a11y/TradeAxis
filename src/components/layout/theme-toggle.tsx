@@ -6,7 +6,7 @@ import { setTheme, useUi, type Theme } from "@/state/ui-store";
 
 /** The selected look follows <html data-theme>, set before first paint, so a saved light theme never flashes as dark. */
 export function ThemeToggle() {
-  const { theme } = useUi();
+  const { theme } = useUi("theme");
   return (
     <ToggleGroup
       type="single"

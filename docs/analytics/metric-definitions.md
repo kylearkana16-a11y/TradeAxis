@@ -90,6 +90,8 @@ A period runs to the reporting date and is compared with the same elapsed part o
 
 ## Monthly analytics
 
+- One chart, `charts/monthly-chart.tsx`, serves the Overview, an account and a strategy. All read `lib/analytics/monthly.ts`. The account
+  table below its chart shows the same months.
 - Follows the finance scope, account and strategy of the page, as the Performance chart does. Net P&L is the net profit and the realized P&L of a
   month: both are the same figure here.
 - Month-end balance is the last known balance of the month; the current month shows the balance so far.

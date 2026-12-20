@@ -14,7 +14,7 @@ import { AccountActions } from "./account-actions";
 
 /** Account rows with their realized P&L for the selected period. */
 export function AccountList({ accounts }: { accounts: readonly Account[] }) {
-  const { period } = useUi();
+  const { period } = useUi("period");
   const { trades } = useWorkspace();
   const open = useOpen();
   const inView = inPeriod(trades, period);

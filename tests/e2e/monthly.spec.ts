@@ -10,29 +10,31 @@ test.beforeEach(({ page }) => {
 test.afterEach(() => expect(problems).toEqual([]));
 
 const card = (page: Page) => page.getByTestId("monthly-analytics");
-const month = (page: Page, name: string) => card(page).getByRole("button", { name: new RegExp(`^Open ${name} 2026`) });
+/** Every started month with its value, e.g. "Dec 2026: +$500.00". */
+const month = (page: Page, name: string) => card(page).getByLabel("Month", { exact: true }).locator("option", { hasText: new RegExp(`^${name.slice(0, 3)} 2026`) });
 const metrics = (page: Page) => page.locator("main .metric-val");
 
 test("Monthly Analytics closes the Overview and matches its cards", async ({ page }) => {
   await open(page, "/");
   const [monthly, calendar] = [await card(page).boundingBox(), await page.locator(".calendar-summary").boundingBox()];
   expect(monthly!.y).toBeGreaterThan(calendar!.y + calendar!.height);
-  await expect(month(page, "December")).toHaveAccessibleName("Open December 2026: +$3,279.78");
-  await expect(month(page, "November")).toHaveAccessibleName("Open November 2026: +$500.00");
+  await expect(month(page, "December")).toHaveText("Dec 2026: +$3,279.78");
+  await expect(month(page, "November")).toHaveText("Nov 2026: +$500.00");
   // A month without trades has no value. It is not zero.
-  await expect(month(page, "March")).toHaveAccessibleName("Open March 2026: no value");
+  await expect(month(page, "March")).toHaveText("Mar 2026: no value");
   await expect(card(page).locator(".recharts-bar-rectangle path")).toHaveCount(2);
-  // The buttons name the months here; a second set from the axis would overlap them.
-  await expect(card(page).locator(".recharts-xAxis-tick-labels")).toBeHidden();
+  // The axis names every month, and no second set of month buttons repeats them.
+  await expect(card(page).locator(".recharts-xAxis-tick-labels text")).toHaveCount(12);
+  await expect(card(page).getByRole("button")).toHaveText([/^Open month/]);
 
   for (const [metric, text] of [["count", "42"], ["winRate", "50.0%"], ["expenses", "$875.00"], ["cash", "+$1,474.00"]]) {
     await card(page).getByLabel("Monthly metric").selectOption(metric);
-    await expect(month(page, "December"), metric).toHaveAccessibleName(`Open December 2026: ${text}`);
+    await expect(month(page, "December"), metric).toHaveText(`Dec 2026: ${text}`);
   }
   await card(page).getByLabel("Monthly metric").selectOption("gain");
-  await expect(month(page, "December")).toHaveAccessibleName("Open December 2026: +2.65%");
+  await expect(month(page, "December")).toHaveText("Dec 2026: +2.65%");
   await page.getByLabel("Overview account").selectOption("acg");
-  await expect(month(page, "December")).toHaveAccessibleName("Open December 2026: +1.73%");
+  await expect(month(page, "December")).toHaveText("Dec 2026: +1.73%");
 });
 
 test("a month opens its full context and returns", async ({ page }) => {

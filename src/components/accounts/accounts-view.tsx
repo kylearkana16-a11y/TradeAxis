@@ -12,7 +12,7 @@ import { AccountNotice } from "./account-notice";
 import { AccountList } from "./account-list";
 
 export function AccountsView() {
-  const { accountTab } = useUi();
+  const { accountTab } = useUi("accountTab");
   const workspace = useWorkspace();
   const accounts = workspace.accounts.filter(isActive);
   const archived = workspace.accounts.filter((a) => !isActive(a));

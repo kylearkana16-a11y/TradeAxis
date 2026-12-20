@@ -12,7 +12,7 @@ import { useUi } from "@/state/ui-store";
 import { useWorkspace } from "@/state/workspace-store";
 
 export function JournalView() {
-  const { period, accountFilter } = useUi();
+  const { period, accountFilter } = useUi("period", "accountFilter");
   const workspace = useWorkspace();
   const { accounts, journal } = workspace;
   const trades = forAccounts(inPeriod(workspace.trades, period), accountsInScope(accounts, accountFilter));

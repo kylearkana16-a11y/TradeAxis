@@ -22,7 +22,7 @@ function useBreadcrumb() {
 }
 
 export function Topbar() {
-  const { mobileNavOpen } = useUi();
+  const { mobileNavOpen } = useUi("mobileNavOpen");
   const breadcrumb = useBreadcrumb();
   const navLabel = mobileNavOpen ? "Close navigation" : "Open navigation";
   return (

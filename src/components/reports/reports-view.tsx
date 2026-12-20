@@ -26,7 +26,7 @@ const SWITCHES = [
 ] as const;
 
 export function ReportsView() {
-  const { report: settings } = useUi();
+  const { report: settings } = useUi("report");
   const workspace = useWorkspace();
   const [status, setStatus] = useState("The report below is the exact content included in the HTML/print export.");
   const preview = useRef<HTMLDivElement>(null);

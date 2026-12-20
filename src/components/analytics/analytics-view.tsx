@@ -52,7 +52,7 @@ const TAB_IDS = TABS.map(([id]) => id);
 const NO_TRADES = "No matching trades.";
 
 export function AnalyticsView() {
-  const { period, accountFilter, analyticsInstrument, analyticsStrategy } = useUi();
+  const { period, accountFilter, analyticsInstrument, analyticsStrategy } = useUi("period", "accountFilter", "analyticsInstrument", "analyticsStrategy");
   const workspace = useWorkspace();
   const data = analyticsData(workspace, {
     period,

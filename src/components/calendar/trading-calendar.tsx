@@ -21,7 +21,7 @@ const DISPLAY_OPTIONS: SelectOption[] = [
 
 /** Saved preference shared by every trading calendar. Cash flow has no R or gain, so the choice is off there. */
 export function ResultDisplaySelect({ disabled }: { disabled?: boolean }) {
-  const { resultDisplay } = useUi();
+  const { resultDisplay } = useUi("resultDisplay");
   return (
     <div className="shrink-0">
       <NativeSelect

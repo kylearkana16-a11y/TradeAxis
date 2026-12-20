@@ -12,7 +12,7 @@ import type { Account, Trade } from "@/lib/domain/types";
 import { isAssigned, strategyName } from "@/lib/finance/attribution";
 import { roundCents } from "@/lib/finance/money";
 import { realizedR } from "@/lib/finance/r-multiple";
-import { formatNumber, formatR, formatUsd, toneOf } from "@/lib/format";
+import { formatNumber, formatPrice, formatR, formatUsd, toneOf } from "@/lib/format";
 import { MAX_IMAGES, readTradeImages } from "@/lib/journal";
 import { safeReturnPath } from "@/state/use-open";
 import { useQueryState } from "@/state/use-query-state";
@@ -219,7 +219,7 @@ function StrategyEditor({ trade, account, saveNotes }: { trade: Trade; account: 
 
 /** Two prices, or "Not supplied" when the source has neither. */
 const pair = (a: number | undefined, b: number | undefined) =>
-  a === undefined && b === undefined ? "Not supplied" : [a, b].map((v) => v?.toLocaleString("en-US", { maximumFractionDigits: 5 }) ?? "—").join(" / ");
+  a === undefined && b === undefined ? "Not supplied" : [a, b].map((v) => (v === undefined ? "—" : formatPrice(v))).join(" / ");
 
 function ExecutionDetails({ trade, account }: { trade: Trade; account: Account }) {
   const { strategies } = useWorkspace();

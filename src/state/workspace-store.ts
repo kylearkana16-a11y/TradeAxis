@@ -61,24 +61,57 @@ export function hydrateWorkspace() {
   });
 }
 
-export function useWorkspace() {
-  const state = store.use();
-  return useMemo(() => {
-    const deleted = state.deletedAccounts;
-    const samples = fixtureAccounts.filter((a) => !deleted.includes(a.id)).map((a) => ({ ...a, ...state.accountEdits[a.id] }));
-    const accounts = [...samples, ...state.accounts].map((a) => (state.archived[a.id] ? { ...a, archivedAt: state.archived[a.id] } : a));
-    const trades = [...dropDeleted(fixtureTrades, deleted), ...state.trades];
-    return {
-      ...state,
-      accounts,
-      cash: applySettlements([...dropDeleted(sampleCash(fixtureCash, state), deleted), ...state.cash], state.settlements),
-      trades: applyTradeRisks(attributeTrades(trades, state.attribution, state.strategies), state.tradeRisks),
-      assignments: { ...defaultAssignments(accounts, fixtureTrades), ...state.assignments },
-    };
-  }, [state]);
+/** Returns the last result while every input is the same object. Records are replaced, never changed in place. */
+function remember<A extends unknown[], R>(compute: (...inputs: A) => R): (...inputs: A) => R {
+  let last: { inputs: A; result: R } | undefined;
+  return (...inputs) => {
+    if (!last || inputs.some((input, i) => !Object.is(input, last!.inputs[i]))) last = { inputs, result: compute(...inputs) };
+    return last.result;
+  };
 }
 
-export type Workspace = ReturnType<typeof useWorkspace>;
+type Part<K extends keyof WorkspaceState> = WorkspaceState[K];
+
+const mergeAccounts = remember((deleted: string[], edits: Part<"accountEdits">, added: Account[], archived: Part<"archived">) => {
+  const samples = fixtureAccounts.filter((a) => !deleted.includes(a.id)).map((a) => ({ ...a, ...edits[a.id] }));
+  return [...samples, ...added].map((a) => (archived[a.id] ? { ...a, archivedAt: archived[a.id] } : a));
+});
+const mergeTrades = remember(
+  (deleted: string[], imported: Trade[], attribution: Part<"attribution">, strategies: Strategy[], risks: Part<"tradeRisks">) =>
+    applyTradeRisks(attributeTrades([...dropDeleted(fixtureTrades, deleted), ...imported], attribution, strategies), risks),
+);
+const mergeCash = remember(
+  (deleted: string[], cashEdits: Part<"cashEdits">, deletedCash: string[], own: CashRecord[], settlements: Part<"settlements">) =>
+    applySettlements([...dropDeleted(sampleCash(fixtureCash, { cashEdits, deletedCash }), deleted), ...own], settlements),
+);
+
+/** Merges the sample records with the owner's. A journal note or an attachment leaves accounts, trades and cash as they are. */
+function merge(state: WorkspaceState) {
+  const { deletedAccounts: deleted } = state;
+  const accounts = mergeAccounts(deleted, state.accountEdits, state.accounts, state.archived);
+  return {
+    ...state,
+    accounts,
+    cash: mergeCash(deleted, state.cashEdits, state.deletedCash, state.cash, state.settlements),
+    trades: mergeTrades(deleted, state.trades, state.attribution, state.strategies, state.tradeRisks),
+    assignments: { ...defaultAssignments(accounts, fixtureTrades), ...state.assignments },
+  };
+}
+
+export type Workspace = ReturnType<typeof merge>;
+
+let merged: { state: WorkspaceState; workspace: Workspace } | undefined;
+
+/** Every record change replaces the store's state, so the merged result is valid for exactly one state. All components share it. */
+function workspaceOf(state: WorkspaceState): Workspace {
+  if (merged?.state !== state) merged = { state, workspace: merge(state) };
+  return merged.workspace;
+}
+
+export const useWorkspace = (): Workspace => workspaceOf(store.use());
+
+/** The current workspace outside React. */
+export const getWorkspace = (): Workspace => workspaceOf(store.get());
 
 /** The workspace with the trades of one strategy, for pages opened from a strategy scope. An unknown strategy shows everything. */
 export function useTaggedWorkspace(requested: string | null) {

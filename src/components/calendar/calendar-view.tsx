@@ -8,7 +8,7 @@ import { useWorkspace } from "@/state/workspace-store";
 import { ActivityCalendar, CalendarModeButtons } from "./activity-calendar";
 
 export function CalendarView() {
-  const { calendarScope } = useUi();
+  const { calendarScope } = useUi("calendarScope");
   const { accounts } = useWorkspace();
   return (
     <>

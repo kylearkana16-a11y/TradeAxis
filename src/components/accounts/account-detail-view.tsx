@@ -4,6 +4,7 @@ import { Card } from "@/components/ui/card";
 import { Glyph } from "@/components/ui/glyph";
 import type { ReactNode } from "react";
 import { ActivityCalendar, CalendarModeButtons } from "@/components/calendar/activity-calendar";
+import { ACCOUNT_MONTHLY, MonthlyChart } from "@/components/charts/monthly-chart";
 import { GoalsSection } from "@/components/analytics/goals-section";
 import { DataTable } from "@/components/common/data-table";
 import { PageFilters } from "@/components/common/filters";
@@ -38,7 +39,7 @@ type Tab = (typeof TABS)[number][0];
 const TAB_IDS = TABS.map(([id]) => id);
 
 export function AccountDetailView({ accountId }: { accountId: string }) {
-  const { period } = useUi();
+  const { period } = useUi("period");
   const { accounts, trades, cash, hydrated } = useWorkspace();
   const [params, update] = useQueryState();
   const account = accounts.find((a) => a.id === accountId);
@@ -102,7 +103,7 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
           aside={<Badge label={`${data.stats.count} sample trades`} tone="neutral" />}
         />
       )}
-      {tab === "monthly" && <MonthlyPerformance trades={data.allTrades} />}
+      {tab === "monthly" && <MonthlyPerformance account={account} trades={data.allTrades} />}
       {tab === "cash" && <CashTab data={data} actions={actions} />}
       {tab === "goals" && <GoalsSection accountId={account.id} />}
       {tab === "connection" && <ConnectionTab account={account} />}
@@ -130,7 +131,7 @@ function OverviewTab({ data, onShowHistory }: { data: AccountData; onShowHistory
     <>
       <AccountPerformance data={data} />
       <PeriodPerformance query={{ scope: data.account.id }} />
-      <MonthlyPerformance trades={data.allTrades} />
+      <MonthlyPerformance account={data.account} trades={data.allTrades} />
       <AccountStrategies data={data} />
       <Card className="panel page-panel">
         <PanelHead title="Account calendar" description="Only this account’s recorded trades and cash activity. Select any date for its daily overview.">
@@ -150,12 +151,11 @@ function OverviewTab({ data, onShowHistory }: { data: AccountData; onShowHistory
   );
 }
 
-/** Always covers every month, whatever period is selected. */
-function MonthlyPerformance({ trades }: { trades: readonly Trade[] }) {
+/** Always covers every month, whatever period is selected. The chart and the table count the same trades. */
+function MonthlyPerformance({ account, trades }: { account: Account; trades: readonly Trade[] }) {
   const rows = monthsDesc(trades).map((month) => ({ month, stats: tradeStats(trades.filter((t) => t.date.startsWith(month))) }));
   return (
-    <Card className="panel page-panel">
-      <PanelHead title="Monthly performance" description="All sample months · realized USD" />
+    <MonthlyChart title="Monthly performance" className="panel page-panel" scope={account.id} type={isProp(account) ? "prop" : "live"} metrics={ACCOUNT_MONTHLY}>
       <DataTable
         rows={rows}
         rowKey={(r) => r.month}
@@ -168,7 +168,7 @@ function MonthlyPerformance({ trades }: { trades: readonly Trade[] }) {
           { header: "Net P&L", numeric: true, tone: (r) => toneOf(r.stats.net), cell: (r) => formatUsd(r.stats.net, true) },
         ]}
       />
-    </Card>
+    </MonthlyChart>
   );
 }
 

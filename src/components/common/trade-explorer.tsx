@@ -15,7 +15,7 @@ import type { Trade } from "@/lib/domain/types";
 import { instrumentsOf } from "@/lib/finance/analytics";
 import { formatPlannedRr, realizedR } from "@/lib/finance/r-multiple";
 import { durationMinutes } from "@/lib/finance/trading";
-import { formatDuration, formatNumber, formatR, formatUsd, toneOf } from "@/lib/format";
+import { formatDuration, formatNumber, formatPrice, formatR, formatUsd, toneOf } from "@/lib/format";
 import { setUi, useUi } from "@/state/ui-store";
 import { useOpen } from "@/state/use-open";
 import { useWorkspace } from "@/state/workspace-store";
@@ -46,7 +46,6 @@ const numeric = (header: string, pick: (t: Trade) => number | null | undefined, 
     return value == null ? "N/A" : format(value);
   },
 });
-const price = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 5 });
 /** Costs are stored above zero and shown as what they did to the result. */
 const cost = (value: number) => formatUsd(0 - value, true);
 
@@ -57,10 +56,10 @@ const DETAILS: Column<Trade>[] = [
   { header: "Closed", sortBy: (t) => t.closedAt, cell: (t) => (t.closedAt ? manilaTime(t.closedAt) : "N/A") },
   numeric("Duration", durationMinutes, formatDuration),
   { header: "Session", sortBy: (t) => SESSION_NAMES[sessionOf(t)], cell: (t) => SESSION_NAMES[sessionOf(t)] },
-  numeric("Entry", (t) => t.entryPrice, price),
-  numeric("Exit", (t) => t.exitPrice, price),
-  numeric("Stop loss", (t) => t.stopLoss, price),
-  numeric("Take profit", (t) => t.takeProfit, price),
+  numeric("Entry", (t) => t.entryPrice, formatPrice),
+  numeric("Exit", (t) => t.exitPrice, formatPrice),
+  numeric("Stop loss", (t) => t.stopLoss, formatPrice),
+  numeric("Take profit", (t) => t.takeProfit, formatPrice),
   numeric("Lots", (t) => t.lots),
   numeric("Pips", (t) => t.pips),
   numeric("Initial risk", (t) => t.initialRisk, (v) => formatUsd(v)),
@@ -84,7 +83,7 @@ type FilterKey = "instrument" | "direction" | "outcome" | "session" | "strategyI
 
 /** Searchable, sortable and paged list of closed trades, shared by every page that shows a full history. */
 export function TradeExplorer({ id, title, description, trades, aside }: TradeExplorerProps) {
-  const { explorers } = useUi();
+  const { explorers } = useUi("explorers");
   const workspace = useWorkspace();
   const open = useOpen();
   const base = useTradeColumns();

@@ -37,7 +37,7 @@ type Task =
   | null;
 
 export function FinancesView() {
-  const { period, accountFilter, financeScope: scope, financeTab, financeEntry } = useUi();
+  const { period, accountFilter, financeScope: scope, financeTab, financeEntry } = useUi("period", "accountFilter", "financeScope", "financeTab", "financeEntry");
   const { accounts, trades, cash, storageAvailable } = useWorkspace();
   const [message, setMessage] = useState("");
   const [task, setTask] = useState<Task>(null);
