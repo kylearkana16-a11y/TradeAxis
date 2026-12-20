@@ -66,6 +66,10 @@ test("details show one account's metrics, charts, trades and finances", async ({
 
   await section(page, "Trade history").click();
   await expect(main(page).locator("tbody tr")).toHaveCount(12);
+  for (const name of ["Open Positions", "Pending Orders", "Exposure"]) {
+    await page.getByRole("button", { name, exact: true }).click();
+    await expect(main(page)).toContainText("Unavailable. Needs ");
+  }
   await section(page, "Connection").click();
   await expect(main(page)).toContainText("Not connected");
 });
@@ -83,6 +87,22 @@ test("account details switch between information, statistics and general facts",
   await expect(panel.locator(".stat-line", { hasText: "Sync status" })).toContainText("Not connected");
   await expect(panel.locator(".stat-line", { hasText: "Leverage" })).toContainText("Not recorded");
   await expect(panel.locator(".stat-line", { hasText: "Trading since" })).toContainText("November 23, 2026");
+});
+
+test("periods compare matched spans, and a custom range can be added", async ({ page }) => {
+  await open(page, "/accounts/acg");
+  const table = page.getByTestId("period-performance");
+  const row = (name: string) => table.getByRole("row").filter({ hasText: name });
+  await expect(table.locator("tbody tr")).toHaveCount(6);
+  await expect(row("This month")).toContainText("+$868.68");
+  await expect(row("This month")).toContainText("Last month to the same date");
+  await expect(row("All time")).toContainText("+$1,088.68");
+  await table.getByLabel("Custom period start").fill("2026-12-10");
+  await table.getByLabel("Custom period end").fill("2026-12-01");
+  await expect(table.getByRole("alert")).toBeVisible();
+  await table.getByLabel("Custom period start").fill("2026-12-01");
+  await table.getByLabel("Custom period end").fill("2026-12-04");
+  await expect(row("Custom range")).toContainText("The same number of days before");
 });
 
 test("several strategies can be assigned and the choice persists", async ({ page }) => {

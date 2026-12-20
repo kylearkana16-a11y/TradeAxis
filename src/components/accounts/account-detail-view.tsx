@@ -10,6 +10,8 @@ import { FirmIcon } from "@/components/common/firm-icon";
 import { LedgerTable } from "@/components/common/ledger-table";
 import { LiveFundingMetrics, Metric, MetricGrid } from "@/components/common/metrics";
 import { Badge, DetailPair, Notice, PageFooter, PageHeader, PanelHead, Tabs } from "@/components/common/primitives";
+import { PeriodPerformance } from "@/components/common/period-performance";
+import { TradeActivity } from "@/components/common/trade-explorer";
 import { TradeTable } from "@/components/common/trade-table";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { isProp, type Account, type Trade } from "@/lib/domain/types";
@@ -26,7 +28,6 @@ import { AccountStrategies } from "./account-strategies";
 const TABS = [
   ["overview", "Overview"],
   ["history", "Trade history"],
-  ["positions", "Open positions"],
   ["monthly", "Monthly analysis"],
   ["cash", "Account cash & costs"],
   ["connection", "Connection"],
@@ -92,21 +93,12 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
       <Tabs label="Account sections" variant="underline" items={TABS} value={tab} onChange={setTab} />
       {tab === "overview" && <OverviewTab data={data} onShowHistory={() => setTab("history")} />}
       {tab === "history" && (
-        <Card className="panel">
-          <PanelHead title="Closed trade history">
-            <Badge label={`${data.stats.count} sample trades`} tone="neutral" />
-          </PanelHead>
-          <TradeTable trades={data.trades} />
-        </Card>
-      )}
-      {tab === "positions" && (
-        <Card className="panel info-card">
-          <h2>Open positions</h2>
-          <p>
-            Position data has not been supplied for this preview. Live positions, volume, entry price, stop loss, take profit and floating P&L
-            will require a connected read-only account.
-          </p>
-        </Card>
+        <TradeActivity
+          id={`account-${account.id}`}
+          title="Closed trade history"
+          trades={data.trades}
+          aside={<Badge label={`${data.stats.count} sample trades`} tone="neutral" />}
+        />
       )}
       {tab === "monthly" && <MonthlyPerformance trades={data.allTrades} />}
       {tab === "cash" && <CashTab data={data} actions={actions} />}
@@ -134,6 +126,7 @@ function OverviewTab({ data, onShowHistory }: { data: AccountData; onShowHistory
   return (
     <>
       <AccountPerformance data={data} />
+      <PeriodPerformance query={{ scope: data.account.id }} />
       <MonthlyPerformance trades={data.allTrades} />
       <AccountStrategies data={data} />
       <Card className="panel page-panel">

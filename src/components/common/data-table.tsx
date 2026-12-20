@@ -6,6 +6,8 @@ export interface Column<T> {
   header: string;
   cell: (row: T) => ReactNode;
   numeric?: boolean;
+  /** Makes the header a sort button when the table supports sorting. */
+  sortBy?: (row: T) => string | number | null | undefined;
   /** Extra class for the cell, e.g. a positive/negative tone. */
   tone?: (row: T) => string;
 }
@@ -18,9 +20,11 @@ interface DataTableProps<T> {
   onOpen?: (row: T) => void;
   rowLabel?: (row: T) => string;
   className?: string;
+  sort?: { header: string; desc: boolean };
+  onSort?: (header: string) => void;
 }
 
-export function DataTable<T>({ columns, rows, rowKey, empty, onOpen, rowLabel, className }: DataTableProps<T>) {
+export function DataTable<T>({ columns, rows, rowKey, empty, onOpen, rowLabel, className, sort, onSort }: DataTableProps<T>) {
   const interactive = (row: T) =>
     onOpen && {
       className: "account-row",
@@ -35,11 +39,21 @@ export function DataTable<T>({ columns, rows, rowKey, empty, onOpen, rowLabel, c
     <Table className={className}>
       <thead>
         <TableRow>
-          {columns.map((c, i) => (
-            <TableHead key={i} className={c.numeric ? "num" : undefined}>
-              {c.header}
-            </TableHead>
-          ))}
+          {columns.map((c, i) => {
+            const direction = onSort && c.sortBy && sort?.header === c.header ? (sort.desc ? "descending" : "ascending") : undefined;
+            return (
+              <TableHead key={i} className={c.numeric ? "num" : undefined} aria-sort={direction}>
+                {onSort && c.sortBy ? (
+                  <button type="button" className="sort-button" onClick={() => onSort(c.header)}>
+                    {c.header}
+                    {direction && <span aria-hidden="true">{direction === "descending" ? " ↓" : " ↑"}</span>}
+                  </button>
+                ) : (
+                  c.header
+                )}
+              </TableHead>
+            );
+          })}
         </TableRow>
       </thead>
       <tbody>

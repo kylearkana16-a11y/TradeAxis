@@ -72,6 +72,13 @@ export function StatLine({ label, value, tone }: { label: string; value: ReactNo
   );
 }
 
+/** "N/A" with its reason as a tooltip and for screen readers. */
+export const Missing = ({ reason }: { reason: string }) => (
+  <span title={reason}>
+    N/A<span className="sr-only">{`. ${reason}`}</span>
+  </span>
+);
+
 export function DetailPair({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="detail-pair">

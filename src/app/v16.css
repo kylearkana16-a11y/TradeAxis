@@ -358,6 +358,21 @@ td strong,
   border: 1px solid var(--line);
 }
 
+.sort-button {
+  min-height: 0;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sort-button:hover {
+  background: none;
+  color: var(--text);
+}
+
 /* Calendar cells. The layout is in trading-calendar.tsx. */
 .calendar-amount {
   font-size: 14px;

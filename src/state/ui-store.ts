@@ -1,5 +1,6 @@
 import { DEMO_ALL_TIME_START, DEMO_MONTH_START, DEMO_TODAY, DEMO_WEEK_START, shiftMonth } from "@/lib/dates";
 import type { AccountScope, Period } from "@/lib/domain/types";
+import type { ExplorerView } from "@/lib/analytics/explorer";
 import type { BreakdownKind } from "@/lib/analytics/breakdown";
 import type { ChartMetric } from "@/lib/analytics/series";
 import type { FinanceType } from "@/lib/finance/overview";
@@ -28,8 +29,8 @@ export interface UiState {
   calendarMode: CalendarMode;
   resultDisplay: ResultDisplay;
   calendarScope: AccountScope;
-  journalQuery: string;
-  journalHasImages: boolean;
+  /** Filters of each trade list, by list id. */
+  explorers: Record<string, ExplorerView>;
   overviewType: FinanceType;
   overviewAccount: string;
   overviewChart: ChartMetric;
@@ -60,8 +61,7 @@ const store = createStore<UiState>({
   calendarMode: "trading",
   resultDisplay: "usd",
   calendarScope: "all",
-  journalQuery: "",
-  journalHasImages: false,
+  explorers: {},
   overviewType: "all",
   overviewAccount: "all",
   overviewChart: "profit",

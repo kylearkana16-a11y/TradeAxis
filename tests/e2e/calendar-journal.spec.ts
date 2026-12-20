@@ -101,6 +101,33 @@ test("journal filters and search keep their state across a trade visit", async (
   await expect(page.getByText("No matching trades.")).toBeVisible();
 });
 
+test("the trade explorer filters, sorts, pages and shows every execution field", async ({ page }) => {
+  await open(page, "/journal");
+  await page.getByLabel("Date range").selectOption("all");
+  await expect(rows(page)).toHaveCount(48);
+  await page.getByLabel("Trades per page").selectOption("25");
+  await expect(rows(page)).toHaveCount(25);
+  await page.getByRole("button", { name: "Next trades" }).click();
+  await expect(rows(page)).toHaveCount(23);
+  await expect(page.getByRole("button", { name: "Next trades" })).toBeDisabled();
+
+  await page.getByRole("button", { name: "Net P&L" }).click();
+  await expect(rows(page).first()).toContainText("+$412.00");
+  await page.getByRole("button", { name: "Net P&L" }).click();
+  await expect(page.getByRole("columnheader", { name: "Net P&L" })).toHaveAttribute("aria-sort", "ascending");
+  await expect(rows(page).first()).toContainText("−$83.33");
+
+  await page.getByLabel("Trade outcome").selectOption("win");
+  await page.getByLabel("Trade side").selectOption("Sell");
+  await page.getByLabel("Trade session").selectOption("newyork");
+  await expect(rows(page).first()).not.toContainText("−$");
+  await page.getByRole("button", { name: "All columns" }).click();
+  await expect(page.getByRole("columnheader")).toHaveCount(25);
+  await expect(rows(page).first()).toContainText("New York");
+  const width = page.viewportSize()!.width;
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+});
+
 test("strategy attribution keeps typed notes, persists, and supports Unassigned", async ({ page }) => {
   await open(page, "/journal/T-1001");
   const strategy = page.getByLabel("Primary trade strategy");

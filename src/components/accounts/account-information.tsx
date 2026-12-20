@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Badge, PanelHead, StatLine, Tabs } from "@/components/common/primitives";
+import { Badge, Missing, PanelHead, StatLine, Tabs } from "@/components/common/primitives";
 import { realizedRText } from "@/components/common/trade-statistics";
 import { Card } from "@/components/ui/card";
 import { UNAVAILABLE } from "@/lib/analytics/availability";
@@ -28,7 +28,7 @@ const DESCRIPTIONS: Record<InfoTab, string> = {
 
 /** A row whose value is missing says so and gives the reason. */
 function Row({ label, value, tone, missing }: { label: string; value: ReactNode; tone?: string; missing?: string | false | null }) {
-  return <StatLine label={label} tone={missing ? undefined : tone} value={missing ? <span title={missing}>N/A<span className="sr-only">{`. ${missing}`}</span></span> : value} />;
+  return <StatLine label={label} tone={missing ? undefined : tone} value={missing ? <Missing reason={missing} /> : value} />;
 }
 
 /** Average with the trades it covers when some have no value. */

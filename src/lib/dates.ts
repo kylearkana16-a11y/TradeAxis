@@ -55,6 +55,10 @@ export const shortDate = (value: string) => localNoon(value).toLocaleDateString(
 export const shortDateWithWeekday = (value: string) =>
   localNoon(value).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 
+/** A UTC instant on the Asia/Manila clock (UTC+8, no daylight saving), e.g. "2026-12-01 15:35". */
+export const manilaTime = (instant: string) =>
+  new Date(Date.parse(instant) + 8 * 3_600_000).toISOString().slice(0, 16).replace("T", " ");
+
 /** Monday-first layout: number of leading blanks and days in the month. */
 export function monthLayout(year: number, month: number) {
   return {
