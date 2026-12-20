@@ -8,6 +8,8 @@ Records flow one way: storage and fixtures → `useWorkspace` → shared calcula
 | Trades + balance snapshot + transfers | `accountReturns`, `balanceHistory` | Account details, calendars, period tables, monthly analytics |
 | Trades | `sessionOf`, `tradeStreaks`, `dayStreaks` | Analytics, month details |
 | Cash records | `propCash`, `liveFunding`, `financialSummary` | Overview, Finances, Prop Firms, Reports |
-| Trades + cash | `activityFor`, `monthlySeries` | Calendars, monthly analytics |
+| Trades + cash | `activityFor`, `monthlyValues` | Calendars, monthly analytics |
+| All records | `buildReport` | Reports: page, HTML, PDF and CSV |
+| Goals + trades + cash | `goals.ts` | Analytics and account goals |
 
 General expenses reach only cash figures. They never reach trading P&L, equity, win rate, profit factor or R.

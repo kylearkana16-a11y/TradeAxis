@@ -46,6 +46,14 @@ test("certificate filters combine account and type", () => {
 
 const workspace = { accounts, trades, strategies, assignments: defaultAssignments(accounts, trades), certificates: [certificate()] };
 const settings: ReportSettings = {
+  type: "portfolio",
+  firm: "all",
+  accountType: "all",
+  category: "all",
+  group: "all",
+  status: "all",
+  deductibility: "all",
+  currency: "USD",
   scope: "all",
   from: "2026-12-01",
   to: "2026-12-19",

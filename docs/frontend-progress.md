@@ -67,7 +67,8 @@ Metric definitions, data contracts and the integration map: `docs/analytics/`.
 | P1-P2K.6 | `5c6ee08` | Typecheck, lint, 94 unit tests, 29 browser tests (accounts, calendar and journal, analytics) |
 | P1-P2K.7 | `956b8b8` | Typecheck, lint, 99 unit tests, 22 browser tests (analytics, strategies, calendar and journal) |
 | P1-P2K.8 | `13eae9a` | Typecheck, lint, 108 unit tests, 35 browser tests (goals and forecast, account actions, accounts, analytics) |
-| P1-P2K.9 | see log | Typecheck, lint, 113 unit tests, browser tests for monthly analytics, overview, calendar, journal and foundation |
+| P1-P2K.9 | `141c391` | Typecheck, lint, 113 unit tests, browser tests for monthly analytics, overview, calendar, journal and foundation |
+| P1-P2K.10 | see log | Typecheck, lint, 121 unit tests, 32 browser tests (reports, certificates, imports, overview, analytics), PDFs on A4 and Letter |
 
 ## Architecture
 

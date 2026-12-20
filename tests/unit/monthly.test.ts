@@ -31,7 +31,7 @@ test("a month reconciles with the cards, the calendar, the periods and the repor
   expect(december("net")).toBe(periodPerformance(data, {}).find((r) => r.range.id === "month")!.current.stats.net);
   const report = reportData(
     { ...data, strategies: [], assignments: {}, certificates: [] },
-    { scope: "all", ...monthRange("2026-12"), strategyId: "all", maskLogins: true, includeTrades: false, includeCertificates: false },
+    { type: "portfolio", firm: "all", accountType: "all", category: "all", group: "all", status: "all", deductibility: "all", currency: "USD", scope: "all", ...monthRange("2026-12"), strategyId: "all", maskLogins: true, includeTrades: false, includeCertificates: false },
   )!;
   expect(december("net")).toBe(report.stats.net);
 

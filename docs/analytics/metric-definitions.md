@@ -94,6 +94,15 @@ A period runs to the reporting date and is compared with the same elapsed part o
 Hypothetical. The average result per trade is win rate × average win − loss rate × average loss, applied once per trade to a fixed amount,
 to a percentage of the starting balance, or to a percentage of the running balance. It shows one average path. It is not a simulation, a prediction or a risk-of-ruin estimate.
 
+## Reports
+
+- `buildReport` makes the figures, tables and records of every report type. The page, HTML, PDF, summary CSV and detail CSV all read that one
+  result. The Portfolio Performance report keeps its own layout and account CSV.
+- A financial report covers one currency. Records in other currencies are left out and counted in a note.
+- Average monthly expense divides by every calendar month from the first to the last payment, including months without one.
+- An account, firm or account type filter leaves out records without a linked account, because they belong to the whole business.
+- Partially deductible shows full amounts. The deductible part is not recorded. The review is the owner's own and not tax advice.
+
 ## Unavailable
 
 | Metric | Needs |

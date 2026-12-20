@@ -1,16 +1,27 @@
 import { isValidIsoDate } from "@/lib/dates";
-import type { Account, AccountScope, Certificate, Strategy, StrategyAssignments, Trade } from "@/lib/domain/types";
+import { isProp, type Account, type AccountScope, type Certificate, type Strategy, type StrategyAssignments, type Trade } from "@/lib/domain/types";
 import { isEvidenceData, type toCsv } from "@/lib/files";
 import { byMonth } from "@/lib/finance/analytics";
 import { relevantAccounts, taggedTrades } from "@/lib/finance/attribution";
 import { accountsInScope, forAccounts } from "@/lib/finance/scope";
 import { tradeStats } from "@/lib/finance/trading";
+import type { ReportType } from "@/lib/report-builder";
 
 export interface ReportSettings {
+  type: ReportType;
   scope: AccountScope;
   from: string;
   to: string;
   strategyId: string;
+  /** Prop firm name, or "all". */
+  firm: string;
+  accountType: string;
+  category: string;
+  /** Cash group, or "all". */
+  group: string;
+  status: string;
+  deductibility: string;
+  currency: string;
   maskLogins: boolean;
   includeTrades: boolean;
   includeCertificates: boolean;
@@ -27,12 +38,18 @@ interface ReportInput {
 /** Shows at most the last four digits, and none of a login too short to hide the rest. */
 export const maskLogin = (login: string) => `••••${login.length > 4 ? login.slice(-4) : ""}`;
 
+/** Accounts in scope that also match the firm and account type filters. */
+export const filterReportAccounts = (accounts: readonly Account[], { scope, firm, accountType }: Pick<ReportSettings, "scope" | "firm" | "accountType">) =>
+  accountsInScope(accounts, scope).filter(
+    (a) => (firm === "all" || (isProp(a) && a.name === firm)) && (accountType === "all" || a.type === accountType),
+  );
+
 /** Every figure in the portfolio report, or null when the date range is invalid. */
 export function reportData(data: ReportInput, settings: ReportSettings) {
-  const { scope, from, to, strategyId } = settings;
+  const { from, to, strategyId } = settings;
   if (!isValidIsoDate(from) || !isValidIsoDate(to) || from > to) return null;
   const everyStrategy = strategyId === "all";
-  const accounts = accountsInScope(everyStrategy ? data.accounts : relevantAccounts(strategyId, data), scope);
+  const accounts = filterReportAccounts(everyStrategy ? data.accounts : relevantAccounts(strategyId, data), settings);
   const trades = forAccounts(everyStrategy ? data.trades : taggedTrades(data.trades, strategyId), accounts)
     .filter((t) => t.date >= from && t.date <= to)
     .sort((a, b) => a.date.localeCompare(b.date));

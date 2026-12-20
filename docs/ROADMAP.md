@@ -31,7 +31,7 @@ reference; existing functionality and financial calculations stay authoritative.
 | P1-P2K.7 | Advanced analytics, sessions and streaks | Complete |
 | P1-P2K.8 | Goals and forecast | Complete |
 | P1-P2K.9 | Monthly analytics | Complete |
-| P1-P2K.10 | Financial reports and expense analytics | Authorized |
+| P1-P2K.10 | Financial reports and expense analytics | Complete |
 | P1-P2K.11 | Final integration and regression closeout | Authorized |
 
 Each phase starts only when the owner authorizes it. Details: `docs/frontend-progress.md`.

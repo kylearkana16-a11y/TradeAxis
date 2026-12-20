@@ -74,10 +74,18 @@ const store = createStore<UiState>({
   strategyNotice: null,
   accountNotice: "",
   report: {
+    type: "portfolio",
     scope: "all",
     from: DEMO_MONTH_START,
     to: DEMO_TODAY,
     strategyId: "all",
+    firm: "all",
+    accountType: "all",
+    category: "all",
+    group: "all",
+    status: "all",
+    deductibility: "all",
+    currency: "USD",
     maskLogins: true,
     includeTrades: false,
     includeCertificates: false,
@@ -174,11 +182,11 @@ export const forgetAccount = (id: string) =>
     overviewAccount: s.overviewAccount === id ? "all" : s.overviewAccount,
     calendarScope: s.calendarScope === id ? "all" : s.calendarScope,
     financeEntry: s.financeEntry.accountId === id ? { open: false, accountId: "" } : s.financeEntry,
-    report: s.report.scope === id ? { ...s.report, scope: "all" } : s.report,
+    report: { ...s.report, firm: "all", scope: s.report.scope === id ? "all" : s.report.scope },
   }));
 
 /** Points the report builder at the scope and period the owner is currently viewing. */
 export function prepareReport(scope: AccountScope, strategyId = "all") {
   const starts: Record<Period, string> = { month: DEMO_MONTH_START, week: DEMO_WEEK_START, all: DEMO_ALL_TIME_START };
-  updateReport({ scope, strategyId, from: starts[store.get().period], to: DEMO_TODAY });
+  updateReport({ type: "portfolio", firm: "all", accountType: "all", scope, strategyId, from: starts[store.get().period], to: DEMO_TODAY });
 }
