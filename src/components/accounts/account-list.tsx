@@ -1,5 +1,6 @@
 "use client";
 
+import { Glyph } from "@/components/ui/glyph";
 import { DataTable, type Column } from "@/components/common/data-table";
 import { FirmIcon } from "@/components/common/firm-icon";
 import { Badge } from "@/components/common/primitives";
@@ -41,7 +42,7 @@ export function AccountList({ accounts }: { accounts: readonly Account[] }) {
       header: "",
       cell: (a) => (
         <Button size="small" variant="ghost" aria-label={`Overview of ${a.label}`} onClick={(e) => { e.stopPropagation(); open.account(a.id); }}>
-          Overview ›
+          Overview <Glyph char="›" />
         </Button>
       ),
     },

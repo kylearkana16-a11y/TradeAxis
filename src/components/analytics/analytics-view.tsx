@@ -1,8 +1,10 @@
 "use client";
 
+import { Card, CardContent } from "@/components/ui/card";
 import { CashBarChart } from "@/components/charts/cash-bar-chart";
 import { ChartPanel, LegendItem } from "@/components/charts/chart-panel";
-import { CumulativeChart } from "@/components/charts/line-chart";
+import { UsdAreaChart } from "@/components/charts/area-chart";
+import { OutcomeBar } from "@/components/charts/outcome-bar";
 import { PageFilters } from "@/components/common/filters";
 import { TradingMetrics } from "@/components/common/metrics";
 import { PerformanceTable } from "@/components/common/performance-table";
@@ -71,7 +73,7 @@ export function AnalyticsView() {
             </>
           }
         >
-          <CumulativeChart label="Cumulative realized P&L chart" points={cumulativeByDate(trades, (t) => t.net)} step={500} area />
+          <UsdAreaChart label="Cumulative realized P&L chart" series="Net P&L" points={cumulativeByDate(trades, (t) => t.net)} />
         </ChartPanel>
         <ChartPanel
           title="Prop business cash flow"
@@ -82,41 +84,44 @@ export function AnalyticsView() {
           note={`${formatUsd(prop.pending)} pending (excluded)`}
           legend={
             <>
-              <LegendItem color="green">Payouts</LegendItem>
-              <LegendItem color="red">Expenses</LegendItem>
-              <LegendItem color="amber">Refunds</LegendItem>
+              <LegendItem swatch="payouts">Payouts</LegendItem>
+              <LegendItem swatch="expenses">Expenses</LegendItem>
+              <LegendItem swatch="refunds">Refunds</LegendItem>
             </>
           }
         >
           <CashBarChart records={data.cash} period={period} />
         </ChartPanel>
       </div>
-      <div className="panel page-panel">
-        <div className="panel-head">
-          <h2>Strategy comparison</h2>
-          <p className="muted">One primary tag per trade.</p>
-        </div>
+      <Card className="panel page-panel">
+        <PanelHead title="Strategy comparison" description="One primary tag per trade." />
         <PerformanceTable group="Strategy" strong rows={data.strategies} />
-      </div>
-      <div className="panel page-panel">
+      </Card>
+      <Card className="panel page-panel">
+        <PanelHead title="Trade outcomes" description="Share of closed trades in view" />
+        <CardContent>
+          <OutcomeBar stats={stats} />
+        </CardContent>
+      </Card>
+      <Card className="panel page-panel">
         <PanelHead title="Advanced statistics" />
         <div className="stats-grid">
           <TradeStatistics stats={stats} />
         </div>
-      </div>
-      <div className="panel page-panel">
+      </Card>
+      <Card className="panel page-panel">
         <PanelHead title="Performance by account" />
         <PerformanceTable group="Account" rows={data.accounts} empty={NO_TRADES} />
-      </div>
+      </Card>
       <div className="cash-separated">
-        <div className="panel">
+        <Card className="panel">
           <PanelHead title="Performance by instrument" />
           <PerformanceTable rows={byInstrument(trades)} empty={NO_TRADES} />
-        </div>
-        <div className="panel">
+        </Card>
+        <Card className="panel">
           <PanelHead title="Monthly performance" />
           <PerformanceTable rows={byMonth(trades)} empty={NO_TRADES} />
-        </div>
+        </Card>
       </div>
       <PageFooter>TradeAxis · Synthetic analytics.</PageFooter>
     </>

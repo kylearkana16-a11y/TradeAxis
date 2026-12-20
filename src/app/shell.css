@@ -43,9 +43,6 @@ html.axis-signed-out .shell {
 .import-notice {
   margin-top: 16px;
 }
-.import-tabs {
-  padding: 15px 17px 0;
-}
 .import-note {
   min-width: 260px;
   white-space: normal;
@@ -53,7 +50,6 @@ html.axis-signed-out .shell {
 .import-confirm {
   display: grid;
   gap: 8px;
-  padding: 17px;
   font-size: 12px;
 }
 .import-confirm p {

@@ -1,5 +1,7 @@
 "use client";
 
+import { Card } from "@/components/ui/card";
+import { Glyph } from "@/components/ui/glyph";
 import { useState } from "react";
 import { FirmIcon } from "@/components/common/firm-icon";
 import { Badge, Notice, PageFooter, PageHeader, PanelHead } from "@/components/common/primitives";
@@ -21,25 +23,25 @@ export function ConnectionsView() {
   return (
     <>
       <ButtonLink size="small" className="back-button" href="/accounts">
-        ‹ Accounts
+        <Glyph char="‹" /> Accounts
       </ButtonLink>
       <PageHeader
         title="Account connections"
         description="Manage connection identities and account setup costs."
         actions={
           <Button variant="primary" onClick={() => setAdding(true)}>
-            + Add connection
+            <Glyph char="+" /> Add connection
           </Button>
         }
       />
       <div role="status">{message && <Notice>{message}</Notice>}</div>
       {adding && <ConnectionForm onSaved={onSaved} onCancel={() => setAdding(false)} />}
-      <div className="panel conn-list">
+      <Card className="panel conn-list">
         <PanelHead title="Trading accounts and sync status" description="Saved accounts remain available even while disconnected." />
         {accounts.map((a) => (
           <ConnectionCard key={a.id} account={a} />
         ))}
-      </div>
+      </Card>
       <PageFooter>TradeAxis · Manual records and synthetic sample data; no live sync.</PageFooter>
     </>
   );
@@ -57,10 +59,10 @@ function ConnectionCard({ account }: { account: Account }) {
       </div>
       <div className="financial-actions">
         <Button size="small" onClick={() => open.account(account.id)}>
-          Overview ›
+          Overview <Glyph char="›" />
         </Button>
         <Button size="small" onClick={() => open.financeEntry(account.id)}>
-          + Financial entry
+          <Glyph char="+" /> Financial entry
         </Button>
       </div>
     </div>

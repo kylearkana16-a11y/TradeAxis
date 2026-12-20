@@ -1,5 +1,7 @@
 "use client";
 
+import { Card } from "@/components/ui/card";
+import { Glyph } from "@/components/ui/glyph";
 import { PageFooter, PageHeader, Tabs } from "@/components/common/primitives";
 import { ButtonLink } from "@/components/ui/button";
 import { isLive, isProp } from "@/lib/domain/types";
@@ -24,11 +26,12 @@ export function AccountsView() {
         description="Manage prop firm and personal live trading accounts."
         actions={
           <ButtonLink variant="primary" href="/accounts/connections">
-            + Connect account
+            <Glyph char="+" /> Connect account
           </ButtonLink>
         }
       />
       <Tabs
+        className="mb-4"
         label="Account type"
         value={accountTab}
         onChange={(tab) => setUi({ accountTab: tab })}
@@ -39,12 +42,12 @@ export function AccountsView() {
         ]}
       />
       {groups.map(({ title, rows }) => (
-        <div key={title} className="panel account-group-list">
+        <Card key={title} className="panel account-group-list">
           <div className="account-group-title">
             <h2>{title}</h2>
           </div>
           <AccountList accounts={rows} />
-        </div>
+        </Card>
       ))}
       <PageFooter>*Latest snapshot. Manual setup does not connect or retrieve trading data.</PageFooter>
       <PageFooter>

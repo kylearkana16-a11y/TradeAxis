@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { Glyph } from "@/components/ui/glyph";
 import { NativeSelect, type SelectOption } from "@/components/ui/native-select";
 import type { Account, Period, Trade } from "@/lib/domain/types";
 import { downloadText, toCsv } from "@/lib/files";
@@ -15,9 +16,9 @@ const PERIODS: SelectOption[] = [
   { value: "all", label: "All time" },
 ];
 
-export function PeriodSelect({ label, styled }: { label: string; styled?: boolean }) {
+export function PeriodSelect({ label }: { label: string }) {
   const { period } = useUi();
-  return <NativeSelect styled={styled} aria-label={label} value={period} options={PERIODS} onValueChange={(v) => setUi({ period: v as Period })} />;
+  return <NativeSelect aria-label={label} value={period} options={PERIODS} onValueChange={(v) => setUi({ period: v as Period })} />;
 }
 
 /** Account options with the login appended, e.g. "Alpha Pro 50K · #87041026". */
@@ -56,10 +57,11 @@ export function PageFilters({ trades, withAccount = true, fileName = "axis-synth
           onValueChange={(v) => setUi({ accountFilter: v })}
         />
       )}
-      <Button title="Export filtered synthetic trades" onClick={exportTrades}>
-        ↓ Export
-      </Button>
       {children}
+      <Button title="Export filtered synthetic trades" onClick={exportTrades}>
+        <Glyph char="↓" />
+        Export
+      </Button>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { Glyph } from "@/components/ui/glyph";
 import { Fragment, type ReactNode } from "react";
 import { isoDate, monthLayout, monthTitle, WEEKDAYS } from "@/lib/dates";
 import { Button } from "@/components/ui/button";
@@ -6,11 +7,11 @@ export function MonthSwitcher({ year, month, onMove }: { year: number; month: nu
   return (
     <div className="v3-cal-controls">
       <Button size="small" variant="ghost" aria-label="Previous month" onClick={() => onMove(-1)}>
-        ‹
+        <Glyph char="‹" />
       </Button>
       <strong>{monthTitle(year, month)}</strong>
       <Button size="small" variant="ghost" aria-label="Next month" onClick={() => onMove(1)}>
-        ›
+        <Glyph char="›" />
       </Button>
     </div>
   );

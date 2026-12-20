@@ -1,5 +1,6 @@
 "use client";
 
+import { Glyph } from "@/components/ui/glyph";
 import { Button } from "@/components/ui/button";
 import type { Trade } from "@/lib/domain/types";
 import { formatUsd, plural, toneOf } from "@/lib/format";
@@ -36,7 +37,7 @@ export function TradeTable({ trades }: { trades: readonly Trade[] }) {
       header: "",
       cell: (t) => (
         <Button size="small" variant="ghost" aria-label={`Open journal for ${t.id}`} onClick={(e) => { e.stopPropagation(); open.trade(t.id); }}>
-          Journal ›
+          Journal <Glyph char="›" />
         </Button>
       ),
     },

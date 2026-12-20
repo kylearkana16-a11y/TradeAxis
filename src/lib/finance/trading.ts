@@ -99,3 +99,12 @@ export const byDateDesc = <T extends { date: string }>(records: readonly T[]): T
 
 export const monthsDesc = (records: readonly { date: string }[]): string[] =>
   [...new Set(records.map((r) => r.date.slice(0, 7)))].sort().reverse();
+
+/** Label of the zero point that leads a cumulative series. */
+export const START = "Start";
+
+/** Cumulative points led by their zero starting value; empty when there are no points. */
+export const cumulativeFromZero = (points: readonly DailyPoint[]) => ({
+  dates: points.length ? [START, ...points.map((p) => p.date)] : [],
+  values: points.length ? [0, ...points.map((p) => p.value)] : [],
+});

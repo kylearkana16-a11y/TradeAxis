@@ -1,5 +1,6 @@
 "use client";
 
+import { Card } from "@/components/ui/card";
 import { dayTone, MonthGrid, MonthSwitcher } from "@/components/calendar/month-grid";
 import { PanelHead } from "@/components/common/primitives";
 import type { Trade } from "@/lib/domain/types";
@@ -12,7 +13,7 @@ import { moveStrategyMonth, useUi } from "@/state/ui-store";
 export function StrategyCalendar({ trades, onOpenDay }: { trades: readonly Trade[]; onOpenDay: (date: string) => void }) {
   const { strategyMonth } = useUi();
   return (
-    <div className="panel page-panel">
+    <Card className="panel page-panel">
       <PanelHead title="Strategy calendar" description="Tagged closed trades only · selected account scope · visible month" />
       <div className="v3-cal-header">
         <MonthSwitcher {...strategyMonth} onMove={moveStrategyMonth} />
@@ -39,6 +40,6 @@ export function StrategyCalendar({ trades, onOpenDay }: { trades: readonly Trade
           );
         }}
       />
-    </div>
+    </Card>
   );
 }

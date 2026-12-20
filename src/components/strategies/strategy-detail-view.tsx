@@ -1,9 +1,11 @@
 "use client";
 
+import { Card, CardContent } from "@/components/ui/card";
+import { Glyph } from "@/components/ui/glyph";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { ChartPanel, LegendItem } from "@/components/charts/chart-panel";
-import { CumulativeChart } from "@/components/charts/line-chart";
+import { UsdAreaChart } from "@/components/charts/area-chart";
 import { DataTable } from "@/components/common/data-table";
 import { accountOptions, PeriodSelect } from "@/components/common/filters";
 import { TradingMetrics } from "@/components/common/metrics";
@@ -90,7 +92,7 @@ export function StrategyDetailView({ strategyId }: { strategyId: string }) {
   return (
     <>
       <ButtonLink size="small" className="strat-back" href="/strategies">
-        ‹ All strategies
+        <Glyph char="‹" /> All strategies
       </ButtonLink>
       <div className="heading">
         <div className="strategy-detail-header">
@@ -128,7 +130,7 @@ export function StrategyDetailView({ strategyId }: { strategyId: string }) {
           options={accountOptions(choices, "All assigned / historical accounts")}
           onValueChange={setAccount}
         />
-        <Button onClick={() => open.report(accountId === "all" ? scope : accountId, strategyId)}>↓ Portfolio report</Button>
+        <Button onClick={() => open.report(accountId === "all" ? scope : accountId, strategyId)}><Glyph char="↓" /> Portfolio report</Button>
       </div>
       {strategyNotice?.strategyId === strategyId && (
         <Notice className="page-panel">
@@ -167,19 +169,19 @@ export function StrategyDetailView({ strategyId }: { strategyId: string }) {
           <StrategyPerformance trades={trades} />
           <AccountBreakdown strategyId={strategyId} accounts={shown} trades={trades} filtered={accountId !== "all"} onSelect={setAccount} />
           <div className="cash-separated">
-            <div className="panel">
+            <Card className="panel">
               <PanelHead title="Performance by instrument" />
               <PerformanceTable rows={byInstrument(trades)} />
-            </div>
-            <div className="panel">
+            </Card>
+            <Card className="panel">
               <PanelHead title="Monthly performance" />
               <PerformanceTable rows={byMonth(trades)} />
-            </div>
+            </Card>
           </div>
           {calendar}
           <TradesPanel title="Recent tagged trades" trades={byDateDesc(trades).slice(0, 6)}>
             <Button size="small" onClick={() => update({ tab: "journal" })}>
-              View history ›
+              View history <Glyph char="›" />
             </Button>
           </TradesPanel>
         </>
@@ -191,10 +193,10 @@ export function StrategyDetailView({ strategyId }: { strategyId: string }) {
 
 function TradesPanel({ title, trades, children }: { title: string; trades: readonly Trade[]; children?: ReactNode }) {
   return (
-    <div className="panel page-panel">
+    <Card className="panel page-panel">
       <PanelHead title={title}>{children}</PanelHead>
       <TradeTable trades={trades} />
-    </div>
+    </Card>
   );
 }
 
@@ -209,14 +211,14 @@ function StrategyPerformance({ trades }: { trades: readonly Trade[] }) {
         valueTone={toneOf(stats.net)}
         legend={<LegendItem>Realized net P&L (USD)</LegendItem>}
       >
-        <CumulativeChart label="Strategy cumulative P&L" points={cumulativeByDate(trades, (t) => t.net)} step={250} dotRadius={3} />
+        <UsdAreaChart label="Strategy cumulative P&L" series="Net P&L" points={cumulativeByDate(trades, (t) => t.net)} />
       </ChartPanel>
-      <div className="panel">
+      <Card className="panel">
         <PanelHead title="Advanced statistics" />
-        <div style={{ padding: "0 18px 15px" }}>
+        <CardContent>
           <TradeStatistics stats={stats} />
-        </div>
-      </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }
@@ -238,7 +240,7 @@ function AccountBreakdown({ strategyId, accounts, trades, filtered, onSelect }: 
     stats: tradeStats(forAccounts(trades, [account])),
   }));
   return (
-    <div className="panel page-panel">
+    <Card className="panel page-panel">
       <PanelHead title="Performance by account" description="Click an account to view only its trades tagged to this strategy.">
         {filtered && (
           <Button size="small" onClick={() => onSelect("all")}>
@@ -287,13 +289,13 @@ function AccountBreakdown({ strategyId, accounts, trades, filtered, onSelect }: 
                   onSelect(account.id);
                 }}
               >
-                View results ›
+                View results <Glyph char="›" />
               </Button>
             ),
           },
         ]}
       />
-    </div>
+    </Card>
   );
 }
 
@@ -305,7 +307,7 @@ function StrategyDay({ name, date, trades, backHref }: { name: string; date: str
   return (
     <>
       <ButtonLink size="small" className="strat-back" href={backHref}>
-        ‹ Back to strategy
+        <Glyph char="‹" /> Back to strategy
       </ButtonLink>
       <PageHeader title={`${name} · ${date}`} description="Daily tagged trading results" />
       <StrategyMetrics trades={trades} />

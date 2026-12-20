@@ -1,5 +1,7 @@
 "use client";
 
+import { Glyph } from "@/components/ui/glyph";
+import { Card } from "@/components/ui/card";
 import { AccountList } from "@/components/accounts/account-list";
 import { PageFilters } from "@/components/common/filters";
 import { PropCashMetrics } from "@/components/common/metrics";
@@ -29,14 +31,14 @@ export function PropFirmsView() {
       {firmNames(accounts).map((firm) => {
         const ofFirm = accounts.filter((a) => isProp(a) && a.name === firm);
         return (
-          <div key={firm} className="panel page-panel">
+          <Card key={firm} className="panel page-panel">
             <PanelHead title={firm}>
               <Button size="small" onClick={() => open.financeEntry(ofFirm[0].id)}>
-                + Financial entry
+                <Glyph char="+" /> Financial entry
               </Button>
             </PanelHead>
             <AccountList accounts={ofFirm.filter((a) => shown.includes(a))} />
-          </div>
+          </Card>
         );
       })}
       <PageFooter>

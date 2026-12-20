@@ -1,7 +1,10 @@
 "use client";
 
+import { Label, Textarea } from "@/components/ui/input";
+import { Card } from "@/components/ui/card";
+import { Glyph } from "@/components/ui/glyph";
 import { useState } from "react";
-import { Metric } from "@/components/common/metrics";
+import { Metric, MetricGrid } from "@/components/common/metrics";
 import { Badge, PageFooter, PageHeader, StatLine } from "@/components/common/primitives";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -45,15 +48,15 @@ export function TradeDetailView({ tradeId }: { tradeId: string }) {
   return (
     <>
       <ButtonLink size="small" className="back-button" href={back}>
-        ‹ Back to {returnLabel(back)}
+        <Glyph char="‹" /> Back to {returnLabel(back)}
       </ButtonLink>
       <PageHeader title={`${trade.symbol} · ${trade.id}`} description={`Trade journal · ${account.label} · ${account.platform} #${account.login}`} />
-      <div className="day-stat-grid">
+      <MetricGrid className="day-stat-grid">
         <Metric label="Net realized P&L" value={formatUsd(trade.net, true)} hint="USD · after costs" tone={toneOf(trade.net)} />
         <Metric label="Gross realized P&L" value={formatUsd(gross, true)} hint="Before fees" tone={toneOf(gross)} />
         <Metric label="Execution costs" value={formatUsd(trade.fees)} hint="Recorded fees" />
-        <Metric label="Realized R" value="N/A" hint="Initial risk not provided" />
-      </div>
+        <Metric label="Realized R" value="N/A" hint="Initial risk not provided" context="Initial risk not provided" />
+      </MetricGrid>
       <TradeReview trade={trade} account={account} />
       <PageFooter>TradeAxis · Browser-only journal demo.</PageFooter>
     </>
@@ -108,23 +111,23 @@ function TradeReview({ trade, account }: { trade: Trade; account: Account }) {
                 : "Local storage is unavailable; this session only.")
             }
           />
-          <div className="panel info-card page-panel">
+          <Card className="panel info-card page-panel">
             <h2>Journal notes</h2>
             <p>Document your setup, entry rationale, execution and lessons.</p>
-            <label htmlFor="tradeNotes">Trade notes</label>
-            <textarea
+            <Label htmlFor="tradeNotes" className="block">Trade notes</Label>
+            <Textarea
               id="tradeNotes"
-              className="journal-note"
+              className="mt-1.5 min-h-32"
               placeholder="What was your setup and trade rationale?"
               value={notes}
               onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
             />
-            <label htmlFor="tradeLesson" style={{ display: "block", marginTop: 12 }}>
+            <Label htmlFor="tradeLesson" className="mt-4 block">
               Lessons & improvements
-            </label>
-            <textarea
+            </Label>
+            <Textarea
               id="tradeLesson"
-              className="journal-note"
+              className="mt-1.5 min-h-32"
               placeholder="What went well? What should change next time?"
               value={lesson}
               onChange={(e) => setDraft({ ...draft, lesson: e.target.value })}
@@ -137,11 +140,11 @@ function TradeReview({ trade, account }: { trade: Trade; account: Account }) {
                 Save journal
               </Button>
             </div>
-          </div>
+          </Card>
         </div>
         <div>
           <ExecutionDetails trade={trade} account={account} />
-          <div className="panel info-card page-panel">
+          <Card className="panel info-card page-panel">
             <h2>Automatic screenshots</h2>
             <p>
               Future optional capture on qualifying MT5 entry/exit execution events. Requires terminal-side capture and secure upload; not a
@@ -154,7 +157,7 @@ function TradeReview({ trade, account }: { trade: Trade; account: Account }) {
                 <p>Not captured</p>
               </div>
             ))}
-          </div>
+          </Card>
         </div>
       </div>
     </>
@@ -178,8 +181,8 @@ function StrategyEditor({ trade, account, saveNotes }: { trade: Trade; account: 
   }
 
   return (
-    <div className="panel strategy-tag-editor">
-      <label htmlFor="tradeStrategySelect">Primary trade strategy</label>
+    <Card className="panel strategy-tag-editor">
+      <Label htmlFor="tradeStrategySelect">Primary trade strategy</Label>
       <div className="strat-actions">
         <NativeSelect
           id="tradeStrategySelect"
@@ -200,14 +203,14 @@ function StrategyEditor({ trade, account, saveNotes }: { trade: Trade; account: 
       <div className="status-message" role="status">
         {status}
       </div>
-    </div>
+    </Card>
   );
 }
 
 function ExecutionDetails({ trade, account }: { trade: Trade; account: Account }) {
   const { strategies } = useWorkspace();
   return (
-    <div className="panel info-card">
+    <Card className="panel info-card">
       <h2>Execution details</h2>
       <StatLine label="Trade date" value={trade.date} />
       <StatLine label="Account" value={account.label} />
@@ -218,6 +221,6 @@ function ExecutionDetails({ trade, account }: { trade: Trade; account: Account }
       <StatLine label="Entry / exit price" value="Not supplied" />
       <StatLine label="Lot size" value="Not supplied" />
       <StatLine label="Source" value={trade.ticket ? "CSV import · not verified" : "Synthetic data"} />
-    </div>
+    </Card>
   );
 }

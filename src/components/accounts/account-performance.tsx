@@ -1,47 +1,43 @@
 "use client";
 
+import { Card, CardContent } from "@/components/ui/card";
 import { useState } from "react";
-import { DETAIL_FRAME } from "@/components/charts/axes";
+import { TrendChart } from "@/components/charts/area-chart";
+import { evenTicks, usdTicks } from "@/components/charts/axes";
 import { ChartPanel, LegendItem } from "@/components/charts/chart-panel";
-import { LineChart } from "@/components/charts/line-chart";
 import { Badge, PanelHead, StatLine, Tabs } from "@/components/common/primitives";
 import { CHART_MODES, performanceDomain, performanceSeries, type AccountData, type ChartMode } from "@/lib/finance/account";
 import { formatPercent, formatRatio, formatUsd, formatUsdAxis, toneOf } from "@/lib/format";
 
 function PerformanceChart({ data }: { data: AccountData }) {
   const [mode, setMode] = useState<ChartMode>("pnl");
-  const { labels, values, equity, percent, legend, caption } = performanceSeries(data, mode);
+  const { dates, values, equity, percent, legend, caption } = performanceSeries(data, mode);
   const format = (v: number, signed = false) => (percent ? formatPercent(v, 2) : formatUsd(v, signed));
   return (
     <ChartPanel
       title="Account performance"
       description="Selected period · USD or percentage as labeled"
       aside={<Badge label="Sample" tone="neutral" />}
-      controls={
-        <div className="chart-switch">
-          <Tabs label="Performance chart" items={CHART_MODES} value={mode} onChange={setMode} />
-        </div>
-      }
+      controls={<Tabs label="Performance chart" items={CHART_MODES} value={mode} onChange={setMode} />}
       value={values.length ? format(values[values.length - 1], mode === "pnl") : "N/A"}
       note={caption}
-      bodyClassName="detail-chart"
       legend={
         <>
           <LegendItem>{legend}</LegendItem>
-          {equity && <LegendItem color="green">Equity</LegendItem>}
+          {equity && <LegendItem swatch="dashed">Equity</LegendItem>}
         </>
       }
     >
-      <LineChart
+      <TrendChart
         label="Account performance chart"
-        labels={labels}
-        series={[{ values, color: "accent" }, ...(equity ? [{ values: equity, color: "positive" as const }] : [])]}
-        domain={performanceDomain([...values, ...(equity ?? [])], percent, mode !== "balance")}
-        frame={DETAIL_FRAME}
-        gridWidth={1}
-        lineWidth={2.4}
+        dates={dates}
+        series={[{ name: legend, values }, ...(equity ? [{ name: "Equity", values: equity, secondary: true }] : [])]}
+        ticks={equity ? evenTicks(performanceDomain([...values, ...equity], percent, false)) : usdTicks(values, percent ? 0.1 : 100)}
         formatTick={percent ? (v) => formatPercent(v) : formatUsdAxis}
-        tooltip={(i) => `${labels[i]} · ${format(values[i])}${equity ? ` / Equity ${formatUsd(equity[i])}` : ""}`}
+        formatValue={(v) => format(v)}
+        area={!equity}
+        empty="Insufficient sample data"
+        className="min-[851px]:h-[260px]"
       />
     </ChartPanel>
   );
@@ -53,9 +49,9 @@ export function AccountPerformance({ data }: { data: AccountData }) {
     <>
       <div className="detail-grid">
         <PerformanceChart data={data} />
-        <div className="panel">
+        <Card className="panel">
           <PanelHead title="Account statistics" description="Snapshot and selected-period metrics" />
-          <div style={{ padding: "0 18px 15px" }}>
+          <CardContent>
             <StatLine
               label="Stage return (realized)"
               value={stageReturn === null ? "N/A" : (stageReturn > 0 ? "+" : "") + formatPercent(stageReturn, 2)}
@@ -68,10 +64,10 @@ export function AccountPerformance({ data }: { data: AccountData }) {
             <StatLine label="Profit factor" value={formatRatio(stats.profitFactor)} />
             <StatLine label="Data source" value="Synthetic / manual" />
             <StatLine label="Last observed" value={account.observedAt?.slice(0, 10) ?? "Unknown"} />
-          </div>
-        </div>
+          </CardContent>
+        </Card>
       </div>
-      <div className="panel page-panel">
+      <Card className="panel page-panel">
         <PanelHead title="Advanced statistics" description="Calculated from filtered sample closed trades" />
         <div className="stats-grid">
           <StatLine label="Closed trades" value={stats.count} />
@@ -85,7 +81,7 @@ export function AccountPerformance({ data }: { data: AccountData }) {
           <StatLine label="Total lots / pips" value="N/A" />
           <StatLine label="Average holding time" value="N/A" />
         </div>
-      </div>
+      </Card>
     </>
   );
 }

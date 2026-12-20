@@ -1,4 +1,8 @@
+import { Check, Clock3, X } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
+import { StatusBadge, type BadgeTone } from "@/components/ui/badge";
+import { CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Toggle, type ToggleVariant } from "@/components/ui/toggle";
 import { cn } from "@/lib/utils";
 
 interface PageHeaderProps {
@@ -31,27 +35,32 @@ export function SectionTitle({ title, children }: { title: string; children?: Re
 
 export function PanelHead({ title, description, children }: { title: string; description?: string; children?: ReactNode }) {
   return (
-    <div className="panel-head">
-      <div>
-        <h2>{title}</h2>
-        {description && <p>{description}</p>}
+    <CardHeader className="panel-head">
+      <div className="min-w-0">
+        <CardTitle>{title}</CardTitle>
+        {description && <CardDescription>{description}</CardDescription>}
       </div>
       {children}
-    </div>
+    </CardHeader>
   );
 }
 
-const BADGE_PREFIX: Record<string, string> = {
-  Active: "● ",
-  Breached: "× ",
-  Pending: "◷ ",
-  Received: "✓ ",
-  Paid: "✓ ",
+const BADGE_ICON: Record<string, ReactNode> = {
+  Active: <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />,
+  Breached: <X aria-hidden="true" />,
+  Pending: <Clock3 aria-hidden="true" />,
+  Received: <Check aria-hidden="true" />,
+  Paid: <Check aria-hidden="true" />,
 };
 
 /** Status text with an optional tone override; by default the tone follows the label. */
-export function Badge({ label, tone }: { label: string; tone?: "neutral" | "info" | "pending" | "received" | "breached" }) {
-  return <span className={cn("badge", tone ?? label.toLowerCase())}>{(BADGE_PREFIX[label] ?? "") + label}</span>;
+export function Badge({ label, tone }: { label: string; tone?: BadgeTone }) {
+  return (
+    <StatusBadge tone={tone} className={tone ? undefined : label.toLowerCase()}>
+      {BADGE_ICON[label]}
+      {label}
+    </StatusBadge>
+  );
 }
 
 export function StatLine({ label, value, tone }: { label: string; value: ReactNode; tone?: string }) {
@@ -85,16 +94,27 @@ interface TabsProps<T extends string> {
   value: T;
   onChange: (value: T) => void;
   label: string;
-  variant?: "segmented" | "underline";
+  variant?: ToggleVariant;
+  className?: string;
 }
 
-export function Tabs<T extends string>({ items, value, onChange, label, variant = "segmented" }: TabsProps<T>) {
+/** Single choice shown as a segmented control or an underlined section bar. */
+export function Tabs<T extends string>({ items, value, onChange, label, variant = "segmented", className }: TabsProps<T>) {
   return (
-    <div className={variant === "segmented" ? "tabs" : "detail-tab-wrap"} role="group" aria-label={label}>
+    <div
+      className={cn(
+        variant === "segmented"
+          ? "flex w-fit max-w-full flex-wrap gap-0.5 rounded-lg bg-subtle p-1"
+          : "relative mt-5 mb-4 flex gap-1 overflow-x-auto border-b border-border [scrollbar-width:none]",
+        className,
+      )}
+      role="group"
+      aria-label={label}
+    >
       {items.map(([id, name]) => (
-        <button key={id} type="button" className={id === value ? "selected" : ""} aria-pressed={id === value} onClick={() => onChange(id)}>
+        <Toggle key={id} variant={variant} pressed={id === value} onPressedChange={() => onChange(id)}>
           {name}
-        </button>
+        </Toggle>
       ))}
     </div>
   );

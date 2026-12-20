@@ -30,7 +30,9 @@
   --primary-text: #fafafa;
   --card-top: #fff;
   --card-deep: #f8f8f9;
-  --card-inset: transparent;
+  --chart-1: #27272a;
+  --chart-2: #8a8a93;
+  --chart-3: #c4c4ca;
 }
 [data-theme=dark] {
   color-scheme: dark;
@@ -62,7 +64,9 @@
   --primary-text: #18181b;
   --card-top: #19191b;
   --card-deep: #1e1e20;
-  --card-inset: #ffffff05;
+  --chart-1: #e4e4e7;
+  --chart-2: #85858f;
+  --chart-3: #4b4b53;
 }
 
 body {
@@ -71,18 +75,23 @@ body {
   line-height: 1.45;
 }
 h1 {
-  font-size: 25px;
-  font-weight: 700;
-  letter-spacing: -.8px;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -.6px;
 }
 h2,
-.panel-head h2 {
+.section-title h2,
+.info-card h2,
+.form-block h2,
+.profile-form h2,
+.strategy-form h2,
+.strategy-list-row h2 {
   font-size: 14px;
-  font-weight: 700;
-  letter-spacing: -.2px;
+  font-weight: 600;
+  letter-spacing: -.1px;
 }
-.metric-val {
-  font-weight: 700;
+h3 {
+  font-size: 13px;
 }
 
 /* V13 hard-codes blue on these. */
@@ -95,11 +104,6 @@ button.primary:hover,
 a:where(.btn).primary:hover {
   background: var(--accentHover);
   color: var(--primary-text);
-}
-.chart-tip {
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--line);
 }
 .axis-brand-symbol {
   background: var(--primary);
@@ -114,21 +118,22 @@ a:where(.btn).primary:hover {
 
 /* Shell: compact sidebar and top bar. */
 .topbar {
-  height: 54px;
-  padding: 0 26px;
+  height: 56px;
+  padding: 0 24px;
   background: var(--canvas);
 }
 .breadcrumb strong {
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--text);
 }
 .demo {
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: .25px;
 }
 .main {
   max-width: 1680px;
-  padding: 22px 26px 42px;
+  padding: 24px 24px 40px;
 }
 aside {
   width: 224px;
@@ -174,7 +179,7 @@ aside {
     margin-left: 208px;
   }
   .main {
-    padding: 22px 20px;
+    padding: 24px 20px;
   }
   .topbar {
     padding: 0 20px;
@@ -202,13 +207,13 @@ aside {
     transition: none;
   }
   .main {
-    padding: 18px 14px 32px;
+    padding: 20px 16px 32px;
   }
   .topbar {
-    padding: 0 14px;
+    padding: 0 16px;
   }
   h1 {
-    font-size: 24px;
+    font-size: 22px;
   }
   .nav button,
   .nav a:where(.btn) {
@@ -216,31 +221,241 @@ aside {
   }
 }
 
-/* Overview: V16 refinements to the shared table and calendar, scoped to this page. */
-.axis-overview-clean .heading {
+/* Spacing shared by every page: 16px between cards, 20px inside them (16px on small screens). */
+.heading {
   margin-bottom: 16px;
+  align-items: center;
 }
-.axis-overview-clean th {
+.heading .muted:empty {
+  display: none;
+}
+.section-title {
+  margin: 20px 0 12px;
+}
+.section-title small {
+  font-size: 12px;
+}
+.page-panel,
+.chart-grid,
+.cash-separated,
+.strategy-chart-layout,
+.account-group-list,
+.conn-list,
+.cert-grid {
+  margin-top: 16px;
+}
+.account-group-list {
+  margin-bottom: 0;
+}
+.chart-grid,
+.detail-grid,
+.strategy-chart-layout,
+.cash-separated,
+.jour-layout,
+.profile-layout,
+.strategy-rules-grid,
+.cert-grid {
+  gap: 16px;
+}
+.info-card,
+.form-block,
+.strategy-form,
+.profile-form,
+.profile-card,
+.report-preview,
+.strategy-tag-editor,
+.cert-form-grid,
+.portfolio-report-options,
+.import-confirm,
+.cert-card {
+  padding: 20px;
+}
+.panel-head + :is(.cert-form-grid, .portfolio-report-options) {
+  padding-top: 4px;
+}
+.info-card h2 {
+  margin: 0 0 6px;
+}
+.info-card p {
+  margin: 0 0 14px;
+}
+.strategy-tag-editor,
+.strategy-detail-header + .strategy-account-filter {
+  margin: 16px 0;
+}
+.import-tabs {
+  padding: 0 20px 14px;
+}
+.account-group-title {
+  padding: 14px 20px;
+}
+.connection-card {
+  padding: 16px 20px;
+}
+.strategy-list-row {
+  padding: 16px 20px;
+}
+.stats-grid {
+  gap: 0 32px;
+  padding: 0 20px 12px;
+}
+.stat-line,
+.detail-pair {
+  padding: 10px 0;
+  font-size: 13px;
+}
+.stat-line strong,
+.detail-pair strong {
+  font-weight: 500;
+}
+.info-card > .stat-line:last-child,
+[data-slot=card-content] > .stat-line:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.notice {
+  padding: 10px 14px;
+  border-radius: 8px;
+  margin-bottom: 16px;
+  font-size: 12px;
+}
+textarea {
+  font-family: inherit;
+}
+.switch,
+.profile-field .switch {
+  font-size: 13px;
+  font-weight: 400;
+  cursor: pointer;
+}
+.subcell,
+.acct-identity small {
+  font-size: 11px;
+}
+th {
   background: var(--subtle);
+}
+td strong,
+.acct-identity strong {
+  font-size: 13px;
   font-weight: 550;
 }
-.axis-overview-clean td strong {
+.num {
+  font-variant-numeric: tabular-nums;
+}
+.strategy-mini-metric span {
   font-size: 12px;
-  font-weight: 650;
 }
-.axis-overview-clean .pillnav .btn {
-  min-height: 28px;
+.strategy-mini-metric strong {
+  font-weight: 600;
 }
+
+/* V13 tints two firm icons. Firms are told apart by their code, so color stays with gains, losses and status. */
+.firm-icon,
+.firm-icon:is(.edge, .mt) {
+  background: var(--subtle);
+  color: var(--text);
+  border: 1px solid var(--line);
+}
+
+/* Calendars. */
+.v3-cal-header {
+  padding: 12px 20px;
+}
+.v3-cal-legend {
+  padding: 10px 20px;
+}
+.v3-calendar-grid {
+  padding: 0 16px 8px;
+}
+.v3-cal-day:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.weekday {
+  font-size: 11px;
+}
+.cal-compact .v3-cal-header,
+.cal-compact .v3-cal-legend {
+  padding: 8px 20px;
+}
+.cal-compact .cal-distinct {
+  font-size: 10px;
+}
+
 @media (max-width: 850px) {
-  .axis-overview-clean .ov-filter-bar > :nth-child(2) {
+  .heading {
+    align-items: flex-start;
+  }
+  .info-card,
+  .form-block,
+  .strategy-form,
+  .profile-form,
+  .profile-card,
+  .report-preview,
+  .strategy-tag-editor,
+  .cert-form-grid,
+  .portfolio-report-options,
+  .import-confirm,
+  .cert-card,
+  .connection-card,
+  .strategy-list-row {
+    padding: 16px;
+  }
+  .import-tabs {
+    padding: 0 16px 14px;
+  }
+  .stats-grid {
+    padding: 0 16px 10px;
+  }
+  .v3-cal-header,
+  .v3-cal-legend,
+  .cal-compact .v3-cal-header,
+  .cal-compact .v3-cal-legend {
+    padding: 10px 16px;
+  }
+  .v3-calendar-grid,
+  .cal-compact .v3-calendar-grid {
+    gap: 2px;
+    padding: 0 4px 8px;
+  }
+  .ov-filter-bar > :nth-child(2) {
     flex: 1 1 200px;
   }
+  .notice {
+    display: block;
+  }
+  .notice b {
+    margin-right: 4px;
+  }
+  .connection-card > :last-child {
+    grid-column: 2;
+  }
+  /* Name on the first line, figures on the second, actions last. */
+  .strategy-list-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .strategy-list-row > :nth-child(2) {
+    flex: 1 1 calc(100% - 64px);
+  }
+  .strategy-list-row .strategy-mini-metric {
+    flex: 1 1 26%;
+  }
+  .strategy-list-row .strat-actions {
+    flex: 1 1 100%;
+  }
   /* Keeps ordinary daily amounts on one line; longer ones still wrap rather than clip. */
-  .axis-overview-clean .cal-compact .v3-cal-day {
+  .v3-cal-day,
+  .cal-compact .v3-cal-day {
     padding: 5px 1px;
   }
-  .axis-overview-clean .cal-compact .cal-amount {
+  .v3-cal-day .cal-amount {
     font-size: 9px;
-    letter-spacing: -.35px;
+    letter-spacing: -.45px;
+  }
+  .cal-compact .cal-distinct {
+    font-size: 9px;
   }
 }

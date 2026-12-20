@@ -1,5 +1,7 @@
 "use client";
 
+import { Card } from "@/components/ui/card";
+import { Glyph } from "@/components/ui/glyph";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { PeriodSelect } from "@/components/common/filters";
@@ -29,7 +31,7 @@ export function StrategyListView() {
         description="Create playbooks, assign trading accounts and track historical results."
         actions={
           <Button variant="primary" onClick={() => setForm("new")}>
-            + Create strategy
+            <Glyph char="+" /> Create strategy
           </Button>
         }
       />
@@ -66,7 +68,7 @@ function StrategyRow({ strategy, onEdit }: { strategy: Strategy; onEdit: () => v
   const { id, name, instruments } = strategy;
   const stats = tradeStats(inPeriod(taggedTrades(trades, id), period));
   return (
-    <div className="panel strategy-list-row">
+    <Card className="panel strategy-list-row">
       <StrategyIcon name={name} />
       <div>
         <h2>{name}</h2>
@@ -90,9 +92,9 @@ function StrategyRow({ strategy, onEdit }: { strategy: Strategy; onEdit: () => v
           Edit
         </Button>
         <Button size="small" variant="primary" aria-label={`Overview of ${name}`} onClick={() => open.strategy(id)}>
-          Overview ›
+          Overview <Glyph char="›" />
         </Button>
       </div>
-    </div>
+    </Card>
   );
 }

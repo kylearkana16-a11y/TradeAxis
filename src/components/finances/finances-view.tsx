@@ -1,5 +1,7 @@
 "use client";
 
+import { Card } from "@/components/ui/card";
+import { Glyph } from "@/components/ui/glyph";
 import { useState } from "react";
 import { PageFilters } from "@/components/common/filters";
 import { LedgerTable } from "@/components/common/ledger-table";
@@ -52,7 +54,7 @@ export function FinancesView() {
                 setSettlingId(null);
                 setEntry({ open: true });
               }}>
-              + Add financial record
+              <Glyph char="+" /> Add financial record
             </Button>
           </>
         }
@@ -74,11 +76,11 @@ export function FinancesView() {
       </SectionTitle>
       <PropCashMetrics cash={propCash(records)} />
       <div className="page-panel">
-        <Tabs label="Financial record type" items={TABS} value={financeTab} onChange={(tab) => setUi({ financeTab: tab })} />
-        <div className="panel">
+        <Tabs className="my-4" label="Financial record type" items={TABS} value={financeTab} onChange={(tab) => setUi({ financeTab: tab })} />
+        <Card className="panel">
           <PanelHead title="Financial records" />
           <LedgerTable records={ledgerRecords(records, financeTab)} onSettle={financeTab === "pending" ? settle : undefined} />
-        </div>
+        </Card>
       </div>
       <PageFooter>TradeAxis · Browser-only financial record preview. {storageAvailable ? "" : "Session-only storage."}</PageFooter>
     </>

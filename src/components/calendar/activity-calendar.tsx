@@ -2,7 +2,7 @@
 
 import { LegendItem } from "@/components/charts/chart-panel";
 import { accountOptions } from "@/components/common/filters";
-import { Button } from "@/components/ui/button";
+import { Tabs } from "@/components/common/primitives";
 import { NativeSelect } from "@/components/ui/native-select";
 import { isoDate } from "@/lib/dates";
 import type { AccountScope } from "@/lib/domain/types";
@@ -23,21 +23,7 @@ const MODES: [CalendarMode, string][] = [
 
 export function CalendarModeButtons() {
   const { calendarMode } = useUi();
-  return (
-    <div className="pillnav" role="group" aria-label="Calendar mode">
-      {MODES.map(([mode, name]) => (
-        <Button
-          key={mode}
-          size="small"
-          variant={calendarMode === mode ? "primary" : "default"}
-          aria-pressed={calendarMode === mode}
-          onClick={() => setUi({ calendarMode: mode })}
-        >
-          {name}
-        </Button>
-      ))}
-    </div>
-  );
+  return <Tabs label="Calendar mode" items={MODES} value={calendarMode} onChange={(mode) => setUi({ calendarMode: mode })} />;
 }
 
 function DayContent({ activity, mode }: { activity: Activity; mode: CalendarMode }) {
@@ -147,8 +133,8 @@ export function ActivityCalendar({ scope, compact, showScopeFilter }: ActivityCa
         }}
       />
       <div className="v3-cal-legend">
-        <LegendItem color="green"> Positive</LegendItem>
-        <LegendItem color="red"> Negative</LegendItem>
+        <LegendItem swatch="green">Positive</LegendItem>
+        <LegendItem swatch="red">Negative</LegendItem>
         <span>Blank = no recorded activity</span>
         <span>Asia/Manila · USD</span>
       </div>

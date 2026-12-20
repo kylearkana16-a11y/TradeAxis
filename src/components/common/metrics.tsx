@@ -1,6 +1,4 @@
-"use client";
-
-import { createContext, use, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Card } from "@/components/ui/card";
 import { formatPercent, formatRatio, formatUsd, toneOf } from "@/lib/format";
 import type { LiveFunding, PropCash } from "@/lib/finance/cash";
@@ -13,42 +11,40 @@ interface MetricProps {
   /** Definition exposed as a tooltip and to assistive tech; never printed in the card. */
   hint?: string;
   tone?: string;
-  /** One line of supporting context, printed only inside a `MetricCards` group. */
+  /** At most one printed line of supporting context. */
   context?: string;
 }
 
-const ContextCards = createContext(false);
-
-/** Renders the metric groups inside it as V16 cards: label, value and one line of context. */
-export function MetricCards({ children }: { children: ReactNode }) {
-  return <ContextCards value={true}>{children}</ContextCards>;
-}
-
-/** Compact KPI card: short label and value, plus context inside `MetricCards`. */
+/** KPI card: short label, value and at most one line of context. The class names also style the exported report. */
 export function Metric({ label, value, hint, tone, context }: MetricProps) {
-  const group = { role: "group", title: hint, "aria-label": `${label}: ${value}${hint ? `. ${hint}` : ""}` };
-  if (use(ContextCards)) {
-    return (
-      <Card className="metric gap-1 px-3.5 py-3 min-[851px]:px-4 min-[851px]:py-3.5" {...group}>
-        <div className="text-xs text-muted-foreground">{label}</div>
-        <div className={cn("metric-val m-0 text-[21px] leading-tight font-bold wrap-anywhere tabular-nums min-[1201px]:text-[26px]", tone)}>{value}</div>
-        {context && <div className="mt-0.5 text-[11px] leading-snug text-muted-foreground tabular-nums">{context}</div>}
-      </Card>
-    );
-  }
   return (
-    <div className="metric" {...group}>
-      <div className="metric-label">{label}</div>
-      <div className={cn("metric-val", tone)}>{value}</div>
-    </div>
+    <Card
+      className="metric px-4 py-3.5 min-[1201px]:px-5 min-[1201px]:py-4"
+      role="group"
+      title={hint}
+      aria-label={`${label}: ${value}${hint ? `. ${hint}` : ""}`}
+    >
+      <div className="metric-label block text-[13px] leading-snug font-normal text-muted-foreground">{label}</div>
+      <div className={cn("metric-val mt-1 text-[21px] leading-tight font-semibold whitespace-normal wrap-anywhere tabular-nums min-[1201px]:text-[28px]", tone)}>
+        {value}
+      </div>
+      {context && <div className="metric-sub mt-1 text-xs leading-snug text-muted-foreground tabular-nums">{context}</div>}
+    </Card>
   );
 }
 
+/** Two cards per row on small screens, four on wide ones. */
 export function MetricGrid({ className, children }: { className?: string; children: ReactNode }) {
-  if (use(ContextCards)) {
-    return <div className={cn("grid grid-cols-2 gap-2 min-[851px]:grid-cols-4 min-[851px]:gap-3", className)}>{children}</div>;
-  }
-  return <div className={cn("metric-grid", className)}>{children}</div>;
+  return (
+    <div
+      className={cn(
+        "metric-grid grid grid-cols-2 gap-2 overflow-visible rounded-none border-0 bg-transparent min-[851px]:grid-cols-4 min-[851px]:gap-3",
+        className,
+      )}
+    >
+      {children}
+    </div>
+  );
 }
 
 export function PropCashMetrics({ cash, className, expensesLabel = "Paid expenses" }: { cash: PropCash; className?: string; expensesLabel?: string }) {

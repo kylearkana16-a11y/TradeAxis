@@ -1,5 +1,7 @@
 "use client";
 
+import { Input, Textarea } from "@/components/ui/input";
+import { Card } from "@/components/ui/card";
 import { useState, type FormEvent } from "react";
 import { Notice } from "@/components/common/primitives";
 import { ProfilePhoto } from "@/components/layout/sidebar";
@@ -62,20 +64,20 @@ export function ProfileSettings() {
         changed on Supabase.
       </Notice>
       <div className="profile-layout">
-        <div className="panel profile-card">
+        <Card className="panel profile-card">
           <div className="profile-avatar-large">
             <ProfilePhoto photo={profile.photo} name={profile.name} />
           </div>
           <h2>{profile.name}</h2>
           <p>{profile.displayName}</p>
           <p>{profile.email || "No email provided"}</p>
-          <input type="file" accept={IMAGE_ACCEPT} aria-label="Upload profile image" onChange={(e) => upload(e.currentTarget)} />
+          <Input type="file" accept={IMAGE_ACCEPT} aria-label="Upload profile image" onChange={(e) => upload(e.currentTarget)} />
           <span className="muted photo-help">{`PNG, JPG, WEBP or GIF · up to ${MAX_PHOTO_MB} MB`}</span>
           <Button size="small" onClick={removePhoto} disabled={!profile.photo}>
             Remove photo
           </Button>
-        </div>
-        <div className="panel profile-form">
+        </Card>
+        <Card className="panel profile-form">
           <h2>Personal information</h2>
           <p className="form-sub">Update the identity shown inside your private trading workspace.</p>
           <form onSubmit={submit}>
@@ -107,7 +109,7 @@ export function ProfileSettings() {
                 help="Profile preference; the preview calendar remains Asia/Manila."
               />
               <Field label="Trader bio" htmlFor="profBio" help={`Up to ${MAX_BIO} characters.`} full>
-                <textarea
+                <Textarea
                   id="profBio"
                   name="profBio"
                   maxLength={MAX_BIO}
@@ -128,7 +130,7 @@ export function ProfileSettings() {
               </div>
             </div>
           </form>
-        </div>
+        </Card>
       </div>
     </>
   );

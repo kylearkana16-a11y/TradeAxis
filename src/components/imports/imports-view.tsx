@@ -1,5 +1,7 @@
 "use client";
 
+import { Input } from "@/components/ui/input";
+import { Card } from "@/components/ui/card";
 import { useMemo, useState } from "react";
 import { accountOptions } from "@/components/common/filters";
 import { DetailPair, Notice, PageFooter, PageHeader, PanelHead } from "@/components/common/primitives";
@@ -71,7 +73,7 @@ export function ImportsView() {
   return (
     <>
       <PageHeader title="Imports" description="Staged CSV imports with review before acceptance." />
-      <div className="panel info-card">
+      <Card className="panel info-card">
         <h2>MT5 statement import</h2>
         <p>The application will validate columns, preserve source precision, flag duplicates, then request approval.</p>
         <DetailPair label="1. Upload" value="CSV statement" />
@@ -82,8 +84,8 @@ export function ImportsView() {
           Design preview: import synthetic data only. The file is read in this browser and never uploaded. Amounts are read as USD and dates
           as written.
         </Notice>
-      </div>
-      <div className="panel page-panel">
+      </Card>
+      <Card className="panel page-panel">
         <PanelHead title="Choose statement" />
         <div className="cert-form-grid">
           <Field label="Destination account" htmlFor="importAccount">
@@ -99,7 +101,7 @@ export function ImportsView() {
             htmlFor="importFile"
             help={`.csv with a header row · up to ${MAX_IMPORT_MB} MB and ${MAX_IMPORT_ROWS.toLocaleString("en-US")} rows.`}
           >
-            <input id="importFile" type="file" accept=".csv,text/csv" onChange={(e) => choose(e.currentTarget)} />
+            <Input id="importFile" type="file" accept=".csv,text/csv" onChange={(e) => choose(e.currentTarget)} />
           </Field>
           {error && (
             <span className="profile-status full" role="alert">
@@ -115,9 +117,9 @@ export function ImportsView() {
             </div>
           )}
         </div>
-      </div>
+      </Card>
       {staged && (
-        <div className="panel page-panel">
+        <Card className="panel page-panel">
           <PanelHead title="Map columns" description={`${staged.name} · ${plural(staged.file.rows.length, "row")}`}>
             <Button size="small" onClick={() => setStaged(null)}>
               Discard file
@@ -141,12 +143,12 @@ export function ImportsView() {
               MT5 “Profit” usually excludes commission and swap. Map a column that already includes them as Net P&L.
             </span>
           </div>
-        </div>
+        </Card>
       )}
       {staged && !rows && (
-        <div className="panel cert-empty page-panel" role="status">
+        <Card className="panel cert-empty page-panel" role="status">
           {problem ?? "Select a destination account to preview the trades."}
-        </div>
+        </Card>
       )}
       {staged && rows && account && (
         // A changed file, mapping or account starts a new review, so an earlier confirmation never carries over.

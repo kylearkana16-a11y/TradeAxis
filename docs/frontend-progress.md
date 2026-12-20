@@ -1,19 +1,23 @@
 # Frontend Progress
 
-- **Phase:** P1-P2J.1, shadcn/ui modernization of the design tokens, app shell, sidebar and Overview. Complete, awaiting owner review.
+- **Phase:** P1-P2J.2, shadcn/ui refinement of every page on shared components. Complete, awaiting owner review.
 - **Branch:** `feat/shadcn-modernization`, local only, from `main` at `7ddc5ac`.
-- **Reference:** `docs/design/TradeAxis_UI_Preview_V16.html` (do not edit). Pages not yet modernized keep their V13 structure.
+- **Reference:** `docs/design/TradeAxis_UI_Preview_V16.html` (do not edit). The owner's P1-P2J.2 brief takes precedence on sizes.
 
 ## Modernization (P1-P2J)
 
 - `src/app/v16.css` holds the V16 tokens, typography and shell rules, layered over `v13.css`. Every page inherits its colors and font.
-- shadcn/ui components in `ui/`: card, chart, dropdown menu, tooltip, the `styled` native select, and the `outline`, `sm` and `icon` buttons.
-  `muted` and `accent` already mean secondary text and chart ink here, so shadcn fills use `subtle`.
-- `charts/area-chart.tsx` is the Recharts chart. Other pages still use the canvas charts.
-- `MetricCards` (in `common/metrics.tsx`) turns any metric group inside it into V16 cards with a context line.
-- Differences from V16 on Overview: finance cards are shorter, axis ticks are round numbers, dates read "Dec 8", and a description
-  line replaces the one-item chart legend. The default theme is still light; V16 opens in dark.
-- Remaining pages: not modernized beyond tokens. Each needs its own authorized phase.
+- `ui/` holds the shadcn/ui primitives: card, button, badge, input (with textarea, label and checkbox), field, native select, toggle, table,
+  dialog, dropdown menu, tooltip and chart. `muted` and `accent` already mean secondary text and chart ink here, so fills use `subtle`.
+- `ui/glyph.tsx` shows a Lucide icon for a symbol such as "+" or "›" and keeps the symbol in the accessible name.
+- Every page uses `Card`, `PanelHead`, `Metric`/`MetricGrid`, `DataTable`, `Tabs` and `NativeSelect`. The `panel` class stays as a hook only.
+- Sizes: sidebar 224px, top bar 56px, page padding 24px, 12px between metrics, 16px between cards, 20px inside cards (16px on mobile),
+  metric values 28px/600 (21px on small screens), metric labels 13px.
+- All charts are Recharts. `TrendChart` draws every line and area, `CashBarChart` the cash bars; the canvas charts are removed.
+  Cash bars use three greys (`--chart-1` to `--chart-3`) and expenses run below zero. Equity is a dashed line.
+- `OutcomeBar` on Analytics shows wins, losses and break-evens from the existing trade statistics.
+- Selects stay native for keyboard and mobile pickers; date fields stay native too.
+- Wide tables and the section tabs scroll inside their own container on small screens.
 
 ## Architecture
 
@@ -26,9 +30,9 @@ Next.js 16 App Router, React 19, TypeScript, Tailwind 4, Radix primitives styled
 ## Completed components (`src/components`)
 
 - `layout/`: app shell, sidebar, profile menu, top bar, navigation icons
-- `ui/`: button, native select, dialogs, form fields, checkbox grid
+- `ui/`: see Modernization
 - `common/`: page header, panels, badges, tabs, metrics, data table, trade, ledger and performance tables, trade statistics, filters
-- `charts/`: line, cumulative and cash bar charts, chart panel
+- `charts/`: trend, cumulative USD and cash bar charts, outcome bar, chart panel
 - `calendar/`: month grid, activity calendar, Calendar page view, daily overview
 - `journal/`: Journal page view, trade details, trade screenshots
 - `overview/`: Overview page view
@@ -86,7 +90,7 @@ them against V13 in the phase that first uses them.
 ## Validation (2026-12-20)
 
 - Typecheck, ESLint and production build: pass.
-- `tests/unit`: 47 of 47 pass. `tests/e2e`, full suite in Chrome on the final build: 60 of 60 pass.
+- `tests/unit`: 49 of 49 pass. `tests/e2e`, full suite in Chrome on the final build: 60 of 60 pass.
 - Overview compared with V13 in Chrome at 1440x900 and 390x844, light and dark, both finance types: element positions and
   styles match, with 0 to 26 differing pixels per full page. Text and charts match in all 63 combinations of finance type,
   account, period and calendar mode (Trading P&L, Cash flow, Both).
@@ -121,7 +125,13 @@ them against V13 in the phase that first uses them.
   Chrome's own "Save as PDF" dialog was not operated; its margin and header settings can change the page count.
 - Final screenshots and PDFs: `artifacts/p1-p2i/` (local, ignored by Git).
 
+- P1-P2J.2: all 21 page states opened in Chrome at 1440, 768 and 390 px in light, and 1440 and 390 px in dark, with no page overflow or
+  clipped text. The V13 pixel comparisons above describe the earlier design. Screenshots: `artifacts/p1-p2j2/` (local, ignored by Git).
+
 ## Known issues
+
+- The browser test "portfolio report links carry their account, period and strategy" changes a select right after the page loads, so it can
+  fail if React has not attached yet. Seen once in P1-P2J.2, then passed 12 of 12 repeats. `overview.spec.ts` waits for this; that test does not.
 
 - The CSS minifier moves a `font` shorthand after `font-variant-*` in the same rule, which resets it. `shell.css` restates
   `tabular-nums` for this reason.
@@ -169,4 +179,4 @@ The frontend is ready for owner review. It is a browser-only preview on syntheti
 
 ## Exact next task
 
-None authorized. Modernizing the remaining pages needs owner approval. Backend work starts only after the owner approves the frontend.
+None authorized. The modernized frontend awaits owner review. Backend work starts only after the owner approves the frontend.

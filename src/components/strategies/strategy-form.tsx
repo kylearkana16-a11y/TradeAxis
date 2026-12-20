@@ -1,6 +1,9 @@
 "use client";
 
+import { Card } from "@/components/ui/card";
+import { Input, Label, Textarea } from "@/components/ui/input";
 import { useState, type FormEvent } from "react";
+import { Glyph } from "@/components/ui/glyph";
 import { Button } from "@/components/ui/button";
 import { DataImage } from "@/components/common/primitives";
 import { CheckGrid } from "@/components/ui/check-grid";
@@ -20,7 +23,7 @@ const FILES = "stratReferenceFiles";
 function TextArea({ id, label, ...area }: { id: string; label: string; defaultValue: string; placeholder: string }) {
   return (
     <Field label={label} htmlFor={id} full>
-      <textarea id={id} name={id} className="journal-note" style={{ minHeight: 90 }} {...area} />
+      <Textarea id={id} name={id} {...area} />
     </Field>
   );
 }
@@ -86,7 +89,7 @@ export function StrategyForm({ strategy, onSaved, onCancel }: StrategyFormProps)
   }
 
   return (
-    <div className="panel strategy-form page-panel">
+    <Card className="panel strategy-form page-panel">
       <h2>{strategy ? "Edit strategy" : "Create strategy"}</h2>
       <p className="muted" style={{ fontSize: 12 }}>
         Set the playbook and assign it to one or more trading accounts.
@@ -108,7 +111,7 @@ export function StrategyForm({ strategy, onSaved, onCancel }: StrategyFormProps)
           <TextArea id="stratEntry" label="Entry criteria" defaultValue={initial.entry} placeholder="Setup and confirmation checklist" />
           <TextArea id="stratExit" label="Exit criteria" defaultValue={initial.exit} placeholder="Target and invalidation rules" />
           <div className="profile-field full" role="group" aria-labelledby="stratAccountsLabel">
-            <label id="stratAccountsLabel">Assigned accounts</label>
+            <Label id="stratAccountsLabel">Assigned accounts</Label>
             <span className="help">
               A strategy can be assigned to multiple accounts. Removing an assignment will not erase historical trade attribution.
             </span>
@@ -120,7 +123,7 @@ export function StrategyForm({ strategy, onSaved, onCancel }: StrategyFormProps)
           </div>
           {initial.images.length > 0 && (
             <div className="profile-field full" role="group" aria-labelledby="stratImagesLabel">
-              <label id="stratImagesLabel">Saved reference images</label>
+              <Label id="stratImagesLabel">Saved reference images</Label>
               <span className="help">
                 {kept.length < initial.images.length
                   ? `${plural(initial.images.length - kept.length, "image")} will be removed when you save.`
@@ -141,7 +144,7 @@ export function StrategyForm({ strategy, onSaved, onCancel }: StrategyFormProps)
                         disabled={saving}
                         onClick={() => setKept(kept.filter((_, i) => i !== index))}
                       >
-                        ✕
+                        <Glyph char="✕" />
                       </Button>
                     </div>
                   </div>
@@ -155,7 +158,7 @@ export function StrategyForm({ strategy, onSaved, onCancel }: StrategyFormProps)
             help={`Up to ${MAX_REFERENCE_IMAGES} reference images, 2 MB each. Saved locally in preview.`}
             full
           >
-            <input id={FILES} name={FILES} type="file" accept={IMAGE_ACCEPT} multiple />
+            <Input id={FILES} name={FILES} type="file" accept={IMAGE_ACCEPT} multiple />
           </Field>
           <div className="full strat-actions">
             <Button variant="primary" type="submit" disabled={saving}>
@@ -168,6 +171,6 @@ export function StrategyForm({ strategy, onSaved, onCancel }: StrategyFormProps)
           </div>
         </div>
       </form>
-    </div>
+    </Card>
   );
 }

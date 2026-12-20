@@ -3,6 +3,7 @@
 import { Dialog as DialogPrimitive } from "radix-ui";
 import type { ReactNode } from "react";
 import { Button } from "./button";
+import { Glyph } from "./glyph";
 
 interface DialogProps {
   open: boolean;
@@ -21,8 +22,8 @@ export function DrawerDialog({ open, onClose, title, children }: DialogProps) {
             <div className="drawer-head">
               <DialogPrimitive.Title>{title}</DialogPrimitive.Title>
               <DialogPrimitive.Close asChild>
-                <Button variant="ghost" aria-label="Close detail">
-                  ✕
+                <Button variant="ghost" size="icon" aria-label="Close detail">
+                  <Glyph char="✕" />
                 </Button>
               </DialogPrimitive.Close>
             </div>
@@ -42,7 +43,9 @@ export function ImageDialog({ open, onClose, title, children }: DialogProps) {
         <DialogPrimitive.Content className="photo-view" aria-describedby={undefined}>
           <DialogPrimitive.Title className="sr-only">{title}</DialogPrimitive.Title>
           <DialogPrimitive.Close asChild>
-            <Button>Close ✕</Button>
+            <Button>
+              Close <Glyph char="✕" />
+            </Button>
           </DialogPrimitive.Close>
           {children}
         </DialogPrimitive.Content>

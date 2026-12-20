@@ -1,4 +1,5 @@
 import type { KeyboardEvent, ReactNode } from "react";
+import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 
 export interface Column<T> {
@@ -31,34 +32,32 @@ export function DataTable<T>({ columns, rows, rowKey, empty, onOpen, rowLabel, c
       },
     };
   return (
-    <div className={cn("scroll-table", className)}>
-      <table>
-        <thead>
-          <tr>
-            {columns.map((c, i) => (
-              <th key={i} className={c.numeric ? "num" : undefined}>
-                {c.header}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={rowKey(row)} {...interactive(row)}>
-              {columns.map((c, i) => (
-                <td key={i} className={cn(c.numeric && "num", c.tone?.(row)) || undefined}>
-                  {c.cell(row)}
-                </td>
-              ))}
-            </tr>
+    <Table className={className}>
+      <thead>
+        <TableRow>
+          {columns.map((c, i) => (
+            <TableHead key={i} className={c.numeric ? "num" : undefined}>
+              {c.header}
+            </TableHead>
           ))}
-          {!rows.length && (
-            <tr>
-              <td colSpan={columns.length}>{empty}</td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-    </div>
+        </TableRow>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <TableRow key={rowKey(row)} {...interactive(row)}>
+            {columns.map((c, i) => (
+              <TableCell key={i} className={cn(c.numeric && "num", c.tone?.(row)) || undefined}>
+                {c.cell(row)}
+              </TableCell>
+            ))}
+          </TableRow>
+        ))}
+        {!rows.length && (
+          <TableRow>
+            <TableCell colSpan={columns.length} className="py-6 text-center text-muted-foreground">{empty}</TableCell>
+          </TableRow>
+        )}
+      </tbody>
+    </Table>
   );
 }

@@ -1,9 +1,11 @@
 "use client";
 
+import { Card } from "@/components/ui/card";
+import { Glyph } from "@/components/ui/glyph";
 import { useRouter } from "next/navigation";
 import { DataTable } from "@/components/common/data-table";
 import { LedgerTable } from "@/components/common/ledger-table";
-import { Metric } from "@/components/common/metrics";
+import { Metric, MetricGrid } from "@/components/common/metrics";
 import { PageFooter, PageHeader, PanelHead, SectionTitle, StatLine } from "@/components/common/primitives";
 import { TradeTable } from "@/components/common/trade-table";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -39,7 +41,7 @@ export function CalendarDayView({ date }: { date: string }) {
   return (
     <>
       <ButtonLink size="small" className="back-button" href={safeReturnPath(params.get("from"), "/calendar")}>
-        ‹ Back to calendar
+        <Glyph char="‹" /> Back to calendar
       </ButtonLink>
       <PageHeader
         title={longDate(date)}
@@ -47,10 +49,10 @@ export function CalendarDayView({ date }: { date: string }) {
         actions={
           <div className="date-nav">
             <Button aria-label="Previous date" onClick={() => moveDate(-1)}>
-              ‹ Previous
+              <Glyph char="‹" /> Previous
             </Button>
             <Button aria-label="Next date" onClick={() => moveDate(1)}>
-              Next ›
+              Next <Glyph char="›" />
             </Button>
           </div>
         }
@@ -58,23 +60,23 @@ export function CalendarDayView({ date }: { date: string }) {
       <SectionTitle title="Trading performance">
         <small>Closed trades · USD</small>
       </SectionTitle>
-      <div className="day-stat-grid">
+      <MetricGrid className="day-stat-grid">
         <Metric
           label="Net realized P&L"
           value={recorded(stats.count > 0, stats.net, true)}
           hint={stats.count ? "After execution costs" : "No trades recorded"}
           tone={toneOf(stats.net)}
         />
-        <Metric label="Closed trades" value={stats.count} hint={winLossText(stats)} />
+        <Metric label="Closed trades" value={stats.count} hint={winLossText(stats)} context={`${stats.wins}W · ${stats.losses}L · ${stats.breakEven}BE`} />
         <Metric label="Win rate" value={formatPercent(stats.winRate)} hint="Includes break-even trades" />
         <Metric label="Profit factor" value={formatRatio(stats.profitFactor)} hint="Closed trades only" />
-      </div>
+      </MetricGrid>
       <DaySummary activity={activity} fees={stats.fees} prop={ofType("prop")} live={ofType("live")} />
       <AccountBreakdown date={date} scope={scope} onSelect={(id) => update({ scope: id })} />
-      <div className="panel page-panel">
+      <Card className="panel page-panel">
         <PanelHead title="Closed trade history" description="Open a trade to inspect its execution, journal notes and screenshots." />
         <TradeTable trades={activity.trades} />
-      </div>
+      </Card>
       <FinancialActivity activity={activity} />
       <PageFooter>TradeAxis · Daily sample records.</PageFooter>
     </>
@@ -86,20 +88,20 @@ function DaySummary({ activity, fees, prop, live }: { activity: Activity; fees: 
   const { has } = activity;
   return (
     <div className="cash-separated">
-      <div className="panel info-card">
+      <Card className="panel info-card">
         <h2>Trading by account type</h2>
         <StatLine label="Prop firm P&L" value={recorded(prop.trades.length > 0, prop.net, true)} />
         <StatLine label="Personal live P&L" value={recorded(live.trades.length > 0, live.net, true)} />
         <StatLine label="Execution costs" value={recorded(activity.trades.length > 0, fees)} />
-      </div>
-      <div className="panel info-card">
+      </Card>
+      <Card className="panel info-card">
         <h2>Daily cash activity</h2>
         <StatLine label="Settled prop cash" value={recorded(has.prop, activity.prop.net, true)} />
         <StatLine label="Personal transfers" value={recorded(has.transfers, activity.live.net, true)} />
         <StatLine label="Live account expenses" value={recorded(has.liveExpenses, activity.live.expenses)} />
         <StatLine label="General overhead" value={recorded(has.overhead, activity.overhead)} />
         <StatLine label="Pending payouts (excluded)" value={recorded(activity.prop.pending > 0, activity.prop.pending)} />
-      </div>
+      </Card>
     </div>
   );
 }
@@ -110,7 +112,7 @@ function AccountBreakdown({ date, scope, onSelect }: { date: string; scope: stri
     .map((account) => ({ account, day: activityFor(date, account.id, workspace) }))
     .filter(({ day }) => day.trades.length > 0 || day.cash.length > 0);
   return (
-    <div className="panel page-panel">
+    <Card className="panel page-panel">
       <PanelHead title="Daily account breakdown" />
       <DataTable
         rows={rows}
@@ -139,13 +141,13 @@ function AccountBreakdown({ date, scope, onSelect }: { date: string; scope: stri
             header: "",
             cell: ({ account }) => (
               <Button size="small" aria-label={`View day for ${account.label}`} onClick={() => onSelect(account.id)}>
-                View day ›
+                View day <Glyph char="›" />
               </Button>
             ),
           },
         ]}
       />
-    </div>
+    </Card>
   );
 }
 
@@ -155,16 +157,16 @@ function FinancialActivity({ activity: { prop, cash } }: { activity: Activity })
       <SectionTitle title="Financial activity">
         <small>Not added to trading P&L</small>
       </SectionTitle>
-      <div className="day-stat-grid">
+      <MetricGrid className="day-stat-grid">
         <Metric label="Paid prop expenses" value={formatUsd(prop.expenses)} hint="Settled costs" />
         <Metric label="Received payouts" value={formatUsd(prop.payouts)} hint="Received cash" />
         <Metric label="Received refunds" value={formatUsd(prop.refunds)} hint="Refunds" />
         <Metric label="Net settled prop cash" value={formatUsd(prop.net, true)} hint="Payouts + refunds − expenses" tone={toneOf(prop.net)} />
-      </div>
-      <div className="panel page-panel">
+      </MetricGrid>
+      <Card className="panel page-panel">
         <PanelHead title="Daily cash records" />
         <LedgerTable records={cash} />
-      </div>
+      </Card>
     </>
   );
 }

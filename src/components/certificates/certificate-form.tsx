@@ -1,6 +1,9 @@
 "use client";
 
+import { Textarea } from "@/components/ui/input";
+import { Card } from "@/components/ui/card";
 import { useState, type FormEvent } from "react";
+import { PanelHead } from "@/components/common/primitives";
 import { Button } from "@/components/ui/button";
 import { Field, formText, TextField } from "@/components/ui/field";
 import { NativeSelect, toOptions } from "@/components/ui/native-select";
@@ -42,10 +45,8 @@ export function CertificateForm({ accounts, onSaved, onCancel }: CertificateForm
   }
 
   return (
-    <div className="panel">
-      <div className="panel-head">
-        <h2>Upload certificate or proof</h2>
-      </div>
+    <Card className="panel">
+      <PanelHead title="Upload certificate or proof" />
       <form onSubmit={submit}>
         <div className="cert-form-grid">
           <TextField id="certTitle" label="Certificate title" required placeholder="Funded Trader Certificate" maxLength={100} />
@@ -71,7 +72,7 @@ export function CertificateForm({ accounts, onSaved, onCancel }: CertificateForm
             help={`PDF or image · maximum ${MAX_CERTIFICATE_MB} MB · browser-local storage only.`}
           />
           <Field label="Optional notes or reference" htmlFor="certNotes" full>
-            <textarea id="certNotes" name="certNotes" maxLength={300} placeholder="Certificate reference, phase or payout period" />
+            <Textarea id="certNotes" name="certNotes" maxLength={300} placeholder="Certificate reference, phase or payout period" />
           </Field>
           <div className="profile-field full">
             <div className="report-actions">
@@ -86,6 +87,6 @@ export function CertificateForm({ accounts, onSaved, onCancel }: CertificateForm
           </div>
         </div>
       </form>
-    </div>
+    </Card>
   );
 }

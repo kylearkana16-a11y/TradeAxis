@@ -3,30 +3,32 @@ import Link from "next/link";
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
-/** `outline`, `sm` and `icon` are the shadcn/ui styles used by the V16 shell and Overview; the rest map to V13 classes. */
-const buttonVariants = cva("btn", {
-  variants: {
-    variant: {
-      default: "",
-      primary: "primary",
-      ghost: "ghost",
-      outline: "border border-border bg-card text-foreground hover:bg-subtle",
+/** shadcn/ui Button. The `btn` class keeps the sidebar, menu and viewer rules that place buttons. */
+const buttonVariants = cva(
+  "btn rounded-md font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&_svg]:shrink-0",
+  {
+    variants: {
+      variant: {
+        default: "border border-border bg-card text-foreground hover:bg-subtle",
+        primary: "primary border-transparent font-medium",
+        ghost: "ghost",
+      },
+      size: {
+        default: "min-h-9 gap-1.5 px-3 py-1.5 text-[13px] [&_svg]:size-4",
+        small: "min-h-8 gap-1 px-2.5 py-1 text-xs [&_svg]:size-3.5",
+        icon: "size-9 min-h-0 p-0 [&_svg]:size-[17px]",
+      },
     },
-    size: {
-      default: "",
-      small: "small",
-      sm: "min-h-[30px] gap-1.5 rounded-md px-2.5 py-1 text-xs [&_svg]:size-3.5 [&_svg]:shrink-0",
-      icon: "size-[34px] min-h-0 rounded-md p-0 [&_svg]:size-[17px]",
-    },
+    defaultVariants: { variant: "default", size: "default" },
   },
-});
+);
 
 type Variants = VariantProps<typeof buttonVariants>;
 
 export function Button({ variant, size, className, type = "button", ...props }: ComponentProps<"button"> & Variants) {
-  return <button type={type} className={cn(buttonVariants({ variant, size }), className)} {...props} />;
+  return <button data-slot="button" type={type} className={cn(buttonVariants({ variant, size }), className)} {...props} />;
 }
 
 export function ButtonLink({ variant, size, className, ...props }: ComponentProps<typeof Link> & Variants) {
-  return <Link className={cn(buttonVariants({ variant, size }), className)} {...props} />;
+  return <Link data-slot="button" className={cn(buttonVariants({ variant, size }), className)} {...props} />;
 }

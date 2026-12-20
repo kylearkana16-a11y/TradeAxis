@@ -1,5 +1,7 @@
 "use client";
 
+import { Glyph } from "@/components/ui/glyph";
+import { Card } from "@/components/ui/card";
 import { useState, type FormEvent } from "react";
 import { DataTable, type Column } from "@/components/common/data-table";
 import { Button } from "@/components/ui/button";
@@ -44,7 +46,7 @@ export function AccountStrategies({ data }: { data: AccountData }) {
   ];
 
   return (
-    <div className="panel info-card page-panel">
+    <Card className="panel info-card page-panel">
       <div className="small-section-title">
         <h2>Assigned strategies</h2>
         <Button size="small" aria-expanded={editing} onClick={() => setEditing(!editing)}>
@@ -54,7 +56,7 @@ export function AccountStrategies({ data }: { data: AccountData }) {
       <div className="strategy-assigned-row">
         {assigned.map((s) => (
           <Button key={s.id} size="small" onClick={() => show(s)}>
-            {s.name} ›
+            {s.name} <Glyph char="›" />
           </Button>
         ))}
         {!assigned.length && <span className="muted">No planned strategy assigned.</span>}
@@ -92,6 +94,6 @@ export function AccountStrategies({ data }: { data: AccountData }) {
           onOpen={show}
         />
       </div>
-    </div>
+    </Card>
   );
 }

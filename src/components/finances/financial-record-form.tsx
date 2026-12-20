@@ -1,5 +1,6 @@
 "use client";
 
+import { Card } from "@/components/ui/card";
 import { useState, type FormEvent } from "react";
 import { accountOptions } from "@/components/common/filters";
 import { Button } from "@/components/ui/button";
@@ -58,7 +59,7 @@ export function FinancialRecordForm({ account, onAccountChange, onSaved, onCance
   };
 
   return (
-    <div className="panel form-block page-panel">
+    <Card className="panel form-block page-panel">
       <h2>Add financial record</h2>
       <p>
         Attach an actual paid expense, received payout, refund or personal transfer to its account. Trading execution P&L is recorded
@@ -86,6 +87,6 @@ export function FinancialRecordForm({ account, onAccountChange, onSaved, onCance
           </span>
         </div>
       </form>
-    </div>
+    </Card>
   );
 }

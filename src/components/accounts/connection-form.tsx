@@ -1,5 +1,6 @@
 "use client";
 
+import { Card } from "@/components/ui/card";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, formText, TextField } from "@/components/ui/field";
@@ -56,7 +57,7 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
   };
 
   return (
-    <div className="panel form-block">
+    <Card className="panel form-block">
       <div className="conn-progress">
         <span className="current">1 · Account details</span>
         <span>›</span>
@@ -140,6 +141,6 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
           </span>
         </div>
       </form>
-    </div>
+    </Card>
   );
 }

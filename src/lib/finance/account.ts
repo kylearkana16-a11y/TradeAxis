@@ -2,7 +2,7 @@ import type { Account, CashRecord, Period, Trade } from "@/lib/domain/types";
 import { liveFunding, propCash } from "./cash";
 import { roundCents } from "./money";
 import { inPeriod } from "./scope";
-import { cumulativeByDate, drawdownSeries, maxDrawdown, snapshotSeries, tradeStats } from "./trading";
+import { cumulativeByDate, drawdownSeries, maxDrawdown, snapshotSeries, START, tradeStats } from "./trading";
 
 /** Everything the account page shows for one account and period. */
 export function accountData(account: Account, data: { trades: readonly Trade[]; cash: readonly CashRecord[]; period: Period }) {
@@ -42,7 +42,8 @@ export const CHART_MODES = [
 export type ChartMode = (typeof CHART_MODES)[number][0];
 
 interface PerformanceSeries {
-  labels: string[];
+  /** ISO dates, led by `START` in the cumulative modes. */
+  dates: string[];
   values: number[];
   /** Second line, used only by the balance chart. */
   equity?: number[];
@@ -53,10 +54,10 @@ interface PerformanceSeries {
 
 export function performanceSeries({ account, trades, snapshots }: AccountData, mode: ChartMode): PerformanceSeries {
   if (mode === "balance" || mode === "drawdown") {
-    const labels = snapshots.map((s) => s.date.slice(5));
+    const dates = snapshots.map((s) => s.date);
     return mode === "balance"
       ? {
-          labels,
+          dates,
           values: snapshots.map((s) => s.balance),
           equity: snapshots.map((s) => s.equity),
           percent: false,
@@ -64,7 +65,7 @@ export function performanceSeries({ account, trades, snapshots }: AccountData, m
           caption: "Illustrative snapshots · not broker-observed",
         }
       : {
-          labels,
+          dates,
           values: drawdownSeries(snapshots),
           percent: true,
           legend: "Equity snapshot drawdown",
@@ -72,12 +73,12 @@ export function performanceSeries({ account, trades, snapshots }: AccountData, m
         };
   }
   const points = cumulativeByDate(trades, (t) => t.net);
-  const labels = ["Start", ...points.map((p) => p.date.slice(5))];
+  const dates = [START, ...points.map((p) => p.date)];
   const pnl = [0, ...points.map((p) => p.value)];
-  if (mode === "pnl") return { labels, values: pnl, percent: false, legend: "Net realized P&L", caption: "Cumulative realized P&L" };
+  if (mode === "pnl") return { dates, values: pnl, percent: false, legend: "Net realized P&L", caption: "Cumulative realized P&L" };
   const { size } = account;
   return {
-    labels,
+    dates,
     values: size ? pnl.map((v) => (v / size) * 100) : [],
     percent: true,
     legend: "Stage return",

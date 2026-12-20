@@ -1,5 +1,8 @@
 "use client";
 
+import { Glyph } from "@/components/ui/glyph";
+import { Checkbox, Input } from "@/components/ui/input";
+import { Card } from "@/components/ui/card";
 import { useRef, useState } from "react";
 import { Notice, PageFooter, PageHeader, PanelHead } from "@/components/common/primitives";
 import { Button } from "@/components/ui/button";
@@ -71,7 +74,7 @@ export function ReportsView() {
         <b>Portfolio export</b> Choose accounts, reporting period, privacy and supporting evidence before sharing. No login credentials or
         profile contact email are included.
       </Notice>
-      <div className="panel">
+      <Card className="panel">
         <PanelHead title="Report configuration" description="Export printable HTML, PDF via your browser, or account performance CSV." />
         <div className="portfolio-report-options">
           <Field label="Accounts" htmlFor="reportScope">
@@ -83,10 +86,10 @@ export function ReportsView() {
             />
           </Field>
           <Field label="From" htmlFor="reportFrom">
-            <input id="reportFrom" type="date" value={settings.from} onChange={(e) => updateReport({ from: e.target.value })} />
+            <Input id="reportFrom" type="date" value={settings.from} onChange={(e) => updateReport({ from: e.target.value })} />
           </Field>
           <Field label="To" htmlFor="reportTo">
-            <input id="reportTo" type="date" value={settings.to} onChange={(e) => updateReport({ to: e.target.value })} />
+            <Input id="reportTo" type="date" value={settings.to} onChange={(e) => updateReport({ to: e.target.value })} />
           </Field>
           <Field label="Strategy filter" htmlFor="reportStrategy">
             <NativeSelect
@@ -99,23 +102,23 @@ export function ReportsView() {
           <div className="profile-field full">
             {SWITCHES.map(([key, label]) => (
               <label key={key} className="switch">
-                <input type="checkbox" checked={settings[key]} onChange={(e) => updateReport({ [key]: e.target.checked })} /> {label}
+                <Checkbox checked={settings[key]} onChange={(e) => updateReport({ [key]: e.target.checked })} /> {label}
               </label>
             ))}
             <div className="report-actions">
               <Button variant="primary" onClick={exportHtml}>
-                ↓ Export HTML
+                <Glyph char="↓" /> Export HTML
               </Button>
               <Button onClick={print}>Print / Save PDF</Button>
-              <Button onClick={exportCsv}>↓ Export CSV</Button>
+              <Button onClick={exportCsv}><Glyph char="↓" /> Export CSV</Button>
             </div>
             <span className="report-status" role="status">
               {status}
             </span>
           </div>
         </div>
-      </div>
-      <div className="panel report-preview page-panel" ref={preview}>
+      </Card>
+      <Card className="panel report-preview page-panel" ref={preview}>
         {report ? (
           <ReportBody
             report={report}
@@ -127,7 +130,7 @@ export function ReportsView() {
         ) : (
           <div className="report-caution">{INVALID_RANGE}</div>
         )}
-      </div>
+      </Card>
       <PageFooter>TradeAxis · Export design preview; synthetic performance only.</PageFooter>
     </>
   );

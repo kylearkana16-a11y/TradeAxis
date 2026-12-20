@@ -1,5 +1,7 @@
 "use client";
 
+import { Glyph } from "@/components/ui/glyph";
+import { Card } from "@/components/ui/card";
 import { useState } from "react";
 import { Badge, DataImage, Notice, PageFooter, PageHeader, SectionTitle } from "@/components/common/primitives";
 import { Button } from "@/components/ui/button";
@@ -41,7 +43,7 @@ export function CertificatesView() {
         description="Keep your prop firm certificates, funded account proof and payout evidence organized."
         actions={
           <Button variant="primary" onClick={() => setFormOpen(!formOpen)}>
-            {formOpen ? "− Close form" : "+ Upload certificate"}
+            <Glyph char={formOpen ? "−" : "+"} /> {formOpen ? "Close form" : "Upload certificate"}
           </Button>
         }
       />
@@ -69,7 +71,7 @@ export function CertificatesView() {
       {shown.length > 0 && (
         <div className="cert-grid">
           {shown.map((c) => (
-            <div key={c.id} className="panel cert-card">
+            <Card key={c.id} className="panel cert-card">
               {isImageCertificate(c) ? <DataImage className="cert-thumb" src={c.data} alt={c.title} /> : <div className="cert-pdf">PDF</div>}
               <div className="cert-info">
                 <Badge label="Owner-provided" tone="neutral" />
@@ -80,7 +82,7 @@ export function CertificatesView() {
                 <p>{c.filename}</p>
                 <div className="cert-actions">
                   <Button size="small" aria-label={`Download ${c.title}`} onClick={() => download(c)}>
-                    ↓ Download
+                    <Glyph char="↓" /> Download
                   </Button>
                   <Button size="small" aria-label={`View ${c.title}`} onClick={() => setViewedId(c.id)}>
                     View
@@ -90,12 +92,12 @@ export function CertificatesView() {
                   </Button>
                 </div>
               </div>
-            </div>
+            </Card>
           ))}
         </div>
       )}
       {!shown.length && (
-        <div className="panel cert-empty">
+        <Card className="panel cert-empty">
           <h2>{valid.length ? "No matching certificates" : "No certificates uploaded"}</h2>
           <p style={{ fontSize: 12 }}>
             {valid.length
@@ -103,9 +105,9 @@ export function CertificatesView() {
               : "Upload actual documents from your prop firm or broker to populate your evidence library."}
           </p>
           <Button variant="primary" size="small" onClick={() => setFormOpen(true)}>
-            + Add certificate
+            <Glyph char="+" /> Add certificate
           </Button>
-        </div>
+        </Card>
       )}
       <PageFooter>
         {unsaved.includes("certificates")
