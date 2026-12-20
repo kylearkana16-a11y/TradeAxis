@@ -1,4 +1,4 @@
-import { DEMO_MONTH, DEMO_WEEK_START } from "@/lib/dates";
+import { DEMO_MONTH, DEMO_MONTH_END, DEMO_MONTH_START, DEMO_WEEK_START } from "@/lib/dates";
 import { isLive, isProp, type Account, type AccountScope, type Period } from "@/lib/domain/types";
 
 interface Scoped {
@@ -10,6 +10,12 @@ export function inPeriod<T extends Scoped>(records: readonly T[], period: Period
   return records.filter(
     (r) => period === "all" || (r.date.startsWith(DEMO_MONTH) && (period !== "week" || r.date >= DEMO_WEEK_START)),
   );
+}
+
+/** The same period as inclusive dates. "All" is open on both sides. */
+export function periodRange(period: Period): { from?: string; to?: string } {
+  if (period === "all") return {};
+  return { from: period === "week" ? DEMO_WEEK_START : DEMO_MONTH_START, to: DEMO_MONTH_END };
 }
 
 export function accountsInScope(accounts: readonly Account[], scope: AccountScope): Account[] {

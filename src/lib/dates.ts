@@ -2,6 +2,7 @@
 export const DEMO_TODAY = "2026-12-19";
 export const DEMO_MONTH = "2026-12";
 export const DEMO_MONTH_START = "2026-12-01";
+export const DEMO_MONTH_END = "2026-12-31";
 export const DEMO_WEEK_START = "2026-12-14";
 export const DEMO_ALL_TIME_START = "2026-11-01";
 

@@ -1,5 +1,8 @@
 import { DEMO_ALL_TIME_START, DEMO_MONTH_START, DEMO_TODAY, DEMO_WEEK_START, shiftMonth } from "@/lib/dates";
 import type { AccountScope, Period } from "@/lib/domain/types";
+import type { BreakdownKind } from "@/lib/analytics/breakdown";
+import type { ChartMetric } from "@/lib/analytics/series";
+import type { FinanceType } from "@/lib/finance/overview";
 import type { FinanceScope, FinanceTab } from "@/lib/finance/records";
 import type { ReportSettings } from "@/lib/reports";
 import { createStore } from "./create-store";
@@ -26,8 +29,10 @@ export interface UiState {
   calendarScope: AccountScope;
   journalQuery: string;
   journalHasImages: boolean;
-  overviewType: "prop" | "live";
+  overviewType: FinanceType;
   overviewAccount: string;
+  overviewChart: ChartMetric;
+  overviewBreakdown: BreakdownKind;
   accountTab: "all" | "prop" | "live" | "archived";
   financeScope: FinanceScope;
   financeTab: FinanceTab;
@@ -56,8 +61,10 @@ const store = createStore<UiState>({
   calendarScope: "all",
   journalQuery: "",
   journalHasImages: false,
-  overviewType: "prop",
+  overviewType: "all",
   overviewAccount: "all",
+  overviewChart: "profit",
+  overviewBreakdown: "profit",
   accountTab: "all",
   financeScope: "all",
   financeTab: "all",
@@ -81,6 +88,7 @@ export const setUi = store.set;
 
 const THEME_KEY = "tradeaxis.theme";
 const RESULT_DISPLAY_KEY = "tradeaxis.calendar-result";
+const FINANCE_TYPE_KEY = "tradeaxis.finance-type";
 const SIDEBAR_KEY = "tradeaxis.sidebar-collapsed";
 const SIGNED_OUT_KEY = "tradeaxis.demo-signed-out";
 
@@ -104,6 +112,8 @@ export function hydratePreferences() {
   try {
     const display = localStorage.getItem(RESULT_DISPLAY_KEY);
     if (display === "r" || display === "both") setUi({ resultDisplay: display });
+    const financeType = localStorage.getItem(FINANCE_TYPE_KEY);
+    if (financeType === "prop" || financeType === "live") setUi({ overviewType: financeType });
     applyPreferences({
       theme: localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark",
       sidebarCollapsed: localStorage.getItem(SIDEBAR_KEY) === "true",
@@ -123,6 +133,12 @@ export const toggleTheme = () => setTheme(store.get().theme === "dark" ? "light"
 export function setResultDisplay(resultDisplay: ResultDisplay) {
   remember(RESULT_DISPLAY_KEY, resultDisplay);
   setUi({ resultDisplay });
+}
+
+/** Saved choice of the Overview finance section. Accounts follow the type, so their filter starts over. */
+export function setFinanceType(overviewType: FinanceType) {
+  remember(FINANCE_TYPE_KEY, overviewType);
+  setUi({ overviewType, overviewAccount: "all", accountFilter: "all" });
 }
 
 export function toggleSidebarCollapsed() {

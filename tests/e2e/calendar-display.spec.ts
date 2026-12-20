@@ -90,13 +90,12 @@ test("calendar cells are equal, full width and never clip their amounts", async 
   }
 });
 
-test("Overview stacks Accounts and the calendar at full width, 16px apart", async ({ page }) => {
+test("Overview shows the calendar at full width, 16px below the charts", async ({ page }) => {
   await open(page, "/");
   const card = (name: string) => page.locator("[data-slot=card]", { has: page.getByRole("heading", { name, exact: true }) }).boundingBox();
-  const [accounts, calendar, main] = [await card("Accounts"), await card("Trading calendar"), await page.locator(".main").boundingBox()];
-  expect(accounts!.width).toBe(main!.width - 48);
-  expect(calendar!.width).toBe(accounts!.width);
-  expect(Math.round(calendar!.y - accounts!.y - accounts!.height)).toBe(16);
+  const [chart, calendar, main] = [await card("Performance"), await card("Trading calendar"), await page.locator(".main").boundingBox()];
+  expect(calendar!.width).toBe(main!.width - 48);
+  expect(Math.round(calendar!.y - chart!.y - chart!.height)).toBe(16);
 });
 
 test("the theme control is compact and works from the keyboard", async ({ page }) => {

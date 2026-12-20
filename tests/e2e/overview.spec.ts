@@ -1,10 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { hydrated, open } from "./hydrated";
 
-/** Expected figures were read from docs/design/TradeAxis_UI_Preview_V13.html in the same state. */
+const finance = (page: Page) => page.locator(".ov-finance-box .metric-val");
 const metrics = (page: Page) => page.locator(".metric-val");
-const accountRows = (page: Page) => page.locator(".account-row strong");
 const options = (page: Page) => page.getByLabel("Overview account").locator("option");
+const headline = (page: Page) => page.locator(".chart-summary strong");
+const chartTab = (page: Page, name: string) => page.getByRole("group", { name: "Performance metric" }).getByRole("button", { name, exact: true });
 
 let problems: string[];
 test.beforeEach(async ({ page }) => {
@@ -12,32 +13,93 @@ test.beforeEach(async ({ page }) => {
   page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
   page.on("pageerror", (e) => problems.push(e.message));
   await open(page, "/");
-  await expect(page.locator(".recharts-area-curve")).toHaveCount(2);
+  await expect(page.locator(".recharts-area-curve")).toHaveCount(1);
 });
 test.afterEach(() => expect(problems).toEqual([]));
 
-test("finance type shows one section and filters accounts", async ({ page }) => {
-  await expect(page.locator(".ov-finance-box")).toHaveCount(1);
-  await expect(page.locator(".ov-finance-box .metric")).toHaveCount(4);
+test("the three finance modes show their own cards, and the choice is saved", async ({ page }) => {
+  const type = page.getByLabel("Finance type");
+  await expect(type).toHaveValue("all");
+  await expect(options(page)).toHaveCount(6);
+  await expect(finance(page)).toHaveText(["$875.00", "$2,250.00", "+$1,474.00", "168.5%"]);
+  await expect(page.locator(".ov-finance-box .metric-label")).toHaveText(["Expenses", "Payouts received", "Net financial result", "Financial ROI"]);
+
+  await type.selectOption("prop");
   await expect(options(page)).toHaveCount(5);
   await expect(metrics(page)).toHaveText(["$846.00", "$2,250.00", "+$1,503.00", "177.7%", "+$997.04", "36.7%", "1.97", "30"]);
 
   await page.getByLabel("Overview account").selectOption("acg");
-  await page.getByLabel("Finance type").selectOption("live");
+  await type.selectOption("live");
   await expect(page.getByLabel("Overview account")).toHaveValue("all");
   await expect(options(page)).toHaveCount(2);
   await expect(page.locator(".ov-finance-box")).toHaveCount(1);
-  await expect(page.locator(".ov-finance-box .metric")).toHaveCount(4);
-  await expect(metrics(page)).toHaveText(["$500.00", "$0.00", "$0.00", "+$500.00", "+$2,282.74", "83.3%", "14.70", "12"]);
-  await expect(page.getByRole("heading", { name: "Broker funding" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Prop cash flow" })).toHaveCount(0);
+  await expect(page.locator(".ov-finance-box .metric-label")).toHaveText(["Deposits", "Withdrawals", "Net funding", "Net trading profit"]);
+  await expect(metrics(page)).toHaveText(["$500.00", "$0.00", "+$500.00", "+$2,282.74", "+$2,282.74", "83.3%", "14.70", "12"]);
+  // Funding is neither a gain nor a loss.
+  await expect(finance(page).nth(2)).not.toHaveClass(/positive|negative/);
+  await page.reload();
+  await hydrated(page);
+  await expect(type).toHaveValue("live");
 });
 
-test("account and period filters drive metrics, charts, table and calendar", async ({ page }) => {
+test("sections keep the approved order, without the former tables and charts", async ({ page }) => {
+  await expect(page.locator(".account-row")).toHaveCount(0);
+  for (const name of ["Accounts", "Realized P&L", "Prop cash flow", "Broker funding"]) await expect(page.getByRole("heading", { name, exact: true })).toHaveCount(0);
+  const tops = [];
+  for (const name of ["Trading performance", "Performance", "Performance Breakdown", "Trading calendar"]) {
+    tops.push((await page.getByRole("heading", { name, exact: true }).boundingBox())!.y);
+  }
+  expect([...tops].sort((a, b) => a - b)).toEqual(tops);
+});
+
+test("one chart switches metric, unit and description", async ({ page }) => {
+  await expect(headline(page)).toHaveText("+$3,279.78");
+  for (const name of ["Growth", "Balance", "Profit Margin"]) {
+    await chartTab(page, name).click();
+    await expect(headline(page)).toHaveText("N/A");
+    await expect(page.locator(".recharts-area-curve")).toHaveCount(0);
+  }
+  await expect(page.getByText(/it is not broker margin/)).toBeVisible();
+  await chartTab(page, "Cash Flow").click();
+  await expect(headline(page)).toHaveText("+$1,474.00");
+
+  await page.getByLabel("Overview account").selectOption("acg");
+  await expect(headline(page)).toHaveText("+$2,101.00");
+  await chartTab(page, "Growth").click();
+  await expect(headline(page)).toHaveText("+1.73%");
+  await expect(page.locator(".recharts-cartesian-axis-tick-value", { hasText: "%" }).first()).toBeVisible();
+  await chartTab(page, "Balance").click();
+  await expect(headline(page)).toHaveText("$52,040.00");
+  await chartTab(page, "Realized P&L").click();
+  await expect(headline(page)).toHaveText("+$868.68");
+  await page.getByRole("group", { name: "Performance chart" }).locator("svg.recharts-surface").hover();
+  await expect(page.locator(".recharts-tooltip-wrapper")).toContainText("Realized P&L");
+});
+
+test("the radial breakdown switches content and explains itself on hover", async ({ page }) => {
+  const arc = page.locator("[data-radial]");
+  await expect(arc.locator("line")).toHaveCount(66);
+  await expect(arc.getByRole("img")).toHaveAccessibleName(/Trading Profit: Net trading profit \+\$3,279\.78\. Live trading \+\$2,282\.74, 69\.6%; Prop firms \+\$997\.04, 30\.4%/);
+  await arc.locator("line").nth(5).hover();
+  await expect(arc.getByRole("tooltip")).toContainText("Live trading");
+  for (const [kind, text] of [["allocation", "$125,000.00"], ["distribution", "5"], ["expenses", "$875.00"], ["activity", "42"], ["strategy", "+$3,279.78"]]) {
+    await page.getByLabel("Breakdown", { exact: true }).selectOption(kind);
+    await expect(arc).toContainText(text);
+  }
+  const chart = await page.locator("[data-slot=card]", { has: page.getByRole("heading", { name: "Performance", exact: true }) }).boundingBox();
+  const radial = await page.locator("[data-slot=card]", { has: page.getByRole("heading", { name: "Performance Breakdown" }) }).boundingBox();
+  expect(radial!.y).toBe(chart!.y);
+  expect(radial!.height).toBe(chart!.height);
+  expect(radial!.width / (radial!.width + chart!.width)).toBeCloseTo(0.3, 1);
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await expect.poll(async () => (await arc.boundingBox())!.y).toBeGreaterThan(chart!.y + chart!.height);
+});
+
+test("account and period filters drive metrics, charts and calendar", async ({ page }) => {
+  await page.getByLabel("Finance type").selectOption("prop");
   await page.getByLabel("Overview account").selectOption("acg");
   await expect(metrics(page)).toHaveText(["$149.00", "$2,250.00", "+$2,101.00", "1410.1%", "+$868.68", "50.0%", "3.61", "12"]);
-  await expect(page.locator(".chart-summary strong")).toHaveText(["+$868.68", "+$2,101.00"]);
-  await expect(accountRows(page)).toHaveCount(1);
+  await expect(headline(page)).toHaveText("+$868.68");
   await expect(page.locator(".calendar-summary")).toContainText("+$868.68");
 
   await page.getByLabel("Overview account").selectOption("old");

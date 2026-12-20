@@ -43,22 +43,22 @@ test("every record appears in exactly one ledger section", () => {
 
 test("a new expense changes Overview and its account once, and never trading P&L", () => {
   const { prop, account } = added({});
-  expect(prop.prop).toMatchObject({ expenses: 1344.5, net: 1004.5 });
+  expect(prop.summary.prop).toMatchObject({ expenses: 1344.5, net: 1004.5 });
   expect(account.prop).toMatchObject({ expenses: 248.5, net: 2001.5 });
   expect(prop.stats).toEqual(overviewData({ accounts, trades, cash, period: "all", type: "prop", accountId: "all" }).stats);
 });
 
 test("pending payouts leave received cash and ROI unchanged", () => {
   const before = propCash(cash);
-  expect(added({ type: "pending|Payout" }).prop.prop).toEqual({ ...before, pending: 849.5 });
+  expect(added({ type: "pending|Payout" }).prop.summary.prop).toEqual({ ...before, pending: 849.5 });
 
 });
 
 test("live transfers and expenses stay out of prop cash", () => {
   const { live, prop } = added({ accountId: "personal", type: "transfer|Withdrawal" });
-  expect(live.live).toEqual({ deposits: 500, withdrawals: 99.5, expenses: 0, net: 400.5 });
-  expect(prop.prop).toEqual(propCash(cash));
-  expect(added({ accountId: "personal", type: "liveExpense|Account setup fee" }).live.live).toMatchObject({ expenses: 99.5, net: 500 });
+  expect(live.summary.live).toEqual({ deposits: 500, withdrawals: 99.5, expenses: 0, net: 400.5 });
+  expect(prop.summary.prop).toEqual(propCash(cash));
+  expect(added({ accountId: "personal", type: "liveExpense|Account setup fee" }).live.summary.live).toMatchObject({ expenses: 99.5, net: 500 });
 });
 
 test("invalid entries are rejected", () => {

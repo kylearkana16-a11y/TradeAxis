@@ -48,8 +48,8 @@ const SCOPES = [
 export function FinancialRecordForm({ record, template, accountId, general, onSaved, onCancel }: FinancialRecordFormProps) {
   const { accounts, cash } = useWorkspace();
   const initial = record ?? template;
-  const [scope, setScope] = useState(initial ? (isGeneral(initial) ? "general" : "account") : general ? "general" : "account");
   const selectable = accounts.filter((a) => isActive(a) || a.id === initial?.account);
+  const [scope, setScope] = useState((initial ? isGeneral(initial) : general || !selectable.length) ? "general" : "account");
   const [chosen, setChosen] = useState(initial?.account || accountId);
   const account = selectable.find((a) => a.id === chosen) ?? selectable[0];
   const [error, setError] = useState("");

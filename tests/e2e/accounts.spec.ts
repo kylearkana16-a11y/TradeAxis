@@ -29,8 +29,8 @@ test("tabs filter the account list", async ({ page }) => {
   await expect(rows(page)).toContainText("Personal Live");
 });
 
-test("accounts open full-page details from Overview and the list", async ({ page }) => {
-  await open(page, "/");
+test("accounts open full-page details from Prop Firms and the list", async ({ page }) => {
+  await open(page, "/prop-firms");
   await page.locator(".account-row", { hasText: "Alpha Pro 50K" }).first().click();
   await expect(page).toHaveURL("/accounts/acg");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Alpha Pro 50K");

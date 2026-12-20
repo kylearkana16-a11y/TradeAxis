@@ -30,7 +30,7 @@ async function addEmptyAccount(page: Page) {
 }
 
 test("view opens the account overview from every listing", async ({ page }) => {
-  for (const path of ["/", "/accounts", "/prop-firms"]) {
+  for (const path of ["/accounts", "/prop-firms"]) {
     await open(page, path);
     await expect(page.getByRole("columnheader", { name: "Actions" }).first()).toBeVisible();
     await button(page, "View Alpha Pro 50K").click();
@@ -39,7 +39,7 @@ test("view opens the account overview from every listing", async ({ page }) => {
 });
 
 test("editing is validated, saved and shown on every page", async ({ page }) => {
-  await open(page, "/");
+  await open(page, "/accounts");
   await button(page, "Edit Alpha Pro 50K").click();
   const form = page.getByRole("dialog", { name: "Edit account" });
   await form.getByLabel("MT5 account number").fill("12a");
@@ -49,7 +49,7 @@ test("editing is validated, saved and shown on every page", async ({ page }) => 
   await form.getByRole("button", { name: "Save changes" }).click();
   await expect(form.getByRole("alert")).toContainText("already exists");
   await form.getByRole("button", { name: "Cancel" }).click();
-  await expect(page).toHaveURL("/");
+  await expect(page).toHaveURL("/accounts");
   await expect(button(page, "Edit Alpha Pro 50K")).toBeFocused();
   expect(await saved(page, "accountEdits")).toBeNull();
 
@@ -61,8 +61,7 @@ test("editing is validated, saved and shown on every page", async ({ page }) => 
   await expect(page.getByText("Account updated.")).toBeVisible();
   await expect(row(page, "Alpha Renamed")).toContainText("Breached");
   await expect(row(page, "Alpha Renamed")).toContainText("+$868.68");
-  await page.reload();
-  await hydrated(page);
+  await open(page, "/");
   await expect(page.getByLabel("Overview account").locator("option", { hasText: "Alpha Renamed" })).toHaveCount(1);
   await open(page, "/journal/T-1001");
   await expect(page.getByText("Trade journal · Alpha Renamed")).toBeVisible();
@@ -181,11 +180,13 @@ test("deleting the selected account resets the filters that pointed at it", asyn
   await page.getByLabel("Calendar account scope").selectOption("manual-empty");
   await page.locator("#sidebar").getByRole("link", { name: "Overview" }).click();
   await page.getByLabel("Overview account").selectOption("manual-empty");
+  await page.locator("#sidebar").getByRole("link", { name: "Accounts", exact: true }).click();
   await button(page, "Delete Empty 10K").click();
   await page.getByLabel("Enter this text exactly to confirm").fill("DELETE Empty 10K");
   await page.getByRole("button", { name: "Delete account" }).click();
+  await expect(page.locator(".account-row")).toHaveCount(6);
+  await page.locator("#sidebar").getByRole("link", { name: "Overview" }).click();
   await expect(page.getByLabel("Overview account")).toHaveValue("all");
-  await expect(page.locator(".account-row")).toHaveCount(5);
   await page.locator("#sidebar").getByRole("link", { name: "Calendar" }).click();
   await expect(page.getByLabel("Calendar account scope")).toHaveValue("all");
 });

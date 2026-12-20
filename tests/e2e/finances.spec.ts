@@ -208,6 +208,9 @@ test("prop records update Finances, Prop Firms, Overview and the account once", 
   await navigate(page, "Prop Firms");
   await expect(metrics(page)).toHaveText(totals);
   await navigate(page, "Overview");
+  // The whole business also counts the two general expenses: $29 and $60.
+  await expect(page.locator(".ov-finance-box .metric-val")).toHaveText(["$1,346.50", "$2,250.00", "+$1,015.00", "75.4%"]);
+  await page.getByLabel("Finance type").selectOption("prop");
   await expect(page.locator(".ov-finance-box .metric-val")).toHaveText(totals);
   await expect(page.getByRole("group", { name: /^Net P&L/ }).locator(".metric-val")).toHaveText("+$1,497.04");
 
@@ -235,7 +238,7 @@ test("an account page opens the form for that account and live cash stays separa
 
   await navigate(page, "Overview");
   await page.getByLabel("Finance type").selectOption("live");
-  await expect(page.locator(".ov-finance-box .metric-val")).toHaveText(["$500.00", "$120.00", "$15.00", "+$380.00"]);
+  await expect(page.locator(".ov-finance-box .metric-val")).toHaveText(["$500.00", "$120.00", "+$380.00", "+$2,282.74"]);
 });
 
 test("a pending payout is marked received once, with its history, on every page", async ({ page }) => {
@@ -267,6 +270,7 @@ test("a pending payout is marked received once, with its history, on every page"
   await navigate(page, "Prop Firms");
   await expect(metrics(page)).toHaveText(totals);
   await navigate(page, "Overview");
+  await page.getByLabel("Finance type").selectOption("prop");
   await expect(page.locator(".ov-finance-box .metric-val")).toHaveText(totals);
   await open(page, "/accounts/acg?tab=cash");
   await expect(page.locator(".v7-metrics .metric-val")).toHaveText(["$149.00", "$3,000.00", "+$2,851.00", "1913.4%"]);
