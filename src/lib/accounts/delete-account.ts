@@ -5,12 +5,16 @@ import type { WorkspaceRecords } from "@/lib/storage/workspace-repository";
 /** Everything stored that an account deletion can touch, plus the sample records it has to look through. */
 type Stored = Pick<
   WorkspaceRecords,
-  | "accounts" | "accountEdits" | "archived" | "deletedAccounts" | "cash" | "settlements" | "trades" | "assignments"
+  | "accounts" | "accountEdits" | "archived" | "deletedAccounts" | "cash" | "cashEdits" | "deletedCash" | "settlements" | "trades" | "assignments"
   | "attribution" | "tradeRisks" | "journal" | "certificates"
 >;
 
 const without = <T>(map: Record<string, T>, ids: ReadonlySet<string>): Record<string, T> =>
   Object.fromEntries(Object.entries(map).filter(([id]) => !ids.has(id)));
+
+/** Sample records with the owner's corrections applied and the deleted ones left out. */
+export const sampleCash = (cash: readonly CashRecord[], { cashEdits, deletedCash }: Pick<WorkspaceRecords, "cashEdits" | "deletedCash">): CashRecord[] =>
+  cash.filter((r) => !deletedCash.includes(r.id)).map((r) => cashEdits[r.id] ?? r);
 
 /** Removes records of deleted accounts. A general expense that was only linked to one is kept without the link. */
 export const dropDeleted = <T extends CashRecord | Trade>(records: readonly T[], deleted: readonly string[]): T[] =>
@@ -30,13 +34,17 @@ export function cascadeDelete(id: string, stored: Stored, sample: { accounts: re
   const account = new Set([id]);
   const owned = <T extends { id: string; account: string }>(records: readonly T[]) => new Set(records.filter((r) => r.account === id).map((r) => r.id));
   const trades = owned([...sample.trades, ...stored.trades]);
-  const cash = owned([...sample.cash, ...stored.cash].filter((r) => !isGeneral(r)));
+  const samples = sampleCash(sample.cash, stored);
+  const cash = owned([...samples, ...stored.cash].filter((r) => !isGeneral(r)));
+  const edits = Object.values(stored.cashEdits).filter((r) => !cash.has(r.id));
   return {
     accounts: stored.accounts.filter((a) => a.id !== id),
     accountEdits: without(stored.accountEdits, account),
     archived: without(stored.archived, account),
     deletedAccounts: sample.accounts.some((a) => a.id === id) ? [...new Set([...stored.deletedAccounts, id])] : stored.deletedAccounts,
     cash: dropDeleted(stored.cash, [id]),
+    cashEdits: Object.fromEntries(dropDeleted(edits, [id]).map((r) => [r.id, r])),
+    deletedCash: [...new Set([...stored.deletedCash, ...samples.filter((r) => cash.has(r.id)).map((r) => r.id)])],
     settlements: without(stored.settlements, cash),
     trades: stored.trades.filter((t) => t.account !== id),
     assignments: without(stored.assignments, account),

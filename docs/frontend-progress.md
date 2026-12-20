@@ -59,6 +59,8 @@ Metric definitions, data contracts and the integration map: `docs/analytics/`.
 | Phase | Commit | Validation |
 | --- | --- | --- |
 | P1-P2J.6 | `1fffd4d` | Typecheck, lint, 59 unit tests, 18 browser tests (accounts, account actions) |
+| P1-P2K.1 | `1b013c1` | Typecheck, lint, 70 unit tests. No page changed |
+| P1-P2K.2 | see log | Typecheck, lint, 78 unit tests, 32 browser tests (finances, account actions, calendar, journal) |
 
 ## Architecture
 

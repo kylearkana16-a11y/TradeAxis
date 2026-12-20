@@ -36,6 +36,9 @@ test("a permanent deletion removes what only the account owns and nothing else",
     archived: { personal: "2026-12-19", acg: "2026-12-19" },
     deletedAccounts: [],
     cash: [own, software, { ...own, id: "M-3", account: "acg" }],
+    // A sample record the owner moved to this account must not fall back to its original one.
+    cashEdits: { "C-2": { ...cash[1], account: "personal" }, "C-3": { ...cash[2], amount: 1 } },
+    deletedCash: ["C-4"],
     settlements: { "M-1": { receivedDate: "2026-12-19" }, "C-8": { receivedDate: "2026-12-19" } },
     trades: [{ ...trades[0], id: "I-1", account: "personal" }, { ...trades[0], id: "I-2", account: "acg" }],
     assignments: { personal: ["snr"], acg: ["snr"] },
@@ -48,6 +51,8 @@ test("a permanent deletion removes what only the account owns and nothing else",
   expect(left.deletedAccounts).toEqual(["personal"]);
   expect(left.accounts).toEqual(stored.accounts);
   expect(left.cash).toEqual([{ ...software, account: "" }, stored.cash[2]]);
+  expect(Object.keys(left.cashEdits)).toEqual(["C-3"]);
+  expect(left.deletedCash).toEqual(["C-4", "C-2", "C-9"]);
   expect(left.trades.map((t) => t.id)).toEqual(["I-2"]);
   expect(left.certificates.map((c) => c.id)).toEqual(["c2"]);
   for (const [map, key] of [["accountEdits", "acg"], ["archived", "acg"], ["assignments", "acg"], ["settlements", "C-8"], ["attribution", "T-1001"], ["tradeRisks", "T-1001"], ["journal", "T-1001"]] as const) {

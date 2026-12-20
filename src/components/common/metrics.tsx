@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Card } from "@/components/ui/card";
 import { formatPercent, formatRatio, formatUsd, toneOf } from "@/lib/format";
 import type { LiveFunding, PropCash } from "@/lib/finance/cash";
+import type { FinancialSummary } from "@/lib/finance/summary";
 import { winLossText, type TradeStats } from "@/lib/finance/trading";
 import { cn } from "@/lib/utils";
 
@@ -88,6 +89,71 @@ export function LiveFundingMetrics({ funding, className, broker = false }: { fun
         hint="Deposits minus withdrawals; not trading profit"
         context="Not trading profit"
       />
+    </MetricGrid>
+  );
+}
+
+/** Whole-business cash. Broker transfers are capital and stay out of every figure. */
+export function AllFinanceMetrics({ summary }: { summary: FinancialSummary }) {
+  const { prop, live, general, expenses, payouts, refunds, net, roi, pending } = summary;
+  return (
+    <MetricGrid>
+      <Metric
+        label="Expenses"
+        value={formatUsd(expenses)}
+        hint={`Paid prop (${formatUsd(prop.expenses)}), live account (${formatUsd(live.expenses)}) and general (${formatUsd(general)}) expenses`}
+        context={`${formatUsd(prop.expenses)} prop · ${formatUsd(general + live.expenses)} other`}
+      />
+      <Metric
+        label="Payouts received"
+        value={formatUsd(payouts)}
+        hint={`Received payouts only. Pending: ${formatUsd(pending)}`}
+        tone={toneOf(payouts)}
+        context={`${formatUsd(pending)} pending`}
+      />
+      <Metric
+        label="Net financial result"
+        value={formatUsd(net, true)}
+        hint="Received payouts + refunds − all paid expenses. Broker deposits, withdrawals and trading P&L are not included"
+        tone={toneOf(net)}
+        context={`${formatUsd(refunds)} in refunds`}
+      />
+      <Metric
+        label="Financial ROI"
+        value={formatPercent(roi)}
+        hint="Net financial result ÷ all paid expenses × 100; N/A when expenses are zero"
+        tone={toneOf(roi)}
+        context="Return on paid expenses"
+      />
+    </MetricGrid>
+  );
+}
+
+/** Broker funding beside the trading result. Funding is neutral: it is neither a gain nor a loss. */
+export function LiveTradingMetrics({ funding, stats }: { funding: LiveFunding; stats: TradeStats }) {
+  return (
+    <MetricGrid>
+      <Metric label="Deposits" value={formatUsd(funding.deposits)} hint="Personal capital transferred in" context="Capital transferred in" />
+      <Metric label="Withdrawals" value={formatUsd(funding.withdrawals)} hint="Personal capital transferred out; not income" context="Capital transferred out" />
+      <Metric label="Net funding" value={formatUsd(funding.net, true)} hint="Deposits minus withdrawals; not trading profit" context="Not trading profit" />
+      <Metric
+        label="Net trading profit"
+        value={stats.count ? formatUsd(stats.net, true) : "—"}
+        hint="Realized P&L of the live accounts after execution costs"
+        tone={toneOf(stats.net)}
+        context="After execution costs"
+      />
+    </MetricGrid>
+  );
+}
+
+export function GeneralMetrics({ summary, potential }: { summary: FinancialSummary; potential: number }) {
+  return (
+    <MetricGrid>
+      <Metric label="Paid general expenses" value={formatUsd(summary.general)} hint="Software, tools and other operating costs" context="No trading account needed" />
+      <Metric label="Refunds received" value={formatUsd(summary.generalRefunds)} hint="Refunds and reversals of general expenses" context="Reduces the net cost" />
+      <Metric label="Unpaid" value={formatUsd(summary.unpaid)} hint="Entered but not paid; excluded from every total" context="Not counted yet" />
+      <Metric label="Potentially deductible" value={formatUsd(potential)} hint="Your own review status; not tax advice" context="Your review, not tax advice" />
     </MetricGrid>
   );
 }

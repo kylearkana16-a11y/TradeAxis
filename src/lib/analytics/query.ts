@@ -1,4 +1,5 @@
 import { isActive, type Account, type AccountScope, type CashRecord, type Trade } from "@/lib/domain/types";
+import { BASE_CURRENCY } from "@/lib/finance/cash";
 import { accountsInScope } from "@/lib/finance/scope";
 import { tradeStats } from "@/lib/finance/trading";
 import { accountReturns, inRange, pnlDrawdown, type DateRange } from "./returns";
@@ -6,8 +7,6 @@ import { sessionOf, type SessionKey } from "./sessions";
 import { outcomeOf, type Outcome } from "./streaks";
 
 export const UNASSIGNED = "unassigned";
-/** Every trading account reports in this currency. Nothing is converted. */
-export const BASE_CURRENCY = "USD";
 
 /** Filters shared by every page. An absent filter, or "all", matches everything. */
 export interface AnalyticsQuery extends DateRange {

@@ -37,7 +37,7 @@ export function CalendarModeButtons() {
 }
 
 /** Cash activity of one day, always in dollars and apart from trading P&L. */
-function CashResult({ activity: { prop, live, overhead, has }, prefix }: { activity: Activity; prefix?: string }) {
+function CashResult({ activity: { prop, live, overhead, overheadRefunds, has }, prefix }: { activity: Activity; prefix?: string }) {
   return (
     <>
       {has.prop && (
@@ -48,6 +48,7 @@ function CashResult({ activity: { prop, live, overhead, has }, prefix }: { activ
       )}
       {has.transfers && <CellNote>{`Transfer ${formatUsdCompact(live.net, true)}`}</CellNote>}
       {has.overhead && <CellNote>{`Overhead −${formatUsdCompact(overhead)}`}</CellNote>}
+      {overheadRefunds > 0 && <CellNote>{`Refund ${formatUsdCompact(overheadRefunds, true)}`}</CellNote>}
       {has.liveExpenses && <CellNote>{`Live costs −${formatUsdCompact(live.expenses)}`}</CellNote>}
       {prop.pending > 0 && <CellNote className="text-warn">{`Pending ${formatUsdCompact(prop.pending)}`}</CellNote>}
     </>

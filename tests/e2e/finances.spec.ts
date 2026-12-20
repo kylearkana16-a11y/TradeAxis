@@ -7,6 +7,21 @@ const ledger = (page: Page) => page.locator("main tbody tr");
 const tab = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).click();
 const navigate = (page: Page, name: string) => page.locator("#sidebar").getByRole("link", { name, exact: true }).click();
 
+async function addGeneral(page: Page, values: { category?: string; description?: string; amount: string; status?: string; date?: string; account?: string; repeats?: string; currency?: string }) {
+  await page.getByRole("button", { name: "+ Add financial record" }).click();
+  await page.getByLabel("Record scope").selectOption("general");
+  await page.getByLabel("Category", { exact: true }).selectOption(values.category ?? "FX Replay");
+  await page.getByLabel("Description").fill(values.description ?? "");
+  await page.getByLabel("Actual amount").fill(values.amount);
+  if (values.status) await page.getByLabel("Payment status").selectOption(values.status);
+  if (values.date) await page.getByLabel("Paid, received or due date").fill(values.date);
+  if (values.account) await page.getByLabel("Linked account (optional)").selectOption(values.account);
+  if (values.repeats) await page.getByLabel("Repeats").selectOption(values.repeats);
+  if (values.currency) await page.getByLabel("Currency").selectOption(values.currency);
+  await page.getByRole("button", { name: "Save financial record" }).click();
+  await expect(page.getByText("Financial record saved.")).toBeVisible();
+}
+
 async function addRecord(page: Page, account: string, type: string, amount: string, reference = "") {
   await page.getByRole("button", { name: "+ Add financial record" }).click();
   await page.getByLabel("Trading account").selectOption(account);
@@ -59,7 +74,7 @@ test("finances filter by section, account and period", async ({ page }) => {
   await tab(page, "Live account expenses");
   await expect(ledger(page)).toHaveText("No matching financial entries.");
 
-  await tab(page, "Prop ledger");
+  await tab(page, "Prop Firms");
   await page.getByLabel("Account filter").selectOption("old");
   await expect(ledger(page)).toHaveCount(2);
   await page.getByLabel("Date range").selectOption("all");
@@ -72,16 +87,104 @@ test("the form offers only the account's record types and rejects invalid amount
   await open(page, "/finances");
   await page.getByRole("button", { name: "+ Add financial record" }).click();
   const types = page.getByLabel("Record type / category").locator("option");
-  await expect(types).toHaveCount(9);
+  await expect(types).toHaveCount(8);
   await page.getByLabel("Trading account").selectOption("personal");
-  await expect(types).toHaveCount(6);
+  await expect(types).toHaveCount(5);
   await expect(types.first()).toHaveText("Personal broker deposit");
   await page.getByLabel("Actual amount (USD)").fill("0");
   await page.getByRole("button", { name: "Save financial record" }).click();
   await expect(page.getByRole("heading", { name: "Add financial record" })).toBeVisible();
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByRole("heading", { name: "Add financial record" })).toBeHidden();
-  await expect(ledger(page)).toHaveCount(7);
+  await expect(ledger(page)).toHaveCount(10);
+});
+
+test("the three finance scopes keep their totals apart", async ({ page }) => {
+  await open(page, "/finances");
+  await expect(metrics(page)).toHaveText(["$875.00", "$2,250.00", "+$1,474.00", "168.5%"]);
+  await tab(page, "Prop Firms");
+  await expect(metrics(page)).toHaveText(["$846.00", "$2,250.00", "+$1,503.00", "177.7%"]);
+  await tab(page, "Live Trading");
+  await expect(metrics(page)).toHaveText(["$500.00", "$0.00", "+$500.00", "+$2,282.74"]);
+  await tab(page, "General Expenses");
+  await expect(metrics(page)).toHaveText(["$29.00", "$0.00", "$0.00", "$0.00"]);
+  await expect(ledger(page)).toHaveCount(1);
+});
+
+test("a general expense is created, edited and deleted without an account", async ({ page }) => {
+  await open(page, "/finances");
+  await addGeneral(page, { amount: "100", description: "Annual plan", repeats: "month", date: "2026-12-10" });
+  await expect(page.getByRole("button", { name: "General Expenses", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(metrics(page).first()).toHaveText("$129.00");
+  const row = page.getByRole("row", { name: /2026-12-10/ });
+  await expect(row).toContainText("Annual plan");
+  await expect(row).toContainText("General");
+  // The reminder is listed apart and is not a payment.
+  await expect(page.getByRole("row", { name: /2027-01-10/ })).toContainText("$100.00");
+  await tab(page, "All Finances");
+  await expect(metrics(page)).toHaveText(["$1,374.00", "$2,250.00", "+$975.00", "71.0%"]);
+  await page.getByLabel("Account filter").selectOption("acg");
+  await expect(metrics(page).first()).toHaveText("$149.00");
+  await page.getByLabel("Account filter").selectOption("all");
+
+  await page.getByRole("button", { name: "Edit FX Replay of 2026-12-10" }).click();
+  await expect(page.getByRole("heading", { name: "Edit financial record" })).toBeVisible();
+  await page.getByLabel("Actual amount").fill("150");
+  await page.getByLabel("Deductibility review").selectOption("potential");
+  await page.getByRole("button", { name: "Save financial record" }).click();
+  await expect(metrics(page)).toHaveText(["$179.00", "$0.00", "$0.00", "$150.00"]);
+  await page.reload();
+  await hydrated(page);
+  await page.getByLabel("Date range").selectOption("all");
+  await expect(metrics(page).first()).toHaveText("$1,424.00");
+
+  await page.getByRole("button", { name: "View FX Replay of 2026-12-10" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Potentially deductible");
+  await page.getByRole("button", { name: "Close detail" }).click();
+
+  await page.getByRole("button", { name: "Delete FX Replay of 2026-12-10" }).click();
+  const remove = page.getByRole("button", { name: "Delete record" });
+  await page.getByLabel("Enter this text exactly to confirm").fill("DELETE FX Replay");
+  await expect(remove).toBeDisabled();
+  await page.getByLabel("Enter this text exactly to confirm").fill("DELETE FX Replay 150.00");
+  await remove.click();
+  await expect(page.getByText("Financial record deleted.")).toBeVisible();
+  await expect(metrics(page).first()).toHaveText("$1,274.00");
+  await expect(page.getByRole("heading", { name: "Upcoming recurring expenses" })).toHaveCount(0);
+});
+
+test("unpaid and foreign amounts are listed but never counted, and a reminder fills the form", async ({ page }) => {
+  await open(page, "/finances");
+  await addGeneral(page, { amount: "900", status: "Unpaid", date: "2027-01-05" });
+  await expect(ledger(page)).toHaveCount(1);
+  await expect(metrics(page)).toHaveText(["$29.00", "$0.00", "$900.00", "$0.00"]);
+  await addGeneral(page, { amount: "5000", currency: "PHP", category: "Internet expenses" });
+  await expect(metrics(page).first()).toHaveText("$29.00");
+  await expect(page.locator("main")).toContainText("1 record in another currency is listed below");
+  await expect(ledger(page).first()).toContainText("−₱5,000.00");
+
+  await addGeneral(page, { amount: "12", category: "TradingView", repeats: "month", date: "2026-11-15" });
+  await page.getByRole("button", { name: "Record payment of TradingView" }).click();
+  await expect(page.getByLabel("Actual amount")).toHaveValue("12");
+  await expect(page.getByLabel("Paid, received or due date")).toHaveValue("2026-12-15");
+  await page.getByRole("button", { name: "Save financial record" }).click();
+  await expect(metrics(page).first()).toHaveText("$53.00");
+  await expect(page.getByRole("row", { name: /2027-01-15/ })).toContainText("TradingView");
+});
+
+test("a sample record can be corrected and deleted for good", async ({ page }) => {
+  await open(page, "/finances");
+  await page.getByRole("button", { name: "Edit Reset fee of 2026-12-04" }).click();
+  await page.getByLabel("Actual amount (USD)").fill("199");
+  await page.getByRole("button", { name: "Save financial record" }).click();
+  await expect(metrics(page).first()).toHaveText("$1,345.00");
+  await page.getByRole("button", { name: "Delete Reset fee of 2026-12-04" }).click();
+  await page.getByLabel("Enter this text exactly to confirm").fill("DELETE Reset fee 199.00");
+  await page.getByRole("button", { name: "Delete record" }).click();
+  await expect(metrics(page).first()).toHaveText("$1,146.00");
+  await open(page, "/prop-firms");
+  await page.getByLabel("Date range").selectOption("all");
+  await expect(metrics(page).first()).toHaveText("$1,146.00");
 });
 
 test("prop records update Finances, Prop Firms, Overview and the account once", async ({ page }) => {
@@ -93,8 +196,9 @@ test("prop records update Finances, Prop Firms, Overview and the account once", 
   // Neither a pending payout nor an operating cost is prop cash.
   await addRecord(page, "acg", "Payout pending (not received)", "400");
   await expect(ledger(page)).toHaveCount(2);
-  await addRecord(page, "acg", "General operating expense", "60");
+  await addGeneral(page, { amount: "60", account: "acg" });
   await expect(ledger(page)).toHaveCount(2);
+  await tab(page, "Prop Firms");
   await expect(metrics(page)).toHaveText(["$1,257.50", "$2,250.00", "+$1,091.50", "86.8%"]);
 
   await addRecord(page, "acg", "Refund received", "12.50");
@@ -125,6 +229,8 @@ test("an account page opens the form for that account and live cash stays separa
   await expect(ledger(page).first()).toContainText("−$120.00");
   await addRecord(page, "personal", "Broker platform fee", "15");
   await expect(ledger(page)).toHaveCount(1);
+  await expect(metrics(page)).toHaveText(["$500.00", "$120.00", "+$380.00", "+$2,282.74"]);
+  await tab(page, "Prop Firms");
   await expect(metrics(page)).toHaveText(["$1,245.00", "$2,250.00", "+$1,104.00", "88.7%"]);
 
   await navigate(page, "Overview");
@@ -155,6 +261,7 @@ test("a pending payout is marked received once, with its history, on every page"
 
   await page.reload();
   await hydrated(page);
+  await tab(page, "Prop Firms");
   await page.getByLabel("Date range").selectOption("all");
   await expect(metrics(page)).toHaveText(totals);
   await navigate(page, "Prop Firms");

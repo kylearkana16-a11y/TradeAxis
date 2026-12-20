@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { Account, CashRecord, Certificate, JournalEntry, Settlement, Strategy, Trade, TradeRisk, TraderProfile } from "@/lib/domain/types";
 import { accountLinks, sameLinks, type AccountLinks } from "@/lib/accounts/account-links";
-import { cascadeDelete, dropDeleted } from "@/lib/accounts/delete-account";
+import { cascadeDelete, dropDeleted, sampleCash } from "@/lib/accounts/delete-account";
 import type { AccountEdit } from "@/lib/accounts/edit-account";
 import { DEMO_TODAY } from "@/lib/dates";
 import { attributeTrades, defaultAssignments } from "@/lib/finance/attribution";
@@ -31,6 +31,8 @@ const store = createStore<WorkspaceState>({
   archived: {},
   deletedAccounts: [],
   cash: [],
+  cashEdits: {},
+  deletedCash: [],
   settlements: {},
   trades: [],
   strategies: fixtureStrategies,
@@ -67,7 +69,7 @@ export function useWorkspace() {
     return {
       ...state,
       accounts,
-      cash: applySettlements([...dropDeleted(fixtureCash, deleted), ...state.cash], state.settlements),
+      cash: applySettlements([...dropDeleted(sampleCash(fixtureCash, state), deleted), ...state.cash], state.settlements),
       trades: applyTradeRisks(attributeTrades(trades, state.attribution, state.strategies), state.tradeRisks),
       assignments: { ...defaultAssignments(accounts, fixtureTrades), ...state.assignments },
     };
@@ -139,6 +141,8 @@ export function deleteAccount(id: string, confirmed: AccountLinks): ChangeOutcom
     archived: latest("archived"),
     deletedAccounts: latest("deletedAccounts"),
     cash: latest("cash"),
+    cashEdits: latest("cashEdits"),
+    deletedCash: latest("deletedCash"),
     settlements: latest("settlements"),
     trades: latest("trades"),
     assignments: latest("assignments"),
@@ -151,7 +155,7 @@ export function deleteAccount(id: string, confirmed: AccountLinks): ChangeOutcom
   if (!sample && !stored.accounts.some((a) => a.id === id)) return "missing";
   const links = accountLinks(id, {
     trades: [...fixtureTrades, ...stored.trades],
-    cash: applySettlements([...fixtureCash, ...stored.cash], stored.settlements),
+    cash: applySettlements([...sampleCash(fixtureCash, stored), ...stored.cash], stored.settlements),
     certificates: stored.certificates,
     journal: stored.journal,
   });
@@ -163,7 +167,37 @@ export function deleteAccount(id: string, confirmed: AccountLinks): ChangeOutcom
   return commit(cascadeDelete(id, stored, { accounts: fixtureAccounts, trades: fixtureTrades, cash: fixtureCash })) ? "saved" : "session";
 }
 
-export const addCashRecord = (record: CashRecord) => commit({ cash: [...store.get().cash, record] });
+export const addCashRecord = (record: CashRecord) => commit({ cash: [...latest("cash"), record] });
+
+/**
+ * Saves a corrected record. For a payout settled from a pending entry, the entry keeps its original date and the settlement gets the
+ * corrected receipt date, so it still counts once.
+ */
+export function updateCashRecord({ pendingSince, ...record }: CashRecord): boolean {
+  const cash = latest("cash");
+  const settlements = latest("settlements");
+  const settled = pendingSince !== undefined && settlements[record.id] !== undefined;
+  const base: CashRecord = settled ? { ...record, group: "pending", status: "Pending", date: pendingSince } : record;
+  return commit({
+    ...(cash.some((r) => r.id === record.id)
+      ? { cash: cash.map((r) => (r.id === record.id ? base : r)) }
+      : { cashEdits: { ...latest("cashEdits"), [record.id]: base } }),
+    ...(settled && { settlements: { ...settlements, [record.id]: { receivedDate: record.date } } }),
+  });
+}
+
+/** Permanently deletes one record and every settlement that refers to it. A payout it had settled becomes pending again. */
+export function deleteCashRecord(id: string): ChangeOutcome {
+  const cash = latest("cash");
+  const deletedCash = latest("deletedCash");
+  const own = cash.some((r) => r.id === id);
+  if (!own && (deletedCash.includes(id) || !fixtureCash.some((r) => r.id === id))) return "missing";
+  const cashEdits = { ...latest("cashEdits") };
+  delete cashEdits[id];
+  const settlements = Object.fromEntries(Object.entries(latest("settlements")).filter(([key, s]) => key !== id && s.recordId !== id));
+  const stored = commit({ cash: cash.filter((r) => r.id !== id), cashEdits, settlements, ...(!own && { deletedCash: [...deletedCash, id] }) });
+  return stored ? "saved" : "session";
+}
 
 /** Records when a pending payout was received. One settled in another tab is read back first and keeps its receipt. */
 export function settlePayout(pendingId: string, settlement: Settlement): boolean {

@@ -32,7 +32,7 @@ export function SettlePayoutForm({ payout, onSaved, onCancel }: SettlePayoutForm
     if ("error" in result) return setError(result.error);
     const stored = settlePayout(payout.id, result.settlement);
     // Clear the filters so the received payout is always visible.
-    setUi({ period: "all", accountFilter: "all", financeTab: "prop" });
+    setUi({ period: "all", accountFilter: "all", financeScope: "prop", financeTab: "prop" });
     onSaved(
       stored
         ? "Payout marked received. Overview and account totals updated."

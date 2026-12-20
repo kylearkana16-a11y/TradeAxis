@@ -7,6 +7,12 @@ export function formatUsd(value: number | null | undefined, signed = false): str
   return `${sign}$${Math.abs(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+/** Amount in its own currency, e.g. "₱1,200.00". Never converted. */
+export function formatMoney(value: number, currency: string, signed = false): string {
+  const text = Math.abs(value).toLocaleString("en-US", { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `${value < 0 ? MINUS : signed && value > 0 ? "+" : ""}${text}`;
+}
+
 /** Same as formatUsd, without a trailing ".00" — used in dense calendar cells. */
 export function formatUsdCompact(value: number, signed = false): string {
   return formatUsd(value, signed).replace(".00", "");

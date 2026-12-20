@@ -71,19 +71,40 @@ export type TradeRisks = Record<string, TradeRisk>;
  * - pending: payout not yet received, excluded from every received total
  * - transfer: personal broker deposits and withdrawals
  * - liveExpense: costs of a personal live account, excluding execution fees
- * - overhead: general operating expenses
+ * - overhead / overheadRefund: paid general operating expenses and their refunds; no account needed
+ * - payable: general expense not paid yet, excluded from every paid total
  */
-export type CashGroup = "expense" | "payout" | "refund" | "pending" | "transfer" | "liveExpense" | "overhead";
-export type CashStatus = "Paid" | "Received" | "Pending" | "Settled";
+export type CashGroup =
+  | "expense" | "payout" | "refund" | "pending" | "transfer" | "liveExpense" | "overhead" | "overheadRefund" | "payable";
+export type CashStatus = "Paid" | "Received" | "Pending" | "Settled" | "Unpaid";
+
+/** The owner's own review of an expense. Never a tax statement. */
+export type Deductibility = "unreviewed" | "potential" | "partial" | "non";
+export type Recurrence = "month" | "quarter" | "year";
+
+/** Image or PDF held as a data URL. */
+export interface EvidenceFile {
+  name: string;
+  mime: string;
+  data: string;
+}
 
 export interface CashRecord {
   id: string;
   date: string;
+  /** Empty for a general record without a linked account. */
   account: string;
+  /** Type of an account record, or category of a general one. */
   kind: string;
   group: CashGroup;
-  /** Unsigned USD amount; the sign comes from `group` and `kind`. */
+  /** Unsigned amount; the sign comes from `group` and `kind`. */
   amount: number;
+  /** ISO currency code; absent means USD. Account records are always USD. */
+  currency?: string;
+  description?: string;
+  recurring?: Recurrence;
+  deductibility?: Deductibility;
+  receipt?: EvidenceFile;
   status: CashStatus;
   source: "Synthetic" | "Manual preview";
   reference?: string;

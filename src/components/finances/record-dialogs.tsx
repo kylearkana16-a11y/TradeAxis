@@ -1,0 +1,86 @@
+"use client";
+
+import { ConfirmPhraseForm } from "@/components/common/confirm-phrase-form";
+import { DetailPair } from "@/components/common/primitives";
+import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { DrawerDialog } from "@/components/ui/dialog";
+import type { CashRecord } from "@/lib/domain/types";
+import { downloadUrl, isImageData, openPdf } from "@/lib/files";
+import { currencyOf, isGeneral, signedAmount } from "@/lib/finance/cash";
+import { DEDUCTIBILITY, deductibilityOf, isExpense, RECURRENCE } from "@/lib/finance/general";
+import { formatMoney } from "@/lib/format";
+import { deleteCashRecord, useWorkspace } from "@/state/workspace-store";
+
+const accountName = (record: CashRecord, accounts: readonly { id: string; label: string }[]) =>
+  accounts.find((a) => a.id === record.account)?.label ?? "None · whole business";
+
+/** Text to type before a financial record is deleted, e.g. "DELETE Reset fee 99.00". */
+export const recordPhrase = (record: CashRecord) => `DELETE ${record.kind} ${record.amount.toFixed(2)}`;
+
+export function RecordDetails({ record, onClose }: { record: CashRecord; onClose: () => void }) {
+  const { accounts } = useWorkspace();
+  const { receipt } = record;
+  return (
+    <DrawerDialog open onClose={onClose} title="Financial record">
+      <DetailPair label="Record ID" value={record.id} />
+      <DetailPair label="Scope" value={isGeneral(record) ? "General" : "Account-specific"} />
+      <DetailPair label={isGeneral(record) ? "Category" : "Type"} value={record.kind} />
+      {record.description && <DetailPair label="Description" value={record.description} />}
+      <DetailPair label="Date" value={record.date} />
+      {record.pendingSince && <DetailPair label="Pending since" value={record.pendingSince} />}
+      <DetailPair label="Amount" value={formatMoney(signedAmount(record), currencyOf(record), true)} />
+      <DetailPair label="Payment status" value={record.status} />
+      <DetailPair label={isGeneral(record) ? "Linked account" : "Account"} value={accountName(record, accounts)} />
+      {record.recurring && <DetailPair label="Repeats" value={RECURRENCE[record.recurring].label} />}
+      {isExpense(record) && <DetailPair label="Deductibility review" value={DEDUCTIBILITY[deductibilityOf(record)]} />}
+      {record.reference && <DetailPair label="Reference / notes" value={record.reference} />}
+      <DetailPair label="Source" value={record.source} />
+      <DetailPair
+        label="Receipt or invoice"
+        value={
+          receipt ? (
+            <Button size="small" onClick={() => (isImageData(receipt.data) ? downloadUrl(receipt.data, receipt.name) : openPdf(receipt.data))}>
+              {isImageData(receipt.data) ? "Download" : "Open PDF"}
+            </Button>
+          ) : (
+            "None"
+          )
+        }
+      />
+    </DrawerDialog>
+  );
+}
+
+export function DeleteRecordDialog({ record, onClose, onDeleted }: { record: CashRecord; onClose: () => void; onDeleted: (message: string) => void }) {
+  const { accounts, settlements } = useWorkspace();
+  const linked = Object.values(settlements).some((s) => s.recordId === record.id);
+  return (
+    <AlertDialog open onOpenChange={(next) => !next && onClose()}>
+      <AlertDialogContent>
+        <AlertDialogTitle>Delete financial record permanently?</AlertDialogTitle>
+        <AlertDialogDescription>
+          This removes one record from the ledger. Every total, chart and report is recalculated. Trades are not affected.
+          {linked && " The pending payout it settled becomes pending again."}
+        </AlertDialogDescription>
+        <div className="mt-4 rounded-lg border border-border px-3.5 py-2.5">
+          <strong className="block font-semibold wrap-anywhere">
+            {`${record.kind} · ${formatMoney(signedAmount(record), currencyOf(record), true)}`}
+          </strong>
+          <span className="text-xs text-muted-foreground wrap-anywhere">
+            {`${record.date} · ${record.status} · ${accountName(record, accounts)}${record.receipt ? " · with receipt" : ""}`}
+          </span>
+        </div>
+        <ConfirmPhraseForm
+          phrase={recordPhrase(record)}
+          action="Delete record"
+          onConfirm={() => {
+            const outcome = deleteCashRecord(record.id);
+            if (outcome === "missing") return "This record no longer exists. Nothing was deleted.";
+            onDeleted(outcome === "saved" ? "Financial record deleted. All totals updated." : "Record deleted for this session only; browser storage unavailable.");
+          }}
+        />
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}

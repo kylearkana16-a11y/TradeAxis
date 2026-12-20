@@ -23,6 +23,10 @@ export interface WorkspaceRecords {
   /** Sample accounts the owner deleted permanently. */
   deletedAccounts: string[];
   cash: CashRecord[];
+  /** Owner corrections to the sample records, by record id. Owner-entered records are edited in place. */
+  cashEdits: Record<string, CashRecord>;
+  /** Sample records the owner deleted permanently. */
+  deletedCash: string[];
   settlements: Settlements;
   /** CSV-imported trades only. */
   trades: Trade[];
@@ -46,8 +50,8 @@ export interface WorkspaceRepository {
 }
 
 const PREFIX = "tradeaxis.preview.";
-const LISTS = ["accounts", "deletedAccounts", "cash", "trades", "strategies", "certificates"];
-const MAPS = ["accountEdits", "archived", "settlements", "assignments", "attribution", "tradeRisks", "journal", "profile"];
+const LISTS = ["accounts", "deletedAccounts", "cash", "deletedCash", "trades", "strategies", "certificates"];
+const MAPS = ["accountEdits", "archived", "cashEdits", "settlements", "assignments", "attribution", "tradeRisks", "journal", "profile"];
 
 export const browserRepository: WorkspaceRepository = {
   load() {

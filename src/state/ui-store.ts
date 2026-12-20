@@ -1,6 +1,6 @@
 import { DEMO_ALL_TIME_START, DEMO_MONTH_START, DEMO_TODAY, DEMO_WEEK_START, shiftMonth } from "@/lib/dates";
 import type { AccountScope, Period } from "@/lib/domain/types";
-import type { FinanceTab } from "@/lib/finance/records";
+import type { FinanceScope, FinanceTab } from "@/lib/finance/records";
 import type { ReportSettings } from "@/lib/reports";
 import { createStore } from "./create-store";
 
@@ -29,6 +29,7 @@ export interface UiState {
   overviewType: "prop" | "live";
   overviewAccount: string;
   accountTab: "all" | "prop" | "live" | "archived";
+  financeScope: FinanceScope;
   financeTab: FinanceTab;
   financeEntry: { open: boolean; accountId: string };
   /** Visible strategy calendar month, independent of the main calendar. */
@@ -58,7 +59,8 @@ const store = createStore<UiState>({
   overviewType: "prop",
   overviewAccount: "all",
   accountTab: "all",
-  financeTab: "prop",
+  financeScope: "all",
+  financeTab: "all",
   financeEntry: { open: false, accountId: "" },
   strategyMonth: { year: 2026, month: 11 },
   strategyNotice: null,

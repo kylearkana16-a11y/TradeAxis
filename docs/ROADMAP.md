@@ -23,7 +23,7 @@ reference; existing functionality and financial calculations stay authoritative.
 | P1-P2J.5 | Owner corrections F and G: account actions, account editing, guarded permanent deletion | Complete, awaiting owner review |
 | P1-P2J.6 | Separate Archive and permanent deletion with an exact-text cascade | Complete, awaiting owner review |
 | P1-P2K.1 | Shared analytics foundation | Complete |
-| P1-P2K.2 | General financial records | Authorized |
+| P1-P2K.2 | General financial records | Complete |
 | P1-P2K.3 | Overview restructuring and radial breakdown | Authorized |
 | P1-P2K.4 | Calendar grid, weekly and monthly summaries | Authorized |
 | P1-P2K.5 | Account information and charts | Authorized |

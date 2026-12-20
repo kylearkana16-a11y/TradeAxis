@@ -1,5 +1,6 @@
 import type { Account, AccountScope, CashRecord, Trade } from "@/lib/domain/types";
 import { inGroup, liveFunding, propCash, settledPropCash } from "./cash";
+import { financialSummary } from "./summary";
 import { sumBy } from "./money";
 import { accountsInScope, cashInScope, forAccounts } from "./scope";
 
@@ -11,7 +12,8 @@ export function summarizeActivity(trades: Trade[], cash: CashRecord[]) {
     net: sumBy(trades, (t) => t.net),
     prop: propCash(cash),
     live: liveFunding(cash),
-    overhead: sumBy(inGroup(cash, "overhead"), (r) => r.amount),
+    overhead: financialSummary(cash).general,
+    overheadRefunds: financialSummary(cash).generalRefunds,
     has: {
       prop: settledPropCash(cash).length > 0,
       transfers: inGroup(cash, "transfer").length > 0,
