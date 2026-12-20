@@ -28,7 +28,7 @@ reference; existing functionality and financial calculations stay authoritative.
 | P1-P2K.4 | Calendar grid, weekly and monthly summaries | Complete |
 | P1-P2K.5 | Account information and charts | Complete |
 | P1-P2K.6 | Periods and trade explorer | Complete |
-| P1-P2K.7 | Advanced analytics, sessions and streaks | Authorized |
+| P1-P2K.7 | Advanced analytics, sessions and streaks | Complete |
 | P1-P2K.8 | Goals and forecast | Authorized |
 | P1-P2K.9 | Monthly analytics | Authorized |
 | P1-P2K.10 | Financial reports and expense analytics | Authorized |

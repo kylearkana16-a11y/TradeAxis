@@ -8,14 +8,42 @@ import { OutcomeBar } from "@/components/charts/outcome-bar";
 import { PageFilters } from "@/components/common/filters";
 import { TradingMetrics } from "@/components/common/metrics";
 import { PerformanceTable } from "@/components/common/performance-table";
-import { Badge, PageFooter, PageHeader, PanelHead } from "@/components/common/primitives";
+import { PeriodPerformance } from "@/components/common/period-performance";
+import { Badge, PageFooter, PageHeader, PanelHead, Tabs } from "@/components/common/primitives";
 import { TradeStatistics } from "@/components/common/trade-statistics";
 import { NativeSelect, toOptions } from "@/components/ui/native-select";
+import { UNAVAILABLE } from "@/lib/analytics/availability";
+import {
+  groupByDirection, groupByDuration, groupByHour, groupByInstrument, groupByMonth, groupByStrategy, groupByWeekday,
+} from "@/lib/analytics/groups";
+import { analyze } from "@/lib/analytics/query";
+import { chartSeries } from "@/lib/analytics/series";
 import { analyticsData, byInstrument, byMonth, instrumentsOf, UNASSIGNED } from "@/lib/finance/analytics";
+import { periodRange } from "@/lib/finance/scope";
 import { cumulativeByDate } from "@/lib/finance/trading";
 import { formatUsd, toneOf } from "@/lib/format";
 import { setUi, useUi } from "@/state/ui-store";
+import { oneOf, useQueryState } from "@/state/use-query-state";
 import { useWorkspace } from "@/state/workspace-store";
+import { RiskSection, SessionsSection, StreaksSection } from "./advanced-sections";
+import { GroupReport } from "./group-report";
+
+const TABS = [
+  ["summary", "Summary"],
+  ["instruments", "Instruments"],
+  ["strategies", "Strategies"],
+  ["direction", "Long vs Short"],
+  ["hourly", "Hourly"],
+  ["daily", "Daily"],
+  ["sessions", "Sessions"],
+  ["streaks", "Streaks"],
+  ["duration", "Trade Duration"],
+  ["monthly", "Monthly"],
+  ["risk", "Risk"],
+  ["excursion", "MAE / MFE"],
+] as const;
+type Tab = (typeof TABS)[number][0];
+const TAB_IDS = TABS.map(([id]) => id);
 
 const NO_TRADES = "No matching trades.";
 
@@ -29,35 +57,15 @@ export function AnalyticsView() {
     strategyId: analyticsStrategy,
   });
   const { stats, prop, trades } = data;
+  const [params, updateParams] = useQueryState();
+  const tab = oneOf(params.get("tab"), TAB_IDS, "summary");
+  const query = { scope: accountFilter, instrument: analyticsInstrument, strategyId: analyticsStrategy };
   const tradeFiltered = analyticsInstrument !== "all" || analyticsStrategy !== "all";
+  const range = periodRange(period);
+  const analysis = analyze(workspace, { ...query, ...range });
 
-  return (
+  const summary = (
     <>
-      <PageHeader
-        title="Analytics"
-        description="Compare realized results by strategy and account."
-        actions={
-          <PageFilters trades={trades}>
-            <NativeSelect
-              aria-label="Instrument filter"
-              value={analyticsInstrument}
-              options={[{ value: "all", label: "All instruments" }, ...toOptions(instrumentsOf(workspace.trades).sort())]}
-              onValueChange={(v) => setUi({ analyticsInstrument: v })}
-            />
-            <NativeSelect
-              aria-label="Strategy filter"
-              value={analyticsStrategy}
-              options={[
-                { value: "all", label: "All strategies" },
-                ...workspace.strategies.map((s) => ({ value: s.id, label: s.name })),
-                { value: UNASSIGNED, label: "Unassigned" },
-              ]}
-              onValueChange={(v) => setUi({ analyticsStrategy: v })}
-            />
-          </PageFilters>
-        }
-      />
-      <TradingMetrics stats={stats} dashWhenEmpty={false} />
       <div className="chart-grid">
         <ChartPanel
           title="Realized trading P&L"
@@ -123,6 +131,64 @@ export function AnalyticsView() {
           <PerformanceTable rows={byMonth(trades)} empty={NO_TRADES} />
         </Card>
       </div>
+      <PeriodPerformance query={query} />
+    </>
+  );
+
+  return (
+    <>
+      <PageHeader
+        title="Analytics"
+        description="Compare realized results by strategy and account."
+        actions={
+          <PageFilters trades={trades}>
+            <NativeSelect
+              aria-label="Instrument filter"
+              value={analyticsInstrument}
+              options={[{ value: "all", label: "All instruments" }, ...toOptions(instrumentsOf(workspace.trades).sort())]}
+              onValueChange={(v) => setUi({ analyticsInstrument: v })}
+            />
+            <NativeSelect
+              aria-label="Strategy filter"
+              value={analyticsStrategy}
+              options={[
+                { value: "all", label: "All strategies" },
+                ...workspace.strategies.map((s) => ({ value: s.id, label: s.name })),
+                { value: UNASSIGNED, label: "Unassigned" },
+              ]}
+              onValueChange={(v) => setUi({ analyticsStrategy: v })}
+            />
+          </PageFilters>
+        }
+      />
+      <TradingMetrics stats={stats} dashWhenEmpty={false} />
+      <Tabs label="Analytics sections" variant="underline" items={TABS} value={tab} onChange={(next: Tab) => updateParams({ tab: next === "summary" ? null : next })} />
+      {tab === "summary" && summary}
+      {tab === "instruments" && <GroupReport title="Instruments" description="One group per traded symbol" group="Instrument" rows={groupByInstrument(trades)} />}
+      {tab === "strategies" && (
+        <GroupReport title="Strategies" description="One primary tag per trade" group="Strategy" rows={groupByStrategy(trades, workspace.strategies)} />
+      )}
+      {tab === "direction" && <GroupReport title="Long vs Short" description="Buy and sell trades" group="Side" rows={groupByDirection(trades)} />}
+      {tab === "hourly" && <GroupReport title="Hourly performance" description="By opening hour, Asia/Manila" group="Hour" rows={groupByHour(trades)} />}
+      {tab === "daily" && <GroupReport title="Daily performance" description="By closing weekday, as in the calendar" group="Day" rows={groupByWeekday(trades)} />}
+      {tab === "sessions" && <SessionsSection trades={trades} strategies={workspace.strategies} />}
+      {tab === "streaks" && <StreaksSection trades={trades} />}
+      {tab === "duration" && <GroupReport title="Trade duration" description="From opening to closing time" group="Duration" rows={groupByDuration(trades)} />}
+      {tab === "monthly" && <GroupReport title="Monthly results" description="By closing month, in the selected date range" group="Month" rows={groupByMonth(trades)} />}
+      {tab === "risk" && (
+        <RiskSection
+          analysis={analysis}
+          chart={(metric) =>
+            chartSeries(metric, { analysis, data: workspace, range, cash: { records: data.cash, description: "Account cash", signed: false } })
+          }
+        />
+      )}
+      {tab === "excursion" && (
+        <Card className="panel info-card page-panel">
+          <h2>Maximum adverse and favorable excursion</h2>
+          <p>{`Unavailable. ${UNAVAILABLE.excursion}`}</p>
+        </Card>
+      )}
       <PageFooter>TradeAxis · Synthetic analytics.</PageFooter>
     </>
   );
