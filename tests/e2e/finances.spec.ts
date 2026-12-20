@@ -1,23 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
+import { hydrated, open } from "./hydrated";
 
 /** Expected figures were read from docs/design/TradeAxis_UI_Preview_V13.html in the same state. */
 const metrics = (page: Page) => page.locator("main .metric-val");
 const ledger = (page: Page) => page.locator("main tbody tr");
 const tab = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).click();
 const navigate = (page: Page, name: string) => page.locator("#sidebar").getByRole("link", { name, exact: true }).click();
-
-/** Interactions made before hydration are discarded, so wait until React has attached to the page. */
-async function open(page: Page, path: string) {
-  await page.goto(path);
-  await hydrated(page);
-}
-
-async function hydrated(page: Page) {
-  await page.waitForFunction(() => {
-    const el = document.querySelector("main button, main a");
-    return el !== null && Object.keys(el).some((key) => key.startsWith("__reactProps"));
-  });
-}
 
 async function addRecord(page: Page, account: string, type: string, amount: string, reference = "") {
   await page.getByRole("button", { name: "+ Add financial record" }).click();
@@ -166,6 +154,7 @@ test("a pending payout is marked received once, with its history, on every page"
   await expect(ledger(page)).toHaveText("No matching financial entries.");
 
   await page.reload();
+  await hydrated(page);
   await page.getByLabel("Date range").selectOption("all");
   await expect(metrics(page)).toHaveText(totals);
   await navigate(page, "Prop Firms");

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { hydrated, open } from "./hydrated";
 
 /** Expected figures were read from docs/design/TradeAxis_UI_Preview_V13.html in the same state. */
 const metrics = (page: Page) => page.locator("main .metric-val");
@@ -7,15 +8,6 @@ const panel = (page: Page, title: string) =>
 const row = (page: Page, title: string, name: string) => panel(page, title).getByRole("row").filter({ hasText: name });
 const card = (page: Page, name: string) =>
   page.locator(".strategy-list-row").filter({ has: page.getByRole("heading", { name, exact: true }) });
-
-/** Interactions made before hydration are discarded, so wait until React has attached to the page. */
-async function open(page: Page, path: string) {
-  await page.goto(path);
-  await page.waitForFunction(() => {
-    const el = document.querySelector("main button, main a");
-    return el !== null && Object.keys(el).some((key) => key.startsWith("__reactProps"));
-  });
-}
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
@@ -85,6 +77,7 @@ test("creating a strategy assigns accounts without claiming their trades", async
   await expect(row(page, "Performance by account", "Assigned")).toHaveCount(2);
 
   await page.reload();
+  await hydrated(page);
   await page.getByRole("button", { name: "Strategy rules" }).click();
   await expect(page.getByText("Break and retest")).toBeVisible();
   await expect(page.getByRole("img", { name: "setup.png" })).toBeVisible();

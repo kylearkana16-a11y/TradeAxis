@@ -36,7 +36,7 @@ export interface UiState {
 
 /** View state that survives navigation between pages. Contains no financial records. */
 const store = createStore<UiState>({
-  theme: "light",
+  theme: "dark",
   sidebarCollapsed: false,
   mobileNavOpen: false,
   period: "month",
@@ -93,7 +93,7 @@ function applyPreferences(patch: Partial<Pick<UiState, "theme" | "sidebarCollaps
 export function hydratePreferences() {
   try {
     applyPreferences({
-      theme: localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light",
+      theme: localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark",
       sidebarCollapsed: localStorage.getItem(SIDEBAR_KEY) === "true",
     });
   } catch {

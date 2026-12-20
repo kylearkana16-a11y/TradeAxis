@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { hydrated, open } from "./hydrated";
 
 /** Expected figures were read from docs/design/TradeAxis_UI_Preview_V13.html in the same state. */
 const metrics = (page: Page) => page.locator(".metric-val");
@@ -10,12 +11,7 @@ test.beforeEach(async ({ page }) => {
   problems = [];
   page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
   page.on("pageerror", (e) => problems.push(e.message));
-  await page.goto("/");
-  // Selections made before hydration are discarded, so wait until React has attached to the controls and drawn the charts.
-  await page.waitForFunction(() => {
-    const control = document.querySelector("main select");
-    return control !== null && Object.keys(control).some((key) => key.startsWith("__reactProps"));
-  });
+  await open(page, "/");
   await expect(page.locator(".recharts-area-curve")).toHaveCount(2);
 });
 test.afterEach(() => expect(problems).toEqual([]));
@@ -59,4 +55,23 @@ test("mobile layout does not overflow", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   // Polls because the sidebar margin animates after the resize, as in V13.
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
+test("choices made before hydration are applied, not just displayed", async ({ page }) => {
+  // Holds the scripts back so the choices are certain to land on server-rendered HTML.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/_next/static/**/*.js", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto("/", { waitUntil: "commit" });
+  await page.getByLabel("Overview period").selectOption("week");
+  await page.getByLabel("Overview account").selectOption("edge");
+  await expect(page.locator("html")).not.toHaveAttribute("data-hydrated");
+  release();
+  await hydrated(page);
+  await page.getByRole("button", { name: "Portfolio report" }).click();
+  await expect(page.getByLabel("From")).toHaveValue("2026-12-14");
+  await expect(page.getByRole("combobox", { name: "Accounts" })).toHaveValue("edge");
 });

@@ -180,9 +180,9 @@ function CashTab({ data: { account, cash, prop, live }, actions }: { data: Accou
       {isProp(account) ? (
         <MetricGrid className="v7-metrics">
           <Metric label="Paid prop expenses" value={formatUsd(prop.expenses)} hint="Actual paid fees" context="Settled costs" />
-          <Metric label="Received payouts" value={formatUsd(prop.payouts)} hint="Settled cash" context={`${formatUsd(prop.pending)} pending, excluded`} />
-          <Metric label="Net prop cash" value={formatUsd(prop.net, true)} hint={`${formatUsd(prop.refunds)} refunds`} context={`${formatUsd(prop.refunds)} in refunds`} />
-          <Metric label="Prop ROI" value={formatPercent(prop.roi)} hint={`${formatUsd(prop.pending)} pending, excluded`} context="Return on paid expenses" />
+          <Metric label="Received payouts" value={formatUsd(prop.payouts)} hint="Settled cash" tone={toneOf(prop.payouts)} context={`${formatUsd(prop.pending)} pending, excluded`} />
+          <Metric label="Net prop cash" value={formatUsd(prop.net, true)} hint={`${formatUsd(prop.refunds)} refunds`} tone={toneOf(prop.net)} context={`${formatUsd(prop.refunds)} in refunds`} />
+          <Metric label="Prop ROI" value={formatPercent(prop.roi)} hint={`${formatUsd(prop.pending)} pending, excluded`} tone={toneOf(prop.roi)} context="Return on paid expenses" />
         </MetricGrid>
       ) : (
         <LiveFundingMetrics funding={live} className="v7-metrics" broker />

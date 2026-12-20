@@ -159,7 +159,7 @@ function FinancialActivity({ activity: { prop, cash } }: { activity: Activity })
       </SectionTitle>
       <MetricGrid className="day-stat-grid">
         <Metric label="Paid prop expenses" value={formatUsd(prop.expenses)} hint="Settled costs" />
-        <Metric label="Received payouts" value={formatUsd(prop.payouts)} hint="Received cash" />
+        <Metric label="Received payouts" value={formatUsd(prop.payouts)} hint="Received cash" tone={toneOf(prop.payouts)} />
         <Metric label="Received refunds" value={formatUsd(prop.refunds)} hint="Refunds" />
         <Metric label="Net settled prop cash" value={formatUsd(prop.net, true)} hint="Payouts + refunds − expenses" tone={toneOf(prop.net)} />
       </MetricGrid>

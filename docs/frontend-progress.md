@@ -1,6 +1,6 @@
 # Frontend Progress
 
-- **Phase:** P1-P2J.2, shadcn/ui refinement of every page on shared components. Complete, awaiting owner review.
+- **Phase:** P1-P2J.3, final UI/UX closeout. Complete, awaiting owner review.
 - **Branch:** `feat/shadcn-modernization`, local only, from `main` at `7ddc5ac`.
 - **Reference:** `docs/design/TradeAxis_UI_Preview_V16.html` (do not edit). The owner's P1-P2J.2 brief takes precedence on sizes.
 
@@ -16,6 +16,9 @@
 - All charts are Recharts. `TrendChart` draws every line and area, `CashBarChart` the cash bars; the canvas charts are removed.
   Cash bars use three greys (`--chart-1` to `--chart-3`) and expenses run below zero. Equity is a dashed line.
 - `OutcomeBar` on Analytics shows wins, losses and break-evens from the existing trade statistics.
+- Dark is the default theme. A saved choice (`tradeaxis.theme`) always wins and is applied before first paint.
+- `NativeSelect` applies a choice made before hydration once it mounts; React sends no event for it.
+- Browser tests use `open` and `hydrated` from `tests/e2e/hydrated.ts`, which wait for `data-hydrated` on `<html>`, set by the app shell.
 - Selects stay native for keyboard and mobile pickers; date fields stay native too.
 - Wide tables and the section tabs scroll inside their own container on small screens.
 
@@ -90,7 +93,7 @@ them against V13 in the phase that first uses them.
 ## Validation (2026-12-20)
 
 - Typecheck, ESLint and production build: pass.
-- `tests/unit`: 49 of 49 pass. `tests/e2e`, full suite in Chrome on the final build: 60 of 60 pass.
+- `tests/unit`: 49 of 49 pass. `tests/e2e`, full suite in Chrome on the final build: 61 of 61 pass (P1-P2J.3).
 - Overview compared with V13 in Chrome at 1440x900 and 390x844, light and dark, both finance types: element positions and
   styles match, with 0 to 26 differing pixels per full page. Text and charts match in all 63 combinations of finance type,
   account, period and calendar mode (Trading P&L, Cash flow, Both).
@@ -127,12 +130,17 @@ them against V13 in the phase that first uses them.
 
 - P1-P2J.2: all 21 page states opened in Chrome at 1440, 768 and 390 px in light, and 1440 and 390 px in dark, with no page overflow or
   clipped text. The V13 pixel comparisons above describe the earlier design. Screenshots: `artifacts/p1-p2j2/` (local, ignored by Git).
+- P1-P2J.3: 21 page states opened in Chrome at 1920x1080, 1440x900, 768x1024 and 390x844, light and dark (168 captures), plus forms,
+  mobile navigation and the profile menu. No page overflow, console errors, text under 4.5:1 contrast, unnamed controls or money without
+  tabular numerals. The first 60 Tab stops on Overview show a focus ring. Screenshots: `artifacts/p1-p2j3/` (local, ignored by Git).
+- P1-P2J.3: the intermittent "portfolio report links" test was an app defect. React marks elements 240 to 450 ms before hydration commits, and
+  a select changed in that window showed the choice but ignored it. Fixed in `NativeSelect`. The new browser test fails without the fix;
+  with it, that test and the report test passed 25 of 25 repeats each.
 
 ## Known issues
 
-- The browser test "portfolio report links carry their account, period and strategy" changes a select right after the page loads, so it can
-  fail if React has not attached yet. Seen once in P1-P2J.2, then passed 12 of 12 repeats. `overview.spec.ts` waits for this; that test does not.
-
+- Button clicks made before hydration commits (under half a second after load here) are still ignored, as on any server-rendered React page.
+- Calendar amounts are 9px on phones, so that they fit seven columns.
 - The CSS minifier moves a `font` shorthand after `font-variant-*` in the same rule, which resets it. `shell.css` restates
   `tabular-nums` for this reason.
 - Realized R always reads N/A: trades carry no initial risk, and it is never estimated.

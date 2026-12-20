@@ -15,6 +15,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     hydratePreferences();
     hydrateWorkspace();
+    // Effects run once hydration has committed, so the page now responds to input. Browser tests wait for this.
+    document.documentElement.dataset.hydrated = "true";
     const closeOnEscape = (e: KeyboardEvent) => e.key === "Escape" && setUi({ mobileNavOpen: false });
     document.addEventListener("keydown", closeOnEscape);
     return () => document.removeEventListener("keydown", closeOnEscape);

@@ -98,6 +98,14 @@ interface TabsProps<T extends string> {
   className?: string;
 }
 
+/** Scrolls a section bar sideways when the active tab is outside it, as on small screens. Never moves the page. */
+function revealTab(tab: HTMLButtonElement | null) {
+  const bar = tab?.parentElement;
+  if (!tab || !bar) return;
+  const hidden = tab.offsetLeft < bar.scrollLeft || tab.offsetLeft + tab.offsetWidth > bar.scrollLeft + bar.clientWidth;
+  if (hidden) bar.scrollLeft = tab.offsetLeft - (bar.clientWidth - tab.offsetWidth) / 2;
+}
+
 /** Single choice shown as a segmented control or an underlined section bar. */
 export function Tabs<T extends string>({ items, value, onChange, label, variant = "segmented", className }: TabsProps<T>) {
   return (
@@ -112,7 +120,13 @@ export function Tabs<T extends string>({ items, value, onChange, label, variant 
       aria-label={label}
     >
       {items.map(([id, name]) => (
-        <Toggle key={id} variant={variant} pressed={id === value} onPressedChange={() => onChange(id)}>
+        <Toggle
+          key={id}
+          ref={variant === "underline" && id === value ? revealTab : undefined}
+          variant={variant}
+          pressed={id === value}
+          onPressedChange={() => onChange(id)}
+        >
           {name}
         </Toggle>
       ))}

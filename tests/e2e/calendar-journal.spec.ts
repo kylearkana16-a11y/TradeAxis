@@ -1,18 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
+import { open } from "./hydrated";
 
 /** Expected figures were read from docs/design/TradeAxis_UI_Preview_V13.html in the same state. */
 const metrics = (page: Page) => page.locator("main .metric-val");
 const rows = (page: Page) => page.locator("main .account-row");
 const title = (page: Page) => page.getByRole("heading", { level: 1 });
-
-/** Interactions made before hydration are discarded, so wait until React has attached to the page. */
-async function open(page: Page, path: string) {
-  await page.goto(path);
-  await page.waitForFunction(() => {
-    const el = document.querySelector("main button, main a");
-    return el !== null && Object.keys(el).some((key) => key.startsWith("__reactProps"));
-  });
-}
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 const image = (name: string, mimeType = "image/png") => ({ name, mimeType, buffer: PNG });

@@ -1,19 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
+import { open } from "./hydrated";
 
 /** Expected figures were read from docs/design/TradeAxis_UI_Preview_V13.html in the same state. */
 const main = (page: Page) => page.locator("main");
 const rows = (page: Page) => page.locator(".account-list .account-row");
 const summary = (page: Page) => page.locator(".account-summary .metric-val");
 const section = (page: Page, name: string) => page.getByRole("group", { name: "Account sections" }).getByRole("button", { name });
-
-/** Interactions made before hydration are discarded, so wait until React has attached to the page. */
-async function open(page: Page, path: string) {
-  await page.goto(path);
-  await page.waitForFunction(() => {
-    const el = document.querySelector("main button, main a");
-    return el !== null && Object.keys(el).some((key) => key.startsWith("__reactProps"));
-  });
-}
 
 let problems: string[];
 test.beforeEach(({ page }) => {

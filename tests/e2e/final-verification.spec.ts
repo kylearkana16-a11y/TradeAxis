@@ -7,6 +7,8 @@ const ROUTES = [
   "/signed-out",
 ];
 
+const HEIGHTS: Record<number, number> = { 1920: 1080, 1440: 900, 768: 1024, 390: 844 };
+
 for (const theme of ["light", "dark"]) {
   test(`every route renders in ${theme} at desktop, tablet and mobile widths`, async ({ page }) => {
     test.setTimeout(180_000);
@@ -19,8 +21,8 @@ for (const theme of ["light", "dark"]) {
       expect(response?.status(), route).toBe(200);
       await expect(page.getByRole("heading", { level: 1 }), route).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.dataset.theme), route).toBe(theme);
-      for (const width of [1440, 768, 390]) {
-        await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
+      for (const width of [1920, 1440, 768, 390]) {
+        await page.setViewportSize({ width, height: HEIGHTS[width] });
         expect(await page.evaluate(() => document.documentElement.scrollWidth), `${route} at ${width}`).toBe(width);
       }
     }

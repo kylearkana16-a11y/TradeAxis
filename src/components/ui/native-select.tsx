@@ -1,5 +1,7 @@
+"use client";
+
 import { ChevronDown } from "lucide-react";
-import type { ComponentProps } from "react";
+import { useEffect, useRef, type ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 import { controlStyles } from "./input";
 
@@ -15,12 +17,22 @@ interface NativeSelectProps extends Omit<ComponentProps<"select">, "children"> {
 
 /** shadcn/ui Native Select. It fills a form field and otherwise fits its longest option. */
 export function NativeSelect({ options, onValueChange, className, ...props }: NativeSelectProps) {
+  const select = useRef<HTMLSelectElement>(null);
+  // A choice made before hydration fires no React event: the page would show it but ignore it. Apply it once on mount.
+  // The microtask lets the router and the stores finish mounting first.
+  useEffect(() => {
+    const chosen = select.current?.value;
+    const known = options.some((o) => o.value === props.value);
+    if (onValueChange && known && chosen !== undefined && chosen !== props.value) queueMicrotask(() => onValueChange(chosen));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only the mount can follow an unhandled choice
+  }, []);
   return (
     <div
       data-slot="native-select-wrapper"
       className="relative w-fit max-w-[280px] min-w-0 in-[.profile-field]:w-full in-[.profile-field]:max-w-none in-[.strategy-tag-editor]:w-full in-[.strategy-tag-editor]:max-w-80"
     >
       <select
+        ref={select}
         data-slot="native-select"
         onChange={onValueChange && ((e) => onValueChange(e.target.value))}
         className={cn(controlStyles(), "h-9 min-h-0 max-w-none cursor-pointer appearance-none truncate py-1 pr-8 pl-3 font-medium", className)}

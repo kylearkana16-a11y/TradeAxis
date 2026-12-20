@@ -446,6 +446,30 @@ td strong,
   .strategy-list-row .strat-actions {
     flex: 1 1 100%;
   }
+  .cal-amount,
+  .cal-compact .cal-amount {
+    font-size: 11px;
+  }
+  .cal-distinct,
+  .cal-compact .cal-distinct {
+    font-size: 10px;
+  }
+}
+
+@media (max-width: 600px) {
+  .strategy-rules-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .section-title {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .section-title h2 {
+    white-space: nowrap;
+  }
+  .section-title .line {
+    display: none;
+  }
   /* Keeps ordinary daily amounts on one line; longer ones still wrap rather than clip. */
   .v3-cal-day,
   .cal-compact .v3-cal-day {
@@ -455,6 +479,7 @@ td strong,
     font-size: 9px;
     letter-spacing: -.45px;
   }
+  .cal-distinct,
   .cal-compact .cal-distinct {
     font-size: 9px;
   }
