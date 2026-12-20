@@ -8,6 +8,7 @@ import type {
   StrategyAssignments,
   Trade,
   TradeAttribution,
+  TradeRisks,
   TraderProfile,
 } from "@/lib/domain/types";
 
@@ -21,6 +22,7 @@ export interface WorkspaceRecords {
   strategies: Strategy[];
   assignments: StrategyAssignments;
   attribution: TradeAttribution;
+  tradeRisks: TradeRisks;
   journal: Record<string, JournalEntry>;
   certificates: Certificate[];
   profile: TraderProfile;
@@ -38,7 +40,7 @@ export interface WorkspaceRepository {
 
 const PREFIX = "tradeaxis.preview.";
 const LISTS = ["accounts", "cash", "trades", "strategies", "certificates"];
-const MAPS = ["settlements", "assignments", "attribution", "journal", "profile"];
+const MAPS = ["settlements", "assignments", "attribution", "tradeRisks", "journal", "profile"];
 
 export const browserRepository: WorkspaceRepository = {
   load() {

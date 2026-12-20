@@ -358,29 +358,78 @@ td strong,
   border: 1px solid var(--line);
 }
 
-/* Calendars. */
-.v3-cal-header {
-  padding: 12px 20px;
+/* Calendar cells. The layout is in trading-calendar.tsx. */
+.calendar-amount {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -.2px;
+  font-variant-numeric: tabular-nums;
 }
-.v3-cal-legend {
-  padding: 10px 20px;
+.calendar-note {
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--muted);
 }
-.v3-calendar-grid {
-  padding: 0 16px 8px;
+@media (max-width: 1200px) {
+  .calendar-amount {
+    font-size: 12px;
+  }
 }
-.v3-cal-day:focus-visible {
+@media (max-width: 600px) {
+  .calendar-amount {
+    font-size: 10.5px;
+    letter-spacing: -.5px;
+  }
+  .calendar-note {
+    font-size: 9.5px;
+    letter-spacing: -.3px;
+  }
+}
+
+/* Scrollbars: native bars are hidden and ui/auto-scrollbars.tsx draws one fading thumb over the active area.
+   Forced-colors mode keeps the native bars. */
+@media not (forced-colors: active) {
+  * {
+    scrollbar-width: none;
+  }
+  *::-webkit-scrollbar {
+    display: none;
+  }
+}
+.auto-scrollbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 100;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  touch-action: none;
+  transition: opacity .2s ease, background-color .2s ease;
+}
+.auto-scrollbar[data-visible=true] {
+  opacity: 1;
+  pointer-events: auto;
+}
+.auto-scrollbar:hover,
+.auto-scrollbar[data-dragging] {
+  background: color-mix(in srgb, var(--muted) 85%, transparent);
+}
+:where(.nav, .scroll-table):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
-.weekday {
-  font-size: 11px;
+@media (prefers-reduced-motion: reduce) {
+  .auto-scrollbar {
+    transition: none;
+  }
 }
-.cal-compact .v3-cal-header,
-.cal-compact .v3-cal-legend {
-  padding: 8px 20px;
-}
-.cal-compact .cal-distinct {
-  font-size: 10px;
+@media print, (forced-colors: active) {
+  .auto-scrollbar {
+    display: none;
+  }
 }
 
 @media (max-width: 850px) {
@@ -407,17 +456,6 @@ td strong,
   }
   .stats-grid {
     padding: 0 16px 10px;
-  }
-  .v3-cal-header,
-  .v3-cal-legend,
-  .cal-compact .v3-cal-header,
-  .cal-compact .v3-cal-legend {
-    padding: 10px 16px;
-  }
-  .v3-calendar-grid,
-  .cal-compact .v3-calendar-grid {
-    gap: 2px;
-    padding: 0 4px 8px;
   }
   .ov-filter-bar > :nth-child(2) {
     flex: 1 1 200px;
@@ -446,14 +484,6 @@ td strong,
   .strategy-list-row .strat-actions {
     flex: 1 1 100%;
   }
-  .cal-amount,
-  .cal-compact .cal-amount {
-    font-size: 11px;
-  }
-  .cal-distinct,
-  .cal-compact .cal-distinct {
-    font-size: 10px;
-  }
 }
 
 @media (max-width: 600px) {
@@ -469,18 +499,5 @@ td strong,
   }
   .section-title .line {
     display: none;
-  }
-  /* Keeps ordinary daily amounts on one line; longer ones still wrap rather than clip. */
-  .v3-cal-day,
-  .cal-compact .v3-cal-day {
-    padding: 5px 1px;
-  }
-  .v3-cal-day .cal-amount {
-    font-size: 9px;
-    letter-spacing: -.45px;
-  }
-  .cal-distinct,
-  .cal-compact .cal-distinct {
-    font-size: 9px;
   }
 }

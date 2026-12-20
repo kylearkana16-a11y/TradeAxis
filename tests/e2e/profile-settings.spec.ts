@@ -83,12 +83,12 @@ test("settings sections, dark mode and Account Connections navigation work", asy
   await expect(page).toHaveURL("/settings?tab=workspace");
   await expect(page.getByLabel("Enable dark mode")).toBeChecked();
   await page.getByLabel("Enable dark mode").uncheck();
-  await expect(page.getByRole("button", { name: "Switch to dark mode" })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Dark mode" })).toBeVisible();
   await page.reload();
   await hydrated(page);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await expect(page.getByLabel("Enable dark mode")).not.toBeChecked();
-  await page.getByRole("button", { name: "Switch to dark mode" }).click();
+  await page.getByRole("radio", { name: "Dark mode" }).click();
   await expect(page.getByLabel("Enable dark mode")).toBeChecked();
 
   await page.getByRole("button", { name: "Account connections" }).click();

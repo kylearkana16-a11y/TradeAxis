@@ -81,7 +81,7 @@ export function OverviewView() {
         <h2 className="mt-5 mb-3">Trading performance</h2>
         <TradingMetrics stats={data.stats} netLabel="Net P&L" />
       <OverviewCharts data={data} type={type} />
-      <div className="mt-4 grid items-start gap-4 min-[1201px]:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+      <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-4">
         <Card>
           <PanelHead title="Accounts">
             <ButtonLink size="small" variant="ghost" href="/accounts">
@@ -95,7 +95,7 @@ export function OverviewView() {
           <PanelHead title="Trading calendar">
             <CalendarModeButtons />
           </PanelHead>
-          <ActivityCalendar scope={data.scope} compact />
+          <ActivityCalendar scope={data.scope} />
         </Card>
       </div>
       <PageFooter>

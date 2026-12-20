@@ -113,10 +113,11 @@ export function Tabs<T extends string>({ items, value, onChange, label, variant 
       className={cn(
         variant === "segmented"
           ? "flex w-fit max-w-full flex-wrap gap-0.5 rounded-lg bg-subtle p-1"
-          : "relative mt-5 mb-4 flex gap-1 overflow-x-auto border-b border-border [scrollbar-width:none]",
+          : "relative mt-5 mb-4 flex gap-1 overflow-x-auto border-b border-border",
         className,
       )}
       role="group"
+      data-scrollbar={variant === "underline" ? "none" : undefined}
       aria-label={label}
     >
       {items.map(([id, name]) => (

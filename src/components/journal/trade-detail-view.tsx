@@ -11,11 +11,13 @@ import { NativeSelect } from "@/components/ui/native-select";
 import type { Account, Trade } from "@/lib/domain/types";
 import { isAssigned, strategyName } from "@/lib/finance/attribution";
 import { roundCents } from "@/lib/finance/money";
-import { formatUsd, toneOf } from "@/lib/format";
+import { realizedR } from "@/lib/finance/r-multiple";
+import { formatR, formatUsd, toneOf } from "@/lib/format";
 import { MAX_IMAGES, readTradeImages } from "@/lib/journal";
 import { safeReturnPath } from "@/state/use-open";
 import { useQueryState } from "@/state/use-query-state";
 import { attributeTrade, emptyJournal, newId, updateJournal, useWorkspace } from "@/state/workspace-store";
+import { TradeRiskForm } from "./trade-risk-form";
 import { TradeScreenshots } from "./trade-screenshots";
 
 const UNASSIGNED = "unassigned";
@@ -45,6 +47,7 @@ export function TradeDetailView({ tradeId }: { tradeId: string }) {
 
   const back = safeReturnPath(params.get("from"), "/journal");
   const gross = trade.fees === null ? null : roundCents(trade.net + trade.fees);
+  const r = realizedR(trade);
   return (
     <>
       <ButtonLink size="small" className="back-button" href={back}>
@@ -55,7 +58,13 @@ export function TradeDetailView({ tradeId }: { tradeId: string }) {
         <Metric label="Net realized P&L" value={formatUsd(trade.net, true)} hint="USD · after costs" tone={toneOf(trade.net)} />
         <Metric label="Gross realized P&L" value={formatUsd(gross, true)} hint="Before fees" tone={toneOf(gross)} />
         <Metric label="Execution costs" value={formatUsd(trade.fees)} hint="Recorded fees" />
-        <Metric label="Realized R" value="N/A" hint="Initial risk not provided" context="Initial risk not provided" />
+        <Metric
+          label="Realized R"
+          value={formatR(r)}
+          hint="Net P&L ÷ initial risk"
+          tone={toneOf(r)}
+          context={r === null ? "Initial risk not provided" : `${formatUsd(trade.initialRisk)} initial risk`}
+        />
       </MetricGrid>
       <TradeReview trade={trade} account={account} />
       <PageFooter>TradeAxis · Browser-only journal demo.</PageFooter>
@@ -143,6 +152,7 @@ function TradeReview({ trade, account }: { trade: Trade; account: Account }) {
           </Card>
         </div>
         <div>
+          <TradeRiskForm key={trade.id} trade={trade} saveNotes={saveNotes} />
           <ExecutionDetails trade={trade} account={account} />
           <Card className="panel info-card page-panel">
             <h2>Automatic screenshots</h2>
@@ -210,7 +220,7 @@ function StrategyEditor({ trade, account, saveNotes }: { trade: Trade; account: 
 function ExecutionDetails({ trade, account }: { trade: Trade; account: Account }) {
   const { strategies } = useWorkspace();
   return (
-    <Card className="panel info-card">
+    <Card className="panel info-card page-panel">
       <h2>Execution details</h2>
       <StatLine label="Trade date" value={trade.date} />
       <StatLine label="Account" value={account.label} />

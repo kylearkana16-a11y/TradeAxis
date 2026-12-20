@@ -38,7 +38,7 @@ test("account and period filters drive metrics, charts, table and calendar", asy
   await expect(metrics(page)).toHaveText(["$149.00", "$2,250.00", "+$2,101.00", "1410.1%", "+$868.68", "50.0%", "3.61", "12"]);
   await expect(page.locator(".chart-summary strong")).toHaveText(["+$868.68", "+$2,101.00"]);
   await expect(accountRows(page)).toHaveCount(1);
-  await expect(page.locator(".cal-compact")).toContainText("+$868.68");
+  await expect(page.locator(".calendar-summary")).toContainText("+$868.68");
 
   await page.getByLabel("Overview account").selectOption("old");
   await expect(metrics(page)).toHaveText(["$99.00", "$0.00", "$0.00", "0.0%", "—", "N/A", "N/A", "0"]);

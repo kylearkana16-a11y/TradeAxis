@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Script from "next/script";
 import type { ReactNode } from "react";
 import "@fontsource-variable/inter";
+import { AutoScrollbars } from "@/components/ui/auto-scrollbars";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -20,6 +21,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           {PREFERENCES_SCRIPT}
         </Script>
         {children}
+        <AutoScrollbars />
       </body>
     </html>
   );

@@ -12,6 +12,23 @@ export function formatUsdCompact(value: number, signed = false): string {
   return formatUsd(value, signed).replace(".00", "");
 }
 
+/** At most 8 characters, for phone calendar cells. Amounts under $10 keep their cents. */
+export function formatUsdShort(value: number): string {
+  const size = Math.abs(value);
+  const sign = value < 0 ? MINUS : value > 0 ? "+" : "";
+  if (size < 10) return formatUsdCompact(value, true);
+  if (size < 99_999.5) return `${sign}$${Math.round(size).toLocaleString("en-US")}`;
+  return `${sign}$${size.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 1 })}`;
+}
+
+/** Realized R with at most two decimals, e.g. "+2.5R"; "N/A" when it is missing. */
+export function formatR(value: number | null): string {
+  if (value === null) return "N/A";
+  const rounded = Math.round(Math.abs(value) * 100) / 100;
+  const sign = rounded === 0 ? "" : value < 0 ? MINUS : "+";
+  return `${sign}${rounded.toLocaleString("en-US", { maximumFractionDigits: 2 })}R`;
+}
+
 /** Whole-dollar label for chart axes. */
 export function formatUsdAxis(value: number): string {
   return `${value < 0 ? MINUS : ""}$${Math.abs(value).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;

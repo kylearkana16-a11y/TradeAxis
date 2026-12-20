@@ -35,7 +35,19 @@ export interface Trade {
   fees: number | null;
   /** Broker ticket of a CSV-imported trade, unique per account. Absent on synthetic fixtures. */
   ticket?: string;
+  /** Owner-entered USD risk at entry, above zero. Missing risk means realized R is N/A. */
+  initialRisk?: number | null;
+  /** Owner-entered planned reward per 1 of risk, e.g. 2 for 1:2. A plan only; never aggregated. */
+  plannedRr?: number | null;
 }
+
+export interface TradeRisk {
+  initialRisk: number | null;
+  plannedRr: number | null;
+}
+
+/** Trade id -> owner-entered risk. */
+export type TradeRisks = Record<string, TradeRisk>;
 
 /**
  * Cash groups are deliberately distinct from trading P&L:

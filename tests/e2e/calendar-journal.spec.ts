@@ -34,7 +34,7 @@ test("calendar filters by account, month and display mode", async ({ page }) => 
 
   await page.getByLabel("Calendar account scope").selectOption("acg");
   await expect(first).toContainText("P&L +$180");
-  await expect(page.locator(".v3-cal-legend").first()).toContainText("+$868.68");
+  await expect(page.locator(".calendar-summary")).toContainText("+$868.68");
   await page.getByRole("button", { name: "Previous month" }).click();
   await expect(page.getByText("November 2026")).toBeVisible();
   await expect(first).toHaveCount(0);

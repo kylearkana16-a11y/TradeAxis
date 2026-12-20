@@ -1,12 +1,13 @@
 "use client";
 
-import { Moon, PanelLeft, Sun } from "lucide-react";
+import { PanelLeft } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { strategyName } from "@/lib/finance/attribution";
-import { setUi, toggleTheme, useUi } from "@/state/ui-store";
+import { setUi, useUi } from "@/state/ui-store";
 import { useWorkspace } from "@/state/workspace-store";
 import { Button } from "@/components/ui/button";
 import { activeItem } from "./nav-items";
+import { ThemeToggle } from "./theme-toggle";
 
 function useBreadcrumb() {
   const pathname = usePathname();
@@ -21,10 +22,8 @@ function useBreadcrumb() {
 }
 
 export function Topbar() {
-  const { theme, mobileNavOpen } = useUi();
+  const { mobileNavOpen } = useUi();
   const breadcrumb = useBreadcrumb();
-  const dark = theme === "dark";
-  const ThemeIcon = dark ? Sun : Moon;
   const navLabel = mobileNavOpen ? "Close navigation" : "Open navigation";
   return (
     <header className="topbar">
@@ -45,9 +44,7 @@ export function Topbar() {
       </div>
       <div className="top-actions">
         <span className="demo">DEMO DATA</span>
-        <Button variant="ghost" size="icon" aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} title={dark ? "Light mode" : "Dark mode"} onClick={toggleTheme}>
-          <ThemeIcon aria-hidden="true" />
-        </Button>
+        <ThemeToggle />
       </div>
     </header>
   );

@@ -35,14 +35,14 @@ test("theme and sidebar collapse persist across reloads", async ({ page }) => {
   await open(page, "/");
   const expanded = await sidebarWidth(page);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await page.getByRole("button", { name: "Switch to light mode" }).click();
+  await page.getByRole("radio", { name: "Light mode" }).click();
   await page.getByRole("button", { name: "Collapse sidebar" }).click();
   await expect.poll(() => sidebarWidth(page)).toBe(64);
   await page.reload();
   await hydrated(page);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await expect.poll(() => sidebarWidth(page)).toBe(64);
-  await page.getByRole("button", { name: "Switch to dark mode" }).click();
+  await page.getByRole("radio", { name: "Dark mode" }).click();
   await page.getByRole("button", { name: "Expand sidebar" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect.poll(() => sidebarWidth(page)).toBe(expanded);

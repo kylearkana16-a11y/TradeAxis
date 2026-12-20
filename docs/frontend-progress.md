@@ -1,6 +1,6 @@
 # Frontend Progress
 
-- **Phase:** P1-P2J.3, final UI/UX closeout. Complete, awaiting owner review.
+- **Phase:** P1-P2J.4, owner UI/UX corrections A to E. Complete, awaiting owner review. P1-P2J.5 (account actions) is next.
 - **Branch:** `feat/shadcn-modernization`, local only, from `main` at `7ddc5ac`.
 - **Reference:** `docs/design/TradeAxis_UI_Preview_V16.html` (do not edit). The owner's P1-P2J.2 brief takes precedence on sizes.
 
@@ -22,6 +22,19 @@
 - Selects stay native for keyboard and mobile pickers; date fields stay native too.
 - Wide tables and the section tabs scroll inside their own container on small screens.
 
+## Owner corrections (P1-P2J.4)
+
+- Overview stacks Accounts above the Trading Calendar, both at full width and 16px apart.
+- `calendar/trading-calendar.tsx` is the month view of every trading calendar. `ActivityCalendar` (Overview, Calendar, account) and
+  `StrategyCalendar` supply its days and summary. Day buttons speak the exact result.
+- Phone cells round daily dollars to whole amounts and say so under the grid; summaries and daily pages stay exact.
+- `resultDisplay` (`tradeaxis.calendar-result`) is the saved choice of dollars, realized R or both. Cash flow is always in dollars.
+- `lib/finance/r-multiple.ts`: realized R is net P&L divided by the initial risk entered on the trade page. Trades without a risk are left
+  out and the coverage is shown. Planned ratios are never added up. Owner risk is stored under `tradeRisks`.
+- `ThemeToggle` is a Sun/Moon segmented control and shares its state with Settings.
+- `ui/auto-scrollbars.tsx` draws the fading scrollbar for every scrollable area. Native scrolling stays; new panels need no wiring.
+  `data-scrollbar="none"` opts a panel out.
+
 ## Architecture
 
 Next.js 16 App Router, React 19, TypeScript, Tailwind 4, Radix primitives styled in the shadcn/ui pattern.
@@ -36,7 +49,7 @@ Next.js 16 App Router, React 19, TypeScript, Tailwind 4, Radix primitives styled
 - `ui/`: see Modernization
 - `common/`: page header, panels, badges, tabs, metrics, data table, trade, ledger and performance tables, trade statistics, filters
 - `charts/`: trend, cumulative USD and cash bar charts, outcome bar, chart panel
-- `calendar/`: month grid, activity calendar, Calendar page view, daily overview
+- `calendar/`: trading calendar, activity calendar, Calendar page view, daily overview
 - `journal/`: Journal page view, trade details, trade screenshots
 - `overview/`: Overview page view
 - `accounts/`: account list, account details, performance chart and statistics, strategy assignments, connections, add-connection form
@@ -140,10 +153,10 @@ them against V13 in the phase that first uses them.
 ## Known issues
 
 - Button clicks made before hydration commits (under half a second after load here) are still ignored, as on any server-rendered React page.
-- Calendar amounts are 9px on phones, so that they fit seven columns.
+- Calendar amounts are 10.5px on phones, so that they fit seven columns. Open lists of native selects keep the system scrollbar.
 - The CSS minifier moves a `font` shorthand after `font-variant-*` in the same rule, which resets it. `shell.css` restates
   `tabular-nums` for this reason.
-- Realized R always reads N/A: trades carry no initial risk, and it is never estimated.
+- Realized R reads N/A until an initial risk is entered on a trade. The synthetic trades have none, and it is never estimated.
 - Strategies cannot be archived or deleted; V13 has neither. Recommendation: `docs/strategy-lifecycle.md`.
 - A settlement cannot be undone or edited in the preview.
 - Temporary file storage: certificates, screenshots and imported trades share about 5 MB of browser storage. Files are base64

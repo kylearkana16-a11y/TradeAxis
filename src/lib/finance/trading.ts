@@ -1,5 +1,6 @@
 import type { Account, Trade } from "@/lib/domain/types";
 import { roundCents, sumBy } from "./money";
+import { summarizeR, type RSummary } from "./r-multiple";
 
 export interface TradeStats {
   net: number;
@@ -17,6 +18,8 @@ export interface TradeStats {
   expectancy: number | null;
   /** Null when any trade has no recorded costs, so a partial total is never shown as complete. */
   fees: number | null;
+  /** Realized R with its coverage. */
+  r: RSummary;
 }
 
 export function tradeStats(trades: readonly Trade[]): TradeStats {
@@ -37,12 +40,13 @@ export function tradeStats(trades: readonly Trade[]): TradeStats {
     averageLoss: losses.length ? lost / losses.length : null,
     expectancy: trades.length ? net / trades.length : null,
     fees: trades.some((t) => t.fees === null) ? null : sumBy(trades, (t) => t.fees ?? 0),
+    r: summarizeR(trades),
   };
 }
 
 export const winLossText = (s: TradeStats) => `${s.wins} wins · ${s.losses} losses · ${s.breakEven} BE`;
 
-/** Trades carry no initial risk, so an R-multiple is reported as missing and never estimated. */
+/** Shown when no trade has an initial risk. Realized R is never estimated. */
 export const REALIZED_R_MISSING = "N/A — initial risk not supplied";
 
 export interface DailyPoint {

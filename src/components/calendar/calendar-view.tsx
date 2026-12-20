@@ -21,7 +21,7 @@ export function CalendarView() {
         <b>Scope:</b>
         {` ${scopeLabel(accounts, calendarScope)} · Trading P&L includes both selected prop and live-account closed trades. Cash flow shows settled prop expenses/payouts/refunds separately from personal transfers and overhead. Click any date to view its complete daily overview.`}
       </Notice>
-      <Card className="panel">
+      <Card className="panel pt-4">
         <ActivityCalendar scope={calendarScope} showScopeFilter />
       </Card>
       <PageFooter>TradeAxis · Calendar uses synthetic records only.</PageFooter>

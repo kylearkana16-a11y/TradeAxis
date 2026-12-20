@@ -6,6 +6,8 @@ import { createStore } from "./create-store";
 
 export type Theme = "light" | "dark";
 export type CalendarMode = "trading" | "cash" | "both";
+/** How calendars show trading results. Cash flow is always in dollars. */
+export type ResultDisplay = "usd" | "r" | "both";
 
 export interface UiState {
   theme: Theme;
@@ -20,6 +22,7 @@ export interface UiState {
   month: number;
   year: number;
   calendarMode: CalendarMode;
+  resultDisplay: ResultDisplay;
   calendarScope: AccountScope;
   journalQuery: string;
   journalHasImages: boolean;
@@ -46,6 +49,7 @@ const store = createStore<UiState>({
   month: 11,
   year: 2026,
   calendarMode: "trading",
+  resultDisplay: "usd",
   calendarScope: "all",
   journalQuery: "",
   journalHasImages: false,
@@ -71,6 +75,7 @@ export const useUi = store.use;
 export const setUi = store.set;
 
 const THEME_KEY = "tradeaxis.theme";
+const RESULT_DISPLAY_KEY = "tradeaxis.calendar-result";
 const SIDEBAR_KEY = "tradeaxis.sidebar-collapsed";
 const SIGNED_OUT_KEY = "tradeaxis.demo-signed-out";
 
@@ -92,6 +97,8 @@ function applyPreferences(patch: Partial<Pick<UiState, "theme" | "sidebarCollaps
 
 export function hydratePreferences() {
   try {
+    const display = localStorage.getItem(RESULT_DISPLAY_KEY);
+    if (display === "r" || display === "both") setUi({ resultDisplay: display });
     applyPreferences({
       theme: localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark",
       sidebarCollapsed: localStorage.getItem(SIDEBAR_KEY) === "true",
@@ -101,10 +108,16 @@ export function hydratePreferences() {
   }
 }
 
-export function toggleTheme() {
-  const theme = store.get().theme === "dark" ? "light" : "dark";
+export function setTheme(theme: Theme) {
   remember(THEME_KEY, theme);
   applyPreferences({ theme });
+}
+
+export const toggleTheme = () => setTheme(store.get().theme === "dark" ? "light" : "dark");
+
+export function setResultDisplay(resultDisplay: ResultDisplay) {
+  remember(RESULT_DISPLAY_KEY, resultDisplay);
+  setUi({ resultDisplay });
 }
 
 export function toggleSidebarCollapsed() {

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
-import type { Account, CashRecord, Certificate, JournalEntry, Settlement, Strategy, Trade, TraderProfile } from "@/lib/domain/types";
+import type { Account, CashRecord, Certificate, JournalEntry, Settlement, Strategy, Trade, TradeRisk, TraderProfile } from "@/lib/domain/types";
 import { attributeTrades, defaultAssignments } from "@/lib/finance/attribution";
+import { applyTradeRisks } from "@/lib/finance/r-multiple";
 import { applySettlements } from "@/lib/finance/settlement";
 import { fixtureAccounts } from "@/lib/fixtures/accounts";
 import { fixtureCash } from "@/lib/fixtures/cash";
@@ -27,6 +28,7 @@ const store = createStore<WorkspaceState>({
   strategies: fixtureStrategies,
   assignments: {},
   attribution: {},
+  tradeRisks: {},
   journal: {},
   certificates: [],
   profile: fixtureProfile,
@@ -55,7 +57,7 @@ export function useWorkspace() {
       ...state,
       accounts,
       cash: applySettlements([...fixtureCash, ...state.cash], state.settlements),
-      trades: attributeTrades([...fixtureTrades, ...state.trades], state.attribution, state.strategies),
+      trades: applyTradeRisks(attributeTrades([...fixtureTrades, ...state.trades], state.attribution, state.strategies), state.tradeRisks),
       assignments: { ...defaultAssignments(accounts, fixtureTrades), ...state.assignments },
     };
   }, [state]);
@@ -127,6 +129,9 @@ export function saveStrategy(strategy: Strategy, accountIds: string[], workspace
 
 export const attributeTrade = (tradeId: string, strategyId: string | null) =>
   commit({ attribution: { ...store.get().attribution, [tradeId]: strategyId } });
+
+export const saveTradeRisk = (tradeId: string, risk: TradeRisk) =>
+  commit({ tradeRisks: { ...store.get().tradeRisks, [tradeId]: risk } });
 
 export function updateJournal(tradeId: string, change: (entry: JournalEntry) => JournalEntry): boolean {
   const { journal } = store.get();

@@ -19,6 +19,8 @@ reference; existing functionality and financial calculations stay authoritative.
 | P1-P2J.1 | shadcn/ui modernization: design tokens, app shell, sidebar, Overview | Complete, awaiting owner review |
 | P1-P2J.2 | shadcn/ui refinement of all pages: shared components, Recharts charts, spacing and type scale | Complete, awaiting owner review |
 | P1-P2J.3 | Final UI/UX closeout: dark default, early-selection fix, small-screen refinements, full verification | Complete, awaiting owner review |
+| P1-P2J.4 | Owner corrections A to E: Overview layout, shared trading calendar, realized R, theme control, scrollbars | Complete, awaiting owner review |
+| P1-P2J.5 | Owner corrections F and G: account actions, account editing, guarded permanent deletion | Authorized, next |
 
 Each phase starts only when the owner authorizes it. Details: `docs/frontend-progress.md`.
 
