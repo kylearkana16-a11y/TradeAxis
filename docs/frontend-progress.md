@@ -1,6 +1,6 @@
 # Frontend Progress
 
-- **Phase:** P1-P2K, integrated analytics, finances, calendar and reporting. In progress; see the checkpoint list below.
+- **Phase:** P1-P2K, integrated analytics, finances, calendar and reporting. Complete, awaiting owner review; see the checkpoint list below.
 - **Branch:** `feat/shadcn-modernization`, local only, from `main` at `7ddc5ac`.
 - **Reference:** `docs/design/TradeAxis_UI_Preview_V16.html` (do not edit). The owner's P1-P2J.2 brief takes precedence on sizes.
 
@@ -68,7 +68,17 @@ Metric definitions, data contracts and the integration map: `docs/analytics/`.
 | P1-P2K.7 | `956b8b8` | Typecheck, lint, 99 unit tests, 22 browser tests (analytics, strategies, calendar and journal) |
 | P1-P2K.8 | `13eae9a` | Typecheck, lint, 108 unit tests, 35 browser tests (goals and forecast, account actions, accounts, analytics) |
 | P1-P2K.9 | `141c391` | Typecheck, lint, 113 unit tests, browser tests for monthly analytics, overview, calendar, journal and foundation |
-| P1-P2K.10 | see log | Typecheck, lint, 121 unit tests, 32 browser tests (reports, certificates, imports, overview, analytics), PDFs on A4 and Letter |
+| P1-P2K.10 | `039613d` | Typecheck, lint, 121 unit tests, 32 browser tests (reports, certificates, imports, overview, analytics), PDFs on A4 and Letter |
+| P1-P2K.11 | see log | Typecheck, lint, 121 unit tests, production build, all 105 browser tests, 248 views at four sizes in both themes, PDFs on A4 and Letter |
+
+### Where P1-P2K lives
+
+- `lib/analytics/` holds the trading calculations and `lib/finance/summary.ts` the cash totals. Pages only format their results.
+- `lib/report-builder.ts` makes every report except Portfolio Performance as one table model for the page, HTML, PDF and CSV.
+- `charts/category-bar-chart.tsx` is the one category bar chart. Recharts draws tick labels in a layer of their own, so style
+  `.recharts-xAxis-tick-labels`, not the axis.
+- Unavailable without a broker or an approved model: historical equity and margin, open positions, pending orders and exposure, MAE and MFE,
+  risk of ruin, profit margin. They read unavailable with their reason and are never estimated.
 
 ## Architecture
 
@@ -238,4 +248,5 @@ The frontend is ready for owner review. It is a browser-only preview on syntheti
 
 ## Exact next task
 
-None authorized. The modernized frontend awaits owner review. Backend work starts only after the owner approves the frontend.
+None authorized. P1-P2K awaits owner review. Backend work starts only after the owner approves the frontend; its requirements are in
+`docs/analytics/data-contracts.md`.
