@@ -92,6 +92,7 @@ export function AutoScrollbars() {
       thumb.style.width = `${vertical ? thickness : length}px`;
       thumb.style.height = `${vertical ? length : thickness}px`;
       thumb.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+      thumb.dataset.inDialog = String(Boolean(el.closest("[role=dialog], [role=alertdialog]")));
       thumb.dataset.visible = "true";
       return (total - size) / travel;
     };

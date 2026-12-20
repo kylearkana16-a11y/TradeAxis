@@ -413,6 +413,11 @@ td strong,
   opacity: 1;
   pointer-events: auto;
 }
+/* While a modal dialog locks the page, only the dialog's own bar may show above it. */
+body[data-scroll-locked] .auto-scrollbar:not([data-in-dialog=true]) {
+  opacity: 0;
+  pointer-events: none;
+}
 .auto-scrollbar:hover,
 .auto-scrollbar[data-dragging] {
   background: color-mix(in srgb, var(--muted) 85%, transparent);

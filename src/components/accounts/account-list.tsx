@@ -1,10 +1,8 @@
 "use client";
 
-import { Glyph } from "@/components/ui/glyph";
 import { DataTable, type Column } from "@/components/common/data-table";
 import { FirmIcon } from "@/components/common/firm-icon";
 import { Badge } from "@/components/common/primitives";
-import { Button } from "@/components/ui/button";
 import type { Account } from "@/lib/domain/types";
 import { inPeriod } from "@/lib/finance/scope";
 import { tradeStats } from "@/lib/finance/trading";
@@ -12,6 +10,7 @@ import { formatUsd, toneOf } from "@/lib/format";
 import { useUi } from "@/state/ui-store";
 import { useOpen } from "@/state/use-open";
 import { useWorkspace } from "@/state/workspace-store";
+import { AccountActions } from "./account-actions";
 
 /** Account rows with their realized P&L for the selected period. */
 export function AccountList({ accounts }: { accounts: readonly Account[] }) {
@@ -38,14 +37,7 @@ export function AccountList({ accounts }: { accounts: readonly Account[] }) {
     { header: "Platform / login", cell: (a) => <>{a.platform}<span className="subcell">{`#${a.login}`}</span></> },
     { header: "Equity*", numeric: true, cell: (a) => formatUsd(a.equity) },
     { header: "Period net P&L", numeric: true, tone: (a) => toneOf(net(a)), cell: (a) => formatUsd(net(a), true) },
-    {
-      header: "",
-      cell: (a) => (
-        <Button size="small" variant="ghost" aria-label={`Overview of ${a.label}`} onClick={(e) => { e.stopPropagation(); open.account(a.id); }}>
-          Overview <Glyph char="›" />
-        </Button>
-      ),
-    },
+    { header: "Actions", numeric: true, cell: (a) => <AccountActions account={a} /> },
   ];
   return (
     <DataTable

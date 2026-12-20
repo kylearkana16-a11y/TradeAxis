@@ -23,7 +23,7 @@ export interface ManualAccountInput {
 
 type Result = { error: string } | { account: Account; records: CashRecord[] };
 
-const initials = (name: string) =>
+export const initials = (name: string) =>
   name
     .split(/\s+/)
     .map((word) => word[0])

@@ -34,6 +34,8 @@ export interface UiState {
   /** Visible strategy calendar month, independent of the main calendar. */
   strategyMonth: { year: number; month: number };
   strategyNotice: { strategyId: string; text: string } | null;
+  /** Result of the last account edit or deletion. */
+  accountNotice: string;
   report: ReportSettings;
 }
 
@@ -60,6 +62,7 @@ const store = createStore<UiState>({
   financeEntry: { open: false, accountId: "" },
   strategyMonth: { year: 2026, month: 11 },
   strategyNotice: null,
+  accountNotice: "",
   report: {
     scope: "all",
     from: DEMO_MONTH_START,
@@ -144,6 +147,16 @@ export const moveStrategyMonth = (delta: number) =>
   setUi((s) => ({ strategyMonth: shiftMonth(s.strategyMonth.year, s.strategyMonth.month, delta) }));
 
 export const updateReport = (patch: Partial<ReportSettings>) => setUi((s) => ({ report: { ...s.report, ...patch } }));
+
+/** Resets every view that still points at a deleted account. */
+export const forgetAccount = (id: string) =>
+  setUi((s) => ({
+    accountFilter: s.accountFilter === id ? "all" : s.accountFilter,
+    overviewAccount: s.overviewAccount === id ? "all" : s.overviewAccount,
+    calendarScope: s.calendarScope === id ? "all" : s.calendarScope,
+    financeEntry: s.financeEntry.accountId === id ? { open: false, accountId: "" } : s.financeEntry,
+    report: s.report.scope === id ? { ...s.report, scope: "all" } : s.report,
+  }));
 
 /** Points the report builder at the scope and period the owner is currently viewing. */
 export function prepareReport(scope: AccountScope, strategyId = "all") {

@@ -1,6 +1,6 @@
 # Frontend Progress
 
-- **Phase:** P1-P2J.4, owner UI/UX corrections A to E. Complete, awaiting owner review. P1-P2J.5 (account actions) is next.
+- **Phase:** P1-P2J.4 and P1-P2J.5, owner UI/UX corrections A to G. Complete, awaiting owner review.
 - **Branch:** `feat/shadcn-modernization`, local only, from `main` at `7ddc5ac`.
 - **Reference:** `docs/design/TradeAxis_UI_Preview_V16.html` (do not edit). The owner's P1-P2J.2 brief takes precedence on sizes.
 
@@ -35,6 +35,17 @@
 - `ui/auto-scrollbars.tsx` draws the fading scrollbar for every scrollable area. Native scrolling stays; new panels need no wiring.
   `data-scrollbar="none"` opts a panel out.
 
+## Account actions (P1-P2J.5)
+
+- `accounts/account-actions.tsx` adds View, Edit and Delete to every account listing (Overview, Accounts, Prop Firms).
+- Edits (`lib/accounts/edit-account.ts`) change identity, status, stage and size, never balances, records or the prop/live type.
+  Corrections to sample accounts are stored under `accountEdits`; owner-added accounts are edited in place.
+- Deletion needs the exact phrase `DELETE <account name>` and works only for owner-added accounts without trades, financial records,
+  certificates or journal records (`lib/accounts/account-links.ts`). `deleteAccount` counts the links again from storage, removes the
+  account and its strategy plan, and resets filters that pointed at it. Linked accounts stay blocked until the owner approves a
+  cascade policy.
+- `ui/alert-dialog.tsx` is the shadcn/ui Alert Dialog. `useReturnFocus` returns focus to the control that opened a dialog.
+
 ## Architecture
 
 Next.js 16 App Router, React 19, TypeScript, Tailwind 4, Radix primitives styled in the shadcn/ui pattern.
@@ -52,7 +63,7 @@ Next.js 16 App Router, React 19, TypeScript, Tailwind 4, Radix primitives styled
 - `calendar/`: trading calendar, activity calendar, Calendar page view, daily overview
 - `journal/`: Journal page view, trade details, trade screenshots
 - `overview/`: Overview page view
-- `accounts/`: account list, account details, performance chart and statistics, strategy assignments, connections, add-connection form
+- `accounts/`: account list, row actions, edit form, delete dialog, account details, performance chart and statistics, strategy assignments, connections, add-connection form
 - `prop-firms/`: Prop Firms page view
 - `finances/`: Finances page view, financial record form, payout settlement form
 - `analytics/`: Analytics page view
@@ -106,7 +117,7 @@ them against V13 in the phase that first uses them.
 ## Validation (2026-12-20)
 
 - Typecheck, ESLint and production build: pass.
-- `tests/unit`: 49 of 49 pass. `tests/e2e`, full suite in Chrome on the final build: 61 of 61 pass (P1-P2J.3).
+- `tests/unit`: 58 of 58 pass. `tests/e2e`, full suite in Chrome on the final build: 77 of 77 pass (P1-P2J.5).
 - Overview compared with V13 in Chrome at 1440x900 and 390x844, light and dark, both finance types: element positions and
   styles match, with 0 to 26 differing pixels per full page. Text and charts match in all 63 combinations of finance type,
   account, period and calendar mode (Trading P&L, Cash flow, Both).
@@ -149,6 +160,9 @@ them against V13 in the phase that first uses them.
 - P1-P2J.3: the intermittent "portfolio report links" test was an app defect. React marks elements 240 to 450 ms before hydration commits, and
   a select changed in that window showed the choice but ignored it. Fixed in `NativeSelect`. The new browser test fails without the fix;
   with it, that test and the report test passed 25 of 25 repeats each.
+- P1-P2J.4 and P1-P2J.5: Overview, Calendar (dollars, R, both), account, strategy and trade pages, account lists, edit and delete dialogs
+  captured at 1440x900 and 390x844, light and dark. Browser tests check equal, unclipped calendar cells at 1440, 768 and 390 px, scrollbar
+  fading and dragging, and the deletion safeguards. Screenshots: `artifacts/p1-p2j4/` and `artifacts/p1-p2j5/` (local, ignored by Git).
 
 ## Known issues
 

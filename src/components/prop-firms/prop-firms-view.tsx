@@ -2,6 +2,7 @@
 
 import { Glyph } from "@/components/ui/glyph";
 import { Card } from "@/components/ui/card";
+import { AccountNotice } from "@/components/accounts/account-notice";
 import { AccountList } from "@/components/accounts/account-list";
 import { PageFilters } from "@/components/common/filters";
 import { PropCashMetrics } from "@/components/common/metrics";
@@ -28,6 +29,7 @@ export function PropFirmsView() {
         actions={<PageFilters trades={forAccounts(inPeriod(trades, period), shown)} />}
       />
       <PropCashMetrics cash={propCash(forAccounts(inPeriod(cash, period), shown))} />
+      <AccountNotice className="mt-4" />
       {firmNames(accounts).map((firm) => {
         const ofFirm = accounts.filter((a) => isProp(a) && a.name === firm);
         return (

@@ -12,11 +12,14 @@ const buttonVariants = cva(
         default: "border border-border bg-card text-foreground hover:bg-subtle",
         primary: "primary border-transparent font-medium",
         ghost: "ghost",
+        destructive:
+          "border-transparent bg-negative text-white hover:bg-negative/85 disabled:cursor-not-allowed disabled:opacity-45 dark:text-[#18181b]",
       },
       size: {
         default: "min-h-9 gap-1.5 px-3 py-1.5 text-[13px] [&_svg]:size-4",
         small: "min-h-8 gap-1 px-2.5 py-1 text-xs [&_svg]:size-3.5",
         icon: "size-9 min-h-0 p-0 [&_svg]:size-[17px]",
+        iconSmall: "size-8 min-h-0 p-0 [&_svg]:size-[15px]",
       },
     },
     defaultVariants: { variant: "default", size: "default" },

@@ -1,5 +1,7 @@
 import { useMemo } from "react";
 import type { Account, CashRecord, Certificate, JournalEntry, Settlement, Strategy, Trade, TradeRisk, TraderProfile } from "@/lib/domain/types";
+import { accountLinks, hasLinks } from "@/lib/accounts/account-links";
+import type { AccountEdit } from "@/lib/accounts/edit-account";
 import { attributeTrades, defaultAssignments } from "@/lib/finance/attribution";
 import { applyTradeRisks } from "@/lib/finance/r-multiple";
 import { applySettlements } from "@/lib/finance/settlement";
@@ -11,6 +13,7 @@ import { fixtureTrades } from "@/lib/fixtures/trades";
 import { newTrades, type TradeDraft } from "@/lib/imports";
 import { browserRepository as repository, type WorkspaceRecords } from "@/lib/storage/workspace-repository";
 import { createStore } from "./create-store";
+import { forgetAccount } from "./ui-store";
 
 interface WorkspaceState extends WorkspaceRecords {
   hydrated: boolean;
@@ -22,6 +25,7 @@ interface WorkspaceState extends WorkspaceRecords {
 /** `accounts`, `cash` and `trades` here hold only owner-entered records; fixtures are merged in useWorkspace. */
 const store = createStore<WorkspaceState>({
   accounts: [],
+  accountEdits: {},
   cash: [],
   settlements: {},
   trades: [],
@@ -52,7 +56,7 @@ export function hydrateWorkspace() {
 export function useWorkspace() {
   const state = store.use();
   return useMemo(() => {
-    const accounts = [...fixtureAccounts, ...state.accounts];
+    const accounts = [...fixtureAccounts.map((a) => ({ ...a, ...state.accountEdits[a.id] })), ...state.accounts];
     return {
       ...state,
       accounts,
@@ -85,6 +89,49 @@ export function addAccount(account: Account, records: CashRecord[], strategyIds:
     cash: [...cash, ...records],
     assignments: { ...assignments, [account.id]: strategyIds },
   });
+}
+
+/**
+ * Newest version of one record kind. Another tab may have changed it, so storage is read again, except when this tab holds a
+ * change that could not be stored.
+ */
+function latest<K extends keyof WorkspaceRecords>(kind: K): WorkspaceRecords[K] {
+  const state = store.get();
+  return state.unsaved.includes(kind) ? state[kind] : (repository.load().records[kind] ?? state[kind]);
+}
+
+type ChangeOutcome = "saved" | "session" | "missing";
+
+/** Changes an account's details. Its records refer to the account by id, so none of them change. */
+export function updateAccount(id: string, edit: AccountEdit): ChangeOutcome {
+  const accounts = latest("accounts");
+  const added = accounts.some((a) => a.id === id);
+  if (!added && !fixtureAccounts.some((a) => a.id === id)) return "missing";
+  const stored = added
+    ? commit({ accounts: accounts.map((a) => (a.id === id ? { ...a, ...edit } : a)) })
+    : commit({ accountEdits: { ...latest("accountEdits"), [id]: edit } });
+  return stored ? "saved" : "session";
+}
+
+/**
+ * Permanently deletes an account that has no linked records, together with its strategy plan. The links are counted again here,
+ * from the newest data, so a trade or payment added since the dialog opened still blocks it.
+ */
+export function deleteAccount(id: string): ChangeOutcome | "linked" | "sample" {
+  if (fixtureAccounts.some((a) => a.id === id)) return "sample";
+  const accounts = latest("accounts");
+  if (!accounts.some((a) => a.id === id)) return "missing";
+  const links = accountLinks(id, {
+    trades: [...fixtureTrades, ...latest("trades")],
+    cash: [...fixtureCash, ...latest("cash")],
+    certificates: latest("certificates"),
+    journal: latest("journal"),
+  });
+  if (hasLinks(links)) return "linked";
+  const assignments = { ...latest("assignments") };
+  delete assignments[id];
+  forgetAccount(id);
+  return commit({ accounts: accounts.filter((a) => a.id !== id), assignments }) ? "saved" : "session";
 }
 
 export const addCashRecord = (record: CashRecord) => commit({ cash: [...store.get().cash, record] });

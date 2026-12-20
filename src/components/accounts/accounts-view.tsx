@@ -8,6 +8,7 @@ import { isLive, isProp } from "@/lib/domain/types";
 import { accountsInScope, firmNames } from "@/lib/finance/scope";
 import { setUi, useUi } from "@/state/ui-store";
 import { useWorkspace } from "@/state/workspace-store";
+import { AccountNotice } from "./account-notice";
 import { AccountList } from "./account-list";
 
 export function AccountsView() {
@@ -41,6 +42,7 @@ export function AccountsView() {
           ["live", `Live trading accounts (${accounts.filter(isLive).length})`],
         ]}
       />
+      <AccountNotice />
       {groups.map(({ title, rows }) => (
         <Card key={title} className="panel account-group-list">
           <div className="account-group-title">

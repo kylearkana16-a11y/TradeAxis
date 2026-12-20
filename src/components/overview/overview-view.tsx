@@ -1,6 +1,8 @@
 "use client";
 
 import { ChevronRight, Download, Plus } from "lucide-react";
+import { AccountActions } from "@/components/accounts/account-actions";
+import { AccountNotice } from "@/components/accounts/account-notice";
 import { ActivityCalendar, CalendarModeButtons } from "@/components/calendar/activity-calendar";
 import { UsdAreaChart } from "@/components/charts/area-chart";
 import { ChartPanel } from "@/components/charts/chart-panel";
@@ -81,6 +83,7 @@ export function OverviewView() {
         <h2 className="mt-5 mb-3">Trading performance</h2>
         <TradingMetrics stats={data.stats} netLabel="Net P&L" />
       <OverviewCharts data={data} type={type} />
+      <AccountNotice className="mt-4" />
       <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-4">
         <Card>
           <PanelHead title="Accounts">
@@ -138,6 +141,7 @@ const ACCOUNT_COLUMNS: Column<AccountRow>[] = [
   { header: "Status", cell: ({ account }) => <Badge label={account.status} /> },
   { header: "Equity*", numeric: true, cell: ({ account }) => formatUsd(account.equity) },
   { header: "Net P&L", numeric: true, tone: ({ stats }) => toneOf(stats.net), cell: ({ stats }) => (stats.count ? formatUsd(stats.net, true) : "—") },
+  { header: "Actions", numeric: true, cell: ({ account }) => <AccountActions account={account} /> },
 ];
 
 function AccountTable({ rows, onOpen }: { rows: AccountRow[]; onOpen: (id: string) => void }) {

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { hydrated, open } from "./hydrated";
+import { hydrated, open, showsBar } from "./hydrated";
 
 let problems: string[];
 test.beforeEach(({ page }) => {
@@ -110,6 +110,7 @@ test("the theme control is compact and works from the keyboard", async ({ page }
   await expect(page.getByRole("radio", { name: "Dark mode" })).toBeChecked();
   await page.getByRole("radio", { name: "Dark mode" }).focus();
   await page.keyboard.press("ArrowLeft");
+  await expect(page.getByRole("radio", { name: "Light mode" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("radio", { name: "Light mode" })).toBeChecked();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
@@ -126,15 +127,13 @@ test("the page scrollbar fades in, drags, fades out and never moves the layout",
   await page.mouse.move(700, 450);
   expect(await opacity(page, "y")).toBe(0);
   const width = await page.locator(".main").evaluate((el) => el.getBoundingClientRect().width);
-  await page.mouse.wheel(0, 300);
-  await expect.poll(() => opacity(page, "y")).toBe(1);
+  await showsBar(page, "y", () => page.mouse.wheel(0, 300));
   expect(await page.locator(".main").evaluate((el) => el.getBoundingClientRect().width)).toBe(width);
   const box = (await bar(page, "y").boundingBox())!;
   expect(box.width).toBe(6);
   await expect.poll(() => opacity(page, "y")).toBe(0);
 
-  await page.mouse.move(1436, 450);
-  await expect.poll(() => opacity(page, "y")).toBe(1);
+  await showsBar(page, "y", () => page.mouse.move(1436, 450));
   const before = await page.evaluate(() => window.scrollY);
   const thumb = (await bar(page, "y").boundingBox())!;
   await page.mouse.move(thumb.x + 3, thumb.y + 10);
@@ -155,9 +154,8 @@ test("the sidebar and wide tables scroll on their own with their own bar", async
   const profile = page.getByRole("button", { name: "Trader account menu" });
   const anchored = (await profile.boundingBox())!.y;
   await page.locator("#sidebar .nav").hover();
-  await page.mouse.wheel(0, 120);
+  await showsBar(page, "y", () => page.mouse.wheel(0, 120));
   await expect.poll(() => page.locator("#sidebar .nav").evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-  await expect.poll(() => opacity(page, "y")).toBe(1);
   expect((await bar(page, "y").boundingBox())!.width).toBe(4);
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   expect((await profile.boundingBox())!.y).toBe(anchored);
@@ -165,8 +163,7 @@ test("the sidebar and wide tables scroll on their own with their own bar", async
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, "/accounts");
   const table = page.locator(".scroll-table").first();
-  await table.evaluate((el) => el.scrollTo({ left: 60 }));
-  await expect.poll(() => opacity(page, "x")).toBe(1);
+  await showsBar(page, "x", () => table.evaluate((el) => el.scrollTo({ left: 60 })));
   expect((await bar(page, "x").boundingBox())!.height).toBe(6);
   await expect.poll(() => opacity(page, "x")).toBe(0);
 });
