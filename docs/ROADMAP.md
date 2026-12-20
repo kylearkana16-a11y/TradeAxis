@@ -1,6 +1,7 @@
 # TradeAxis Roadmap
 
-The owner approved V13 (`docs/design/TradeAxis_UI_Preview_V13.html`) as the final design and a frontend-first sequence.
+The owner approved a frontend-first sequence. V16 (`docs/design/TradeAxis_UI_Preview_V16.html`) supersedes V13 as the visual
+reference; existing functionality and financial calculations stay authoritative.
 
 ## Frontend phases
 
@@ -15,6 +16,8 @@ The owner approved V13 (`docs/design/TradeAxis_UI_Preview_V13.html`) as the fina
 | P1-P2G | Certificates, Reports and Imports | Complete, approved with deferred issues |
 | P1-P2H | Profile and Settings | Complete, approved |
 | P1-P2I | Final frontend closeout and verification | Complete, awaiting owner review |
+| P1-P2J.1 | shadcn/ui modernization: design tokens, app shell, sidebar, Overview | Complete, awaiting owner review |
+| P1-P2J, later | shadcn/ui modernization of the remaining pages | Not authorized |
 
 Each phase starts only when the owner authorizes it. Details: `docs/frontend-progress.md`.
 

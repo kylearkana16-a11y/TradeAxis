@@ -2,6 +2,7 @@
 @import "tailwindcss/theme.css" layer(theme);
 @import "./v13.css" layer(components);
 @import "./shell.css" layer(components);
+@import "./v16.css" layer(components);
 @import "tailwindcss/utilities.css" layer(utilities);
 
 /* Preflight is omitted on purpose: the V13 stylesheet carries its own base rules. */
@@ -18,4 +19,18 @@
   --color-positive: var(--positive);
   --color-negative: var(--negative);
   --color-warn: var(--warn);
+
+  /* shadcn/ui names. `muted` and `accent` are taken above, so components use `subtle` for those fills. */
+  --color-background: var(--canvas);
+  --color-foreground: var(--text);
+  --color-card: var(--card-top);
+  --color-card-deep: var(--card-deep);
+  --color-card-foreground: var(--text);
+  --color-popover: var(--surface);
+  --color-popover-foreground: var(--text);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-text);
+  --color-muted-foreground: var(--muted);
+  --color-border: var(--line);
+  --color-ring: var(--accent);
 }

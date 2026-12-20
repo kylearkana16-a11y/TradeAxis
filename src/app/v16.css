@@ -1,0 +1,246 @@
+/* V16 design tokens and app-wide typography, layered over the V13 rules.
+   --muted and --accent keep their V13 meaning: secondary text and chart ink. */
+:root {
+  color-scheme: light;
+  --canvas: #fafafa;
+  --surface: #fff;
+  --subtle: #f0f0f2;
+  --side: #f5f5f6;
+  --sideText: #434348;
+  --text: #18181b;
+  --muted: #66666f;
+  --line: #e4e4e7;
+  --accent: #3f3f46;
+  --accentHover: #18181b;
+  --positive: #15803d;
+  --negative: #b91c1c;
+  --warn: #a16207;
+  --blueBg: #ededf0;
+  --greenBg: #e9f6ed;
+  --redBg: #fceeee;
+  --yellowBg: #fff4df;
+  --sideHover: #eaeaec;
+  --sideActive: #e4e4e7;
+  --sideActiveText: #18181b;
+  --sideIcon: #66666f;
+  --profileBg: #e4e4e7;
+  --profileText: #3f3f46;
+  --menuShadow: 0 8px 24px #00000012;
+  --primary: #18181b;
+  --primary-text: #fafafa;
+  --card-top: #fff;
+  --card-deep: #f8f8f9;
+  --card-inset: transparent;
+}
+[data-theme=dark] {
+  color-scheme: dark;
+  --canvas: #0b0b0c;
+  --surface: #171719;
+  --subtle: #242426;
+  --side: #141415;
+  --sideText: #bcbcc2;
+  --text: #fafafa;
+  --muted: #a1a1aa;
+  --line: #2c2c2e;
+  --accent: #d4d4d8;
+  --accentHover: #fff;
+  --positive: #4ade80;
+  --negative: #f87171;
+  --warn: #fbbf24;
+  --blueBg: #252527;
+  --greenBg: #14281d;
+  --redBg: #351c20;
+  --yellowBg: #30271a;
+  --sideHover: #202022;
+  --sideActive: #27272a;
+  --sideActiveText: #fafafa;
+  --sideIcon: #a1a1aa;
+  --profileBg: #262628;
+  --profileText: #fafafa;
+  --menuShadow: 0 8px 28px #0006;
+  --primary: #fafafa;
+  --primary-text: #18181b;
+  --card-top: #19191b;
+  --card-deep: #1e1e20;
+  --card-inset: #ffffff05;
+}
+
+body {
+  font-family: "Inter Variable", Inter, Arial, sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+}
+h1 {
+  font-size: 25px;
+  font-weight: 700;
+  letter-spacing: -.8px;
+}
+h2,
+.panel-head h2 {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -.2px;
+}
+.metric-val {
+  font-weight: 700;
+}
+
+/* V13 hard-codes blue on these. */
+button.primary,
+a:where(.btn).primary {
+  background: var(--primary);
+  color: var(--primary-text);
+}
+button.primary:hover,
+a:where(.btn).primary:hover {
+  background: var(--accentHover);
+  color: var(--primary-text);
+}
+.chart-tip {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+}
+.axis-brand-symbol {
+  background: var(--primary);
+  box-shadow: none;
+}
+.axis-brand-symbol:before {
+  border-color: var(--primary-text);
+}
+.axis-brand-symbol:after {
+  background: var(--primary-text);
+}
+
+/* Shell: compact sidebar and top bar. */
+.topbar {
+  height: 54px;
+  padding: 0 26px;
+  background: var(--canvas);
+}
+.breadcrumb strong {
+  font-size: 12px;
+  color: var(--text);
+}
+.demo {
+  font-size: 10px;
+  letter-spacing: .25px;
+}
+.main {
+  max-width: 1680px;
+  padding: 22px 26px 42px;
+}
+aside {
+  width: 224px;
+  padding: 16px 12px 12px;
+}
+.shell {
+  margin-left: 224px;
+}
+.axis-sidebar-brand strong {
+  font-size: 17px;
+  letter-spacing: -.5px;
+}
+.nav-group .nav-label {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.nav button,
+.nav a:where(.btn) {
+  min-height: 34px;
+  padding: 7px 10px;
+  gap: 10px;
+  border-radius: 6px;
+}
+.nav button.active,
+.nav a:where(.btn).active {
+  font-weight: 600;
+}
+.nav .ni svg {
+  width: 17px;
+  height: 17px;
+}
+.sidebar-profile-avatar {
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--line);
+}
+@media (min-width: 851px) and (max-width: 1200px) {
+  aside {
+    width: 208px;
+  }
+  .shell {
+    margin-left: 208px;
+  }
+  .main {
+    padding: 22px 20px;
+  }
+  .topbar {
+    padding: 0 20px;
+  }
+}
+@media (min-width: 851px) {
+  html.axis-collapsed aside {
+    width: 64px;
+    padding: 16px 8px 12px;
+  }
+  html.axis-collapsed .shell {
+    margin-left: 64px;
+  }
+  html.axis-collapsed .nav a:where(.btn) {
+    min-height: 36px;
+  }
+}
+@media (max-width: 850px) {
+  aside {
+    width: 236px;
+  }
+  /* No margin animation here: it would overflow narrow screens briefly after a resize or rotation. */
+  .shell {
+    margin: 0;
+    transition: none;
+  }
+  .main {
+    padding: 18px 14px 32px;
+  }
+  .topbar {
+    padding: 0 14px;
+  }
+  h1 {
+    font-size: 24px;
+  }
+  .nav button,
+  .nav a:where(.btn) {
+    min-height: 40px;
+  }
+}
+
+/* Overview: V16 refinements to the shared table and calendar, scoped to this page. */
+.axis-overview-clean .heading {
+  margin-bottom: 16px;
+}
+.axis-overview-clean th {
+  background: var(--subtle);
+  font-weight: 550;
+}
+.axis-overview-clean td strong {
+  font-size: 12px;
+  font-weight: 650;
+}
+.axis-overview-clean .pillnav .btn {
+  min-height: 28px;
+}
+@media (max-width: 850px) {
+  .axis-overview-clean .ov-filter-bar > :nth-child(2) {
+    flex: 1 1 200px;
+  }
+  /* Keeps ordinary daily amounts on one line; longer ones still wrap rather than clip. */
+  .axis-overview-clean .cal-compact .v3-cal-day {
+    padding: 5px 1px;
+  }
+  .axis-overview-clean .cal-compact .cal-amount {
+    font-size: 9px;
+    letter-spacing: -.35px;
+  }
+}

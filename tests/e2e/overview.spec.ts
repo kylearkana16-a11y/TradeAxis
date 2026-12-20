@@ -11,8 +11,12 @@ test.beforeEach(async ({ page }) => {
   page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
   page.on("pageerror", (e) => problems.push(e.message));
   await page.goto("/");
-  // Charts paint only after hydration; selections made earlier are discarded.
-  await page.waitForFunction(() => document.querySelector("canvas")!.width !== 300);
+  // Selections made before hydration are discarded, so wait until React has attached to the controls and drawn the charts.
+  await page.waitForFunction(() => {
+    const control = document.querySelector("main select");
+    return control !== null && Object.keys(control).some((key) => key.startsWith("__reactProps"));
+  });
+  await expect(page.locator(".recharts-area-curve")).toHaveCount(2);
 });
 test.afterEach(() => expect(problems).toEqual([]));
 

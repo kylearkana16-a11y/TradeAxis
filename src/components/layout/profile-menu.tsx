@@ -1,7 +1,8 @@
 "use client";
 
+import { ChevronsUpDown, LogOut, Settings } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { DropdownMenu } from "radix-ui";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { TraderProfile } from "@/lib/domain/types";
 import { setDemoSignedOut, setUi } from "@/state/ui-store";
 import { ProfilePhoto } from "./sidebar";
@@ -19,11 +20,11 @@ export function ProfileMenu({ profile, collapsed }: { profile: TraderProfile; co
   };
   const placement = collapsed
     ? ({ side: "right", align: "end", sideOffset: 12 } as const)
-    : ({ side: "top", align: "start", sideOffset: 15 } as const);
+    : ({ side: "top", align: "start", sideOffset: 8 } as const);
   return (
     <div className="sidebar-profile-wrap">
-      <DropdownMenu.Root modal={false}>
-        <DropdownMenu.Trigger asChild>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
           <button type="button" className="sidebar-profile" aria-label="Trader account menu" title="Trader account menu">
             <span className="sidebar-profile-avatar">
               <ProfilePhoto photo={profile.photo} name={profile.name} />
@@ -32,22 +33,24 @@ export function ProfileMenu({ profile, collapsed }: { profile: TraderProfile; co
               <strong>{profile.name}</strong>
               <small>{profile.displayName}</small>
             </span>
-            <span className="sidebar-profile-chevron" aria-hidden="true" />
+            <ChevronsUpDown className="sidebar-profile-text size-3.5 max-w-3.5 text-muted-foreground" aria-hidden="true" />
           </button>
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Content className="sidebar-profile-menu" avoidCollisions={false} {...placement}>
-          <DropdownMenu.Item asChild onSelect={() => open("/settings?tab=profile")}>
-            <button type="button">
-              <span className="simple-menu-icon" aria-hidden="true">⚙</span>Settings
-            </button>
-          </DropdownMenu.Item>
-          <DropdownMenu.Item asChild onSelect={signOut}>
-            <button type="button">
-              <span className="simple-menu-icon logout-icon" aria-hidden="true">↪</span>Log out
-            </button>
-          </DropdownMenu.Item>
-        </DropdownMenu.Content>
-      </DropdownMenu.Root>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          className={collapsed ? "w-[170px]" : "w-(--radix-dropdown-menu-trigger-width)"}
+          avoidCollisions={false}
+          {...placement}
+        >
+          <DropdownMenuItem onSelect={() => open("/settings?tab=profile")}>
+            <Settings aria-hidden="true" />
+            Settings
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={signOut}>
+            <LogOut aria-hidden="true" />
+            Log out
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 }

@@ -62,3 +62,18 @@ export function usdDomain(values: readonly number[], step: number): [number, num
   const min = Math.floor(Math.min(0, ...values) / step) * step;
   return [min, max];
 }
+
+/** Evenly spaced round ticks that cover every value and always include zero. */
+export function usdTicks(values: readonly number[]): number[] {
+  const max = Math.max(0, ...values);
+  const min = Math.min(0, ...values);
+  const range = Math.max(100, max - min);
+  for (let unit = 10; ; unit *= 10) {
+    for (const interval of [unit, unit * 2, unit * 2.5, unit * 5]) {
+      if (range / interval > 5.5) continue;
+      const first = Math.floor(min / interval);
+      const last = Math.max(first + 1, Math.ceil(max / interval));
+      return Array.from({ length: last - first + 1 }, (_, i) => (first + i) * interval);
+    }
+  }
+}

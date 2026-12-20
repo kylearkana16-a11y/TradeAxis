@@ -1,11 +1,12 @@
 "use client";
 
+import { Moon, PanelLeft, Sun } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { strategyName } from "@/lib/finance/attribution";
 import { setUi, toggleTheme, useUi } from "@/state/ui-store";
 import { useWorkspace } from "@/state/workspace-store";
 import { Button } from "@/components/ui/button";
-import { activeItem, MoonIcon, SunIcon } from "./nav-items";
+import { activeItem } from "./nav-items";
 
 function useBreadcrumb() {
   const pathname = usePathname();
@@ -23,7 +24,7 @@ export function Topbar() {
   const { theme, mobileNavOpen } = useUi();
   const breadcrumb = useBreadcrumb();
   const dark = theme === "dark";
-  const ThemeIcon = dark ? SunIcon : MoonIcon;
+  const ThemeIcon = dark ? Sun : Moon;
   const navLabel = mobileNavOpen ? "Close navigation" : "Open navigation";
   return (
     <header className="topbar">
@@ -36,7 +37,7 @@ export function Topbar() {
           aria-expanded={mobileNavOpen}
           onClick={() => setUi({ mobileNavOpen: !mobileNavOpen })}
         >
-          <span className="panel-icon" aria-hidden="true" />
+          <PanelLeft size={18} aria-hidden="true" />
         </Button>
         <div className="breadcrumb">
           <strong>{breadcrumb}</strong>
@@ -44,8 +45,8 @@ export function Topbar() {
       </div>
       <div className="top-actions">
         <span className="demo">DEMO DATA</span>
-        <Button variant="ghost" aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} title={dark ? "Light mode" : "Dark mode"} onClick={toggleTheme}>
-          <ThemeIcon size={19} strokeWidth={1.65} />
+        <Button variant="ghost" size="icon" aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} title={dark ? "Light mode" : "Dark mode"} onClick={toggleTheme}>
+          <ThemeIcon aria-hidden="true" />
         </Button>
       </div>
     </header>

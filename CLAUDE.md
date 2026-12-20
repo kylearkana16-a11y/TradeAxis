@@ -45,20 +45,32 @@ These rules apply to every future task in this repository.
 
 ## Design Authority
 
-TradeAxis_UI_Preview_V13.html is the final approved
-visual and interactive reference.
+docs/design/TradeAxis_UI_Preview_V16.html is the approved
+visual reference. It supersedes V13 for visual design only.
+Existing functionality, routes, filters, state and financial
+calculations in this repository remain authoritative.
+V13 stays in docs/design for phases not yet modernized.
 
-- Reproduce the V13 layout faithfully.
+- Reproduce the V16 visual design faithfully.
+- Premium monochromatic dark and light themes. Color is
+  reserved for gains, losses and status.
+- Compact cards with subtle borders and gradients. No forced
+  square aspect ratio or excessive whitespace.
+- Bold financial numbers with tabular numerals.
+- Recharts area charts: gray gradient fill, thin line,
+  crosshair and tooltip. Plot only real data points.
+- Inter is served locally. Icons come from Lucide.
 - Do not redesign or reinterpret the approved UI.
 - Read only the relevant reference sections.
 - Preserve typography, colors, spacing and alignment.
 - Preserve navigation and component placement.
 - Preserve light and dark modes.
 - Preserve responsive behavior.
-- Use shadcn/ui with V13-specific styling.
+- Use shadcn/ui components with V16-specific styling.
 - Do not introduce generic component-library styling.
 - Keep the interface clean and minimalistic.
-- Metric cards use short labels and values.
+- Metric cards group a short label, a value and at most one
+  line of useful context.
 - Avoid unnecessary descriptions, badges and decorations.
 - Retain essential warnings and data limitations.
 - Trader profile stays at the bottom of the sidebar.

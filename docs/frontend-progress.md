@@ -1,8 +1,19 @@
 # Frontend Progress
 
-- **Phase:** P1-P2I, Final frontend closeout. Complete, awaiting owner review. P1-P2H and earlier are approved with the deferred issues below.
-- **Branch:** `feat/v13-frontend`, local only.
-- **Reference:** `docs/design/TradeAxis_UI_Preview_V13.html` (do not edit).
+- **Phase:** P1-P2J.1, shadcn/ui modernization of the design tokens, app shell, sidebar and Overview. Complete, awaiting owner review.
+- **Branch:** `feat/shadcn-modernization`, local only, from `main` at `7ddc5ac`.
+- **Reference:** `docs/design/TradeAxis_UI_Preview_V16.html` (do not edit). Pages not yet modernized keep their V13 structure.
+
+## Modernization (P1-P2J)
+
+- `src/app/v16.css` holds the V16 tokens, typography and shell rules, layered over `v13.css`. Every page inherits its colors and font.
+- shadcn/ui components in `ui/`: card, chart, dropdown menu, tooltip, the `styled` native select, and the `outline`, `sm` and `icon` buttons.
+  `muted` and `accent` already mean secondary text and chart ink here, so shadcn fills use `subtle`.
+- `charts/area-chart.tsx` is the Recharts chart. Other pages still use the canvas charts.
+- `MetricCards` (in `common/metrics.tsx`) turns any metric group inside it into V16 cards with a context line.
+- Differences from V16 on Overview: finance cards are shorter, axis ticks are round numbers, dates read "Dec 8", and a description
+  line replaces the one-item chart legend. The default theme is still light; V16 opens in dark.
+- Remaining pages: not modernized beyond tokens. Each needs its own authorized phase.
 
 ## Architecture
 
@@ -158,4 +169,4 @@ The frontend is ready for owner review. It is a browser-only preview on syntheti
 
 ## Exact next task
 
-None authorized. Backend work starts only after the owner approves the frontend.
+None authorized. Modernizing the remaining pages needs owner approval. Backend work starts only after the owner approves the frontend.

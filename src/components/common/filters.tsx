@@ -15,9 +15,9 @@ const PERIODS: SelectOption[] = [
   { value: "all", label: "All time" },
 ];
 
-export function PeriodSelect({ label }: { label: string }) {
+export function PeriodSelect({ label, styled }: { label: string; styled?: boolean }) {
   const { period } = useUi();
-  return <NativeSelect aria-label={label} value={period} options={PERIODS} onValueChange={(v) => setUi({ period: v as Period })} />;
+  return <NativeSelect styled={styled} aria-label={label} value={period} options={PERIODS} onValueChange={(v) => setUi({ period: v as Period })} />;
 }
 
 /** Account options with the login appended, e.g. "Alpha Pro 50K · #87041026". */

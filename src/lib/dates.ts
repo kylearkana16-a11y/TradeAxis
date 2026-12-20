@@ -45,6 +45,15 @@ export function longDate(value: string): string {
   });
 }
 
+const localNoon = (value: string) => new Date(`${value}T12:00:00`);
+
+/** e.g. "Dec 8" */
+export const shortDate = (value: string) => localNoon(value).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+
+/** e.g. "Tue, Dec 8" */
+export const shortDateWithWeekday = (value: string) =>
+  localNoon(value).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+
 /** Monday-first layout: number of leading blanks and days in the month. */
 export function monthLayout(year: number, month: number) {
   return {

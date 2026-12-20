@@ -9,6 +9,10 @@ const navigate = (page: Page, name: string) => page.locator("#sidebar").getByRol
 /** Interactions made before hydration are discarded, so wait until React has attached to the page. */
 async function open(page: Page, path: string) {
   await page.goto(path);
+  await hydrated(page);
+}
+
+async function hydrated(page: Page) {
   await page.waitForFunction(() => {
     const el = document.querySelector("main button, main a");
     return el !== null && Object.keys(el).some((key) => key.startsWith("__reactProps"));
@@ -116,6 +120,7 @@ test("prop records update Finances, Prop Firms, Overview and the account once", 
   await expect(page.getByRole("group", { name: /^Net P&L/ }).locator(".metric-val")).toHaveText("+$1,497.04");
 
   await page.reload();
+  await hydrated(page);
   await page.getByLabel("Overview period").selectOption("all");
   await expect(page.locator(".ov-finance-box .metric-val")).toHaveText(totals);
   await open(page, "/accounts/acg?tab=cash");
