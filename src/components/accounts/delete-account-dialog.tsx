@@ -62,6 +62,7 @@ function DeleteAccountBody({ account }: { account: Account }) {
         <StatLine label="Financial records" value={links.financialRecords} />
         <StatLine label="Certificates" value={links.certificates} />
         <StatLine label="Journal records" value={links.journalRecords} />
+        <StatLine label="Goals and limits" value={links.goals} />
       </div>
       {links.generalExpenses > 0 && (
         <p className="mt-2 mb-0 text-xs text-muted-foreground">

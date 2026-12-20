@@ -7,7 +7,7 @@ import { fixtureCash as cash } from "@/lib/fixtures/cash";
 import { fixtureTrades as trades } from "@/lib/fixtures/trades";
 
 const account = (id: string) => accounts.find((a) => a.id === id)!;
-const data = { trades, cash, certificates: [], journal: {} };
+const data = { trades, cash, certificates: [], journal: {}, goals: [] };
 const input: AccountEditInput = {
   provider: "Alpha Capital Group", label: "Alpha Pro 50K", login: "87041026", server: "ACG-Demo (sample)",
   status: "Active", stage: "Prop Funded", size: "50000",
@@ -15,7 +15,7 @@ const input: AccountEditInput = {
 const edit = (patch: Partial<AccountEditInput> = {}, id = "acg") => buildAccountEdit({ ...input, ...patch }, account(id), accounts);
 
 test("linked records are counted per account and kind", () => {
-  expect(accountLinks("acg", data)).toEqual({ trades: 15, financialRecords: 4, certificates: 0, journalRecords: 0, generalExpenses: 0 });
+  expect(accountLinks("acg", data)).toEqual({ trades: 15, financialRecords: 4, certificates: 0, journalRecords: 0, goals: 0, generalExpenses: 0 });
   expect(accountLinks("personal", data)).toMatchObject({ financialRecords: 1, generalExpenses: 1 });
   const note = { notes: "x", lesson: "", images: [] };
   const journal = { "T-1001": note, "T-1002": note, "T-1004": { notes: "", lesson: "", images: [] } };
@@ -46,8 +46,10 @@ test("a permanent deletion removes what only the account owns and nothing else",
     tradeRisks: { "T-1003": { initialRisk: 1, plannedRr: null }, "T-1001": { initialRisk: 1, plannedRr: null } },
     journal: { "T-1003": note, "T-1001": note },
     certificates: [certificate("c1", "personal"), certificate("c2", "acg")],
+    goals: ["personal", "acg", "all", "strategy:snr"].map((scope) => ({ id: scope, kind: "profit" as const, scope, target: 1, from: "2026-12-01", to: "2026-12-31" })),
   };
   const left = cascadeDelete("personal", stored, { accounts, trades, cash });
+  expect(left.goals.map((g) => g.scope)).toEqual(["acg", "all", "strategy:snr"]);
   expect(left.deletedAccounts).toEqual(["personal"]);
   expect(left.accounts).toEqual(stored.accounts);
   expect(left.cash).toEqual([{ ...software, account: "" }, stored.cash[2]]);

@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { Account, CashRecord, Certificate, JournalEntry, Settlement, Strategy, Trade, TradeRisk, TraderProfile } from "@/lib/domain/types";
+import type { Account, CashRecord, Certificate, Goal, JournalEntry, Settlement, Strategy, Trade, TradeRisk, TraderProfile } from "@/lib/domain/types";
 import { accountLinks, sameLinks, type AccountLinks } from "@/lib/accounts/account-links";
 import { cascadeDelete, dropDeleted, sampleCash } from "@/lib/accounts/delete-account";
 import type { AccountEdit } from "@/lib/accounts/edit-account";
@@ -41,6 +41,7 @@ const store = createStore<WorkspaceState>({
   tradeRisks: {},
   journal: {},
   certificates: [],
+  goals: [],
   profile: fixtureProfile,
   hydrated: false,
   storageAvailable: true,
@@ -150,6 +151,7 @@ export function deleteAccount(id: string, confirmed: AccountLinks): ChangeOutcom
     tradeRisks: latest("tradeRisks"),
     journal: latest("journal"),
     certificates: latest("certificates"),
+    goals: latest("goals"),
   };
   const sample = fixtureAccounts.some((a) => a.id === id) && !stored.deletedAccounts.includes(id);
   if (!sample && !stored.accounts.some((a) => a.id === id)) return "missing";
@@ -158,6 +160,7 @@ export function deleteAccount(id: string, confirmed: AccountLinks): ChangeOutcom
     cash: applySettlements([...sampleCash(fixtureCash, stored), ...stored.cash], stored.settlements),
     certificates: stored.certificates,
     journal: stored.journal,
+    goals: stored.goals,
   });
   if (!sameLinks(links, confirmed)) {
     store.set(stored);
@@ -255,3 +258,10 @@ export const addCertificate = (certificate: Certificate) =>
 
 export const removeCertificate = (id: string) =>
   commit({ certificates: store.get().certificates.filter((c) => c.id !== id) });
+
+export function saveGoal(goal: Goal): boolean {
+  const goals = latest("goals");
+  return commit({ goals: goals.some((g) => g.id === goal.id) ? goals.map((g) => (g.id === goal.id ? goal : g)) : [...goals, goal] });
+}
+
+export const deleteGoal = (id: string) => commit({ goals: latest("goals").filter((g) => g.id !== id) });

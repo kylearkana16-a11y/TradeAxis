@@ -72,7 +72,7 @@ test("deleting an account removes its records everywhere and survives a reload",
   await button(page, "Delete Alpha Pro 50K").click();
   const dialog = page.getByRole("alertdialog", { name: "Delete account permanently?" });
   await expect(dialog).toContainText("Alpha Capital Group · Prop Funded · MT5 #87041026");
-  await expect(dialog.locator(".stat-line strong")).toHaveText(["15", "4", "0", "0"]);
+  await expect(dialog.locator(".stat-line strong")).toHaveText(["15", "4", "0", "0", "0"]);
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(button(page, "Delete Alpha Pro 50K")).toBeFocused();
   await expect(row(page, "Alpha Pro 50K")).toHaveCount(2);
@@ -139,7 +139,7 @@ test("an empty account needs the exact phrase, and deleting it leaves everything
 
   await button(page, "Delete Empty 10K").click();
   await expect(dialog).toContainText("It cannot be undone");
-  await expect(dialog.locator(".stat-line strong")).toHaveText(["0", "0", "0", "0"]);
+  await expect(dialog.locator(".stat-line strong")).toHaveText(["0", "0", "0", "0", "0"]);
   for (const text of ["", "DELETE", "delete Empty 10K", "DELETE Empty 10K ", "DELETE Other 10K"]) {
     await confirm.fill(text);
     await expect(remove).toBeDisabled();
@@ -204,7 +204,7 @@ test("a record added in another tab stops the deletion until the new counts are 
   await page.getByRole("button", { name: "Delete account" }).click();
   await expect(page.getByRole("alertdialog").getByRole("alert")).toContainText("Nothing was deleted");
   expect(await saved(page, "accounts")).toHaveLength(2);
-  await expect(page.getByRole("alertdialog").locator(".stat-line strong")).toHaveText(["0", "1", "0", "0"]);
+  await expect(page.getByRole("alertdialog").locator(".stat-line strong")).toHaveText(["0", "1", "0", "0", "0"]);
   await page.getByRole("button", { name: "Delete account" }).click();
   await expect(page.getByText("Empty 10K was deleted.")).toBeVisible();
   expect(await saved(page, "cash")).toEqual([]);

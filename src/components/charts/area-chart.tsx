@@ -28,6 +28,8 @@ interface TrendChartProps {
   ticks: readonly number[];
   formatTick: (value: number) => string;
   formatValue: (value: number) => string;
+  /** Axis and tooltip text of a point. By default the points are dates. */
+  formatLabel?: (point: string) => string;
   /** Gradient fill under the first series. Only for values measured from zero. */
   area?: boolean;
   empty?: string;
@@ -35,7 +37,7 @@ interface TrendChartProps {
 }
 
 /** Monochrome line or area over time. Every plotted value is a supplied point. */
-export function TrendChart({ label, dates, series, ticks, formatTick, formatValue, area, empty = "No activity in this period", className }: TrendChartProps) {
+export function TrendChart({ label, dates, series, ticks, formatTick, formatValue, formatLabel, area, empty = "No activity in this period", className }: TrendChartProps) {
   const gradient = useId();
   if (!series[0]?.values.length) {
     return <div className={cn("grid place-items-center text-xs text-muted-foreground", HEIGHT, className)}>{empty}</div>;
@@ -58,7 +60,7 @@ export function TrendChart({ label, dates, series, ticks, formatTick, formatValu
         <CartesianGrid vertical={false} strokeOpacity={0.7} />
         <XAxis
           dataKey="date"
-          tickFormatter={(date: string) => (date === START ? START : shortDate(date))}
+          tickFormatter={formatLabel ?? ((date: string) => (date === START ? START : shortDate(date)))}
           tickMargin={8}
           minTickGap={28}
           interval="preserveStartEnd"
@@ -72,7 +74,7 @@ export function TrendChart({ label, dates, series, ticks, formatTick, formatValu
           content={
             <ChartTooltipContent
               config={config}
-              formatLabel={(date) => (date === START ? START : shortDateWithWeekday(date))}
+              formatLabel={formatLabel ?? ((date) => (date === START ? START : shortDateWithWeekday(date)))}
               formatValue={formatValue}
             />
           }

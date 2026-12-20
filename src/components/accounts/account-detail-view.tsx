@@ -4,6 +4,7 @@ import { Card } from "@/components/ui/card";
 import { Glyph } from "@/components/ui/glyph";
 import type { ReactNode } from "react";
 import { ActivityCalendar, CalendarModeButtons } from "@/components/calendar/activity-calendar";
+import { GoalsSection } from "@/components/analytics/goals-section";
 import { DataTable } from "@/components/common/data-table";
 import { PageFilters } from "@/components/common/filters";
 import { FirmIcon } from "@/components/common/firm-icon";
@@ -30,6 +31,7 @@ const TABS = [
   ["history", "Trade history"],
   ["monthly", "Monthly analysis"],
   ["cash", "Account cash & costs"],
+  ["goals", "Goals"],
   ["connection", "Connection"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
@@ -102,6 +104,7 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
       )}
       {tab === "monthly" && <MonthlyPerformance trades={data.allTrades} />}
       {tab === "cash" && <CashTab data={data} actions={actions} />}
+      {tab === "goals" && <GoalsSection accountId={account.id} />}
       {tab === "connection" && <ConnectionTab account={account} />}
       <PageFooter>TradeAxis · All account data is synthetic. No live integration.</PageFooter>
     </>

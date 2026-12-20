@@ -114,6 +114,24 @@ export interface CashRecord {
   pendingSince?: string;
 }
 
+export type GoalKind =
+  | "profit" | "gain" | "payout" | "minDays" | "targetR" | "adherence" | "journal" | "maxDailyLoss" | "maxLoss" | "maxTradesPerDay" | "maxRisk";
+
+/** An owner-entered target or limit. Its progress is always calculated, never stored. */
+export interface Goal {
+  id: string;
+  kind: GoalKind;
+  /** "all", an account id, or "strategy:<id>". */
+  scope: string;
+  target: number;
+  from: string;
+  to: string;
+  /** How a "maxLoss" limit is measured. Firms differ, so the owner states it. */
+  lossBasis?: "start" | "peak";
+  /** A rule of the prop firm behind one account, rather than a personal goal. */
+  firmRule?: boolean;
+}
+
 export interface Settlement {
   receivedDate: string;
   /** Received payout already in the ledger that this settles; absent when the settlement itself is the receipt. */

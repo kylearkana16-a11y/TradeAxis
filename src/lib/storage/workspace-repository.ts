@@ -3,6 +3,7 @@ import type {
   Account,
   CashRecord,
   Certificate,
+  Goal,
   JournalEntry,
   Settlements,
   Strategy,
@@ -36,6 +37,7 @@ export interface WorkspaceRecords {
   tradeRisks: TradeRisks;
   journal: Record<string, JournalEntry>;
   certificates: Certificate[];
+  goals: Goal[];
   profile: TraderProfile;
 }
 
@@ -50,7 +52,7 @@ export interface WorkspaceRepository {
 }
 
 const PREFIX = "tradeaxis.preview.";
-const LISTS = ["accounts", "deletedAccounts", "cash", "deletedCash", "trades", "strategies", "certificates"];
+const LISTS = ["accounts", "deletedAccounts", "cash", "deletedCash", "trades", "strategies", "certificates", "goals"];
 const MAPS = ["accountEdits", "archived", "cashEdits", "settlements", "assignments", "attribution", "tradeRisks", "journal", "profile"];
 
 export const browserRepository: WorkspaceRepository = {

@@ -6,7 +6,7 @@ import type { WorkspaceRecords } from "@/lib/storage/workspace-repository";
 type Stored = Pick<
   WorkspaceRecords,
   | "accounts" | "accountEdits" | "archived" | "deletedAccounts" | "cash" | "cashEdits" | "deletedCash" | "settlements" | "trades" | "assignments"
-  | "attribution" | "tradeRisks" | "journal" | "certificates"
+  | "attribution" | "tradeRisks" | "journal" | "certificates" | "goals"
 >;
 
 const without = <T>(map: Record<string, T>, ids: ReadonlySet<string>): Record<string, T> =>
@@ -27,7 +27,7 @@ export const dropDeleted = <T extends CashRecord | Trade>(records: readonly T[],
 
 /**
  * Cascade policy for a permanent deletion: the account and everything only it owns are removed (trades with their journal, risk and
- * strategy tag, financial records, settlements, certificates, strategy plan). Strategies, general expenses and other accounts stay.
+ * strategy tag, financial records, settlements, certificates, goals, strategy plan). Strategies, general expenses and other accounts stay.
  * Sample records live in code, so `deletedAccounts` keeps them from coming back after a reload.
  */
 export function cascadeDelete(id: string, stored: Stored, sample: { accounts: readonly Account[]; trades: readonly Trade[]; cash: readonly CashRecord[] }): Stored {
@@ -52,5 +52,6 @@ export function cascadeDelete(id: string, stored: Stored, sample: { accounts: re
     tradeRisks: without(stored.tradeRisks, trades),
     journal: without(stored.journal, trades),
     certificates: stored.certificates.filter((c) => c.account !== id),
+    goals: stored.goals.filter((g) => g.scope !== id),
   };
 }

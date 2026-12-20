@@ -29,7 +29,7 @@ reference; existing functionality and financial calculations stay authoritative.
 | P1-P2K.5 | Account information and charts | Complete |
 | P1-P2K.6 | Periods and trade explorer | Complete |
 | P1-P2K.7 | Advanced analytics, sessions and streaks | Complete |
-| P1-P2K.8 | Goals and forecast | Authorized |
+| P1-P2K.8 | Goals and forecast | Complete |
 | P1-P2K.9 | Monthly analytics | Authorized |
 | P1-P2K.10 | Financial reports and expense analytics | Authorized |
 | P1-P2K.11 | Final integration and regression closeout | Authorized |

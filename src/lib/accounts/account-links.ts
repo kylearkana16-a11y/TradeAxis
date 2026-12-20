@@ -1,4 +1,4 @@
-import type { Account, CashRecord, Certificate, JournalEntry, Trade } from "@/lib/domain/types";
+import type { Account, CashRecord, Certificate, Goal, JournalEntry, Trade } from "@/lib/domain/types";
 import { isGeneral } from "@/lib/finance/cash";
 
 export interface AccountLinks {
@@ -6,6 +6,7 @@ export interface AccountLinks {
   financialRecords: number;
   certificates: number;
   journalRecords: number;
+  goals: number;
   /** General expenses linked to the account. A deletion removes the link and keeps the expense. */
   generalExpenses: number;
 }
@@ -15,10 +16,11 @@ interface LinkData {
   cash: readonly CashRecord[];
   certificates: readonly Certificate[];
   journal: Record<string, JournalEntry>;
+  goals: readonly Goal[];
 }
 
 /** Records that belong to one account. A journal record counts once it holds a note, a lesson or an image. */
-export function accountLinks(accountId: string, { trades, cash, certificates, journal }: LinkData): AccountLinks {
+export function accountLinks(accountId: string, { trades, cash, certificates, journal, goals }: LinkData): AccountLinks {
   const ofAccount = trades.filter((t) => t.account === accountId);
   const records = cash.filter((r) => r.account === accountId);
   return {
@@ -29,6 +31,7 @@ export function accountLinks(accountId: string, { trades, cash, certificates, jo
       const entry = journal[id];
       return Boolean(entry && (entry.notes || entry.lesson || entry.images.length));
     }).length,
+    goals: goals.filter((g) => g.scope === accountId).length,
     generalExpenses: records.filter(isGeneral).length,
   };
 }

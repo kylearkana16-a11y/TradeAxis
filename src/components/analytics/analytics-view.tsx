@@ -26,6 +26,8 @@ import { setUi, useUi } from "@/state/ui-store";
 import { oneOf, useQueryState } from "@/state/use-query-state";
 import { useWorkspace } from "@/state/workspace-store";
 import { RiskSection, SessionsSection, StreaksSection } from "./advanced-sections";
+import { ForecastSection } from "./forecast-section";
+import { GoalsSection } from "./goals-section";
 import { GroupReport } from "./group-report";
 
 const TABS = [
@@ -41,6 +43,8 @@ const TABS = [
   ["monthly", "Monthly"],
   ["risk", "Risk"],
   ["excursion", "MAE / MFE"],
+  ["goals", "Goals"],
+  ["forecast", "Forecast"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 const TAB_IDS = TABS.map(([id]) => id);
@@ -183,6 +187,8 @@ export function AnalyticsView() {
           }
         />
       )}
+      {tab === "goals" && <GoalsSection />}
+      {tab === "forecast" && <ForecastSection stats={stats} />}
       {tab === "excursion" && (
         <Card className="panel info-card page-panel">
           <h2>Maximum adverse and favorable excursion</h2>
