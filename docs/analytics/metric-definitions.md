@@ -14,30 +14,38 @@ All trade results are net realized P&L in USD, after execution costs, on the clo
 | Profit factor | Gross profit ÷ absolute gross loss; N/A without a loss |
 | Average win / loss | Gross profit ÷ wins; gross loss ÷ losses |
 | Expectancy | Net P&L ÷ closed trades |
-| Realized R | Net P&L ÷ initial risk, per trade. Trades without a risk are left out and the coverage is shown |
-| Planned RR | Owner's plan. Only averaged, never summed and never mixed with realized R |
+| Realized R | Net P&L ÷ initial risk, per trade, then added up. Trades without a positive risk are left out, never 0R, and the coverage is shown. $100 risk, 1:5 planned, $350 earned: +3.5R |
+| Planned RR | Planned reward ÷ planned risk, or the ratio the owner chose. Averaged over the trades that have one, never summed and never mixed with realized R |
+| Corrected result | An owner may correct a net P&L in the trade's details. The recorded value stays visible and every figure uses the correction |
 | Duration | Closing minus opening time, averaged over the trades that have both |
 | Commission, swap, lots, pips | Totals only when every trade has the value |
 | P&L drawdown | Largest fall of cumulative realized P&L from its peak (starting at zero), by closing day, in USD |
 | Recovery factor | Net P&L ÷ P&L drawdown; N/A without a fall |
 
-## Account returns (one account at a time)
+## Returns
 
-Base of a trading day:
+Base of one account on a trading day:
 
 - **Live:** balance before the day plus that day's deposits. Withdrawals count after the day. The balance history is derived from the latest
-  balance snapshot by undoing recorded trades and transfers. It is arithmetic on recorded data, not a broker history.
+  balance snapshot by undoing recorded trades and transfers, or starts from the owner's opening balance when there is no snapshot. It is arithmetic on recorded data, not a broker history.
 - **Prop:** nominal allocation plus earlier realized P&L. The allocation is not a deposit, and payouts are not modeled.
+
+**Several accounts are one portfolio.** The return of a day is the P&L of all accounts ÷ the capital of all accounts at work that day.
+Percentages of accounts are never added or averaged. An account is at work from its opening day, or its first record if earlier; a breached
+account until its last trade. An account that joins adds capital, like a deposit, and is not performance. Firm allocations are trading
+capital, not owned capital, and the chart says so. Accounts without a base are left out and counted. These are realized returns on closed
+trades, never labeled as equity returns.
 
 | Metric | Definition |
 | --- | --- |
+| Balance | One account: the derived history. Several: the sum of the dated balances of the accounts that have one, each from its first day |
 | Gain | Chain-linked daily returns: Π(1 + P&L ÷ base) − 1. Transfers never count as performance |
 | Absolute gain | Net P&L ÷ capital put in. Prop: allocation. Live: balance at the start of the range plus its deposits |
 | Daily / monthly compound gain | Geometric mean of the gain per trading day / per calendar month with trades. Not an average of P&L, and not projected |
 | Drawdown | Fall of the growth curve from its peak, from closed trades only. Equity drawdown needs equity snapshots |
 | Variability, Sharpe ratio | Deviation of daily returns; mean ÷ deviation, not annualized, no risk-free rate. At least 20 trading days |
 
-Gains of several accounts are not averaged, and returns are not split by instrument or strategy. Both read unavailable.
+Returns and balances are not split by instrument or strategy, because capital is not allocated to one. They read unavailable.
 
 ## Cash
 
@@ -47,6 +55,7 @@ Gains of several accounts are not averaged, and returns are not split by instrum
 | All Finances expenses | Paid prop expenses + live account expenses + paid general expenses |
 | Net financial result | Received payouts + received refunds − all paid expenses |
 | Financial ROI | Net financial result ÷ all paid expenses; N/A when nothing was paid |
+| Profit margin | Net financial result ÷ received payouts. Payouts are the recognized income; refunds lower costs; transfers are capital. All and prop finances only: one account or live trading has none. The chart shows the margin to date |
 | Net funding | Broker deposits − withdrawals. A capital transfer, neither income nor expense |
 
 Pending payouts and unpaid expenses are shown apart and never counted. Amounts in another currency are never added to USD totals.
@@ -70,7 +79,9 @@ A period runs to the reporting date and is compared with the same elapsed part o
 
 - A week runs Monday to Sunday. Its total counts only the days of the visible month; a week that crosses the month edge is marked partial.
 - The monthly total is the sum of its days, so weekly totals always add up to it.
-- Gain in a cell is the chain-linked gain of those days. It needs one account with a usable base.
+- Gain in a cell is the chain-linked gain of those days, for the accounts in scope. Daily percentages are never added up.
+- A weekly total shows P&L, realized R, gain where supported and the trade count, led by the chosen display.
+- The monthly summary follows the display. Average planned RR counts only trades with a plan.
 
 ## Groups
 
@@ -79,6 +90,10 @@ A period runs to the reporting date and is compared with the same elapsed part o
 
 ## Monthly analytics
 
+- Follows the finance scope, account and strategy of the page, as the Performance chart does. Net P&L is the net profit and the realized P&L of a
+  month: both are the same figure here.
+- Month-end balance is the last known balance of the month; the current month shows the balance so far.
+- A strategy scope has no gain, balance, cash, expenses or margin.
 - Trading metrics use the closing month, expenses the payment month, cash flow the same records as the Overview card.
 - A future month, a month without records and an unsupported metric have no bar and read unavailable. They are never shown as zero.
 
@@ -110,4 +125,5 @@ to a percentage of the starting balance, or to a percentage of the running balan
 | Historical equity, equity drawdown, margin | Broker snapshots |
 | MAE / MFE | Intratrade price data |
 | Risk of ruin | An approved, validated model |
-| Profit margin | An approved definition of its denominator |
+| Margin of one account or of live trading | Recognized business income of that scope |
+| Pips | A recorded pip value per symbol |

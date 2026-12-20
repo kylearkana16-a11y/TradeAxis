@@ -33,6 +33,8 @@ export interface UiState {
   explorers: Record<string, ExplorerView>;
   overviewType: FinanceType;
   overviewAccount: string;
+  /** "all", "unassigned" or a strategy id. */
+  overviewStrategy: string;
   overviewChart: ChartMetric;
   overviewBreakdown: BreakdownKind;
   accountTab: "all" | "prop" | "live" | "archived";
@@ -64,6 +66,7 @@ const store = createStore<UiState>({
   explorers: {},
   overviewType: "all",
   overviewAccount: "all",
+  overviewStrategy: "all",
   overviewChart: "profit",
   overviewBreakdown: "profit",
   accountTab: "all",

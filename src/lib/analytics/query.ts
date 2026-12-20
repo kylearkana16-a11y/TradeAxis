@@ -2,7 +2,7 @@ import { isActive, type Account, type AccountScope, type CashRecord, type Trade 
 import { BASE_CURRENCY } from "@/lib/finance/cash";
 import { accountsInScope } from "@/lib/finance/scope";
 import { tradeStats } from "@/lib/finance/trading";
-import { accountReturns, inRange, pnlDrawdown, type DateRange } from "./returns";
+import { inRange, pnlDrawdown, portfolioReturns, type DateRange } from "./returns";
 import { sessionOf, type SessionKey } from "./sessions";
 import { outcomeOf, type Outcome } from "./streaks";
 
@@ -53,22 +53,22 @@ export function recoveryFactor(trades: readonly Trade[]): number | null {
 }
 
 /**
- * The one entry point for trading analytics: filtered trades, their statistics and, for a single account without trade filters, its
- * returns. `unavailable` names why returns are missing.
+ * The one entry point for trading analytics: filtered trades, their statistics and, without trade filters, the returns of the
+ * accounts in scope as one portfolio. `unavailable` names why returns are missing.
  */
 export function analyze(data: { accounts: readonly Account[]; trades: readonly Trade[]; cash: readonly CashRecord[] }, query: AnalyticsQuery) {
   const accounts = queryAccounts(data.accounts, query);
   const trades = queryTrades(data, query);
   const single = accounts.length === 1 ? accounts[0] : null;
   const split = splitsTrades(query);
-  const returns = single && !split ? accountReturns(single, data, query) : null;
+  const returns = split ? null : portfolioReturns(accounts, data, query);
   return {
     accounts,
     trades,
     stats: tradeStats(trades),
     account: single,
     returns,
-    unavailable: returns ? null : split ? ("tradeFilter" as const) : single ? ("noBase" as const) : ("multiAccount" as const),
+    unavailable: returns ? null : split ? ("tradeFilter" as const) : accounts.length ? ("noBase" as const) : ("noTrades" as const),
     pnlDrawdown: trades.length ? pnlDrawdown(trades) : null,
     recoveryFactor: recoveryFactor(trades),
   };

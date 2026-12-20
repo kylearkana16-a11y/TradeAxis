@@ -40,16 +40,16 @@ const recordsOf = (account: Account, { trades, cash }: AccountRecords) => ({
 });
 
 /**
- * Balance after each active day, derived from the latest balance snapshot by undoing the recorded trades and transfers. It is
- * arithmetic on recorded data, not a broker history. Null without a snapshot.
+ * Balance after each active day, derived from the latest balance snapshot by undoing the recorded trades and transfers. Without a
+ * snapshot it starts from the owner's opening balance. It is arithmetic on recorded data, not a broker history. Null without either.
  */
 export function balanceHistory(account: Account, data: AccountRecords): { opening: number; points: DatedValue[] } | null {
-  if (account.balance === null || !account.observedAt) return null;
   const { trades, flows } = recordsOf(account, data);
-  const snapshotDate = account.observedAt.slice(0, 10);
   const changeUntil = (date: string) =>
     sumBy(inRange(trades, { to: date }), (t) => t.net) + sumBy(inRange(flows, { to: date }), signedAmount);
-  const opening = roundCents(account.balance - changeUntil(snapshotDate));
+  const observed = account.balance !== null && account.observedAt;
+  const opening = observed ? roundCents(account.balance! - changeUntil(observed.slice(0, 10))) : account.openingBalance;
+  if (opening == null) return null;
   return { opening, points: datesOf([...trades, ...flows]).map((date) => ({ date, value: roundCents(opening + changeUntil(date)) })) };
 }
 
@@ -96,7 +96,80 @@ function returnHistory(account: Account, data: AccountRecords): ReturnHistory | 
   return { returns, capital, flows };
 }
 
-export const dailyReturns = (account: Account, data: AccountRecords): DailyReturn[] | null => returnHistory(account, data)?.returns ?? null;
+/**
+ * Days on which an account's capital belongs to a combined figure: from its opening day, or its first record, until today. The capital
+ * of a breached account is withdrawn by the firm, so it counts until the last trade.
+ */
+function atWork(account: Account, data: AccountRecords): { from: string; to?: string } | null {
+  const { trades, flows } = recordsOf(account, data);
+  const dates = datesOf([...trades, ...flows, ...(account.openedOn ? [{ date: account.openedOn }] : [])]);
+  return dates.length ? { from: dates[0], to: account.status === "Breached" ? dates[dates.length - 1] : undefined } : null;
+}
+
+const covers = (span: { from: string; to?: string }, date: string) => date >= span.from && (!span.to || date <= span.to);
+
+/** Last value on or before a date. */
+const valueOn = (points: readonly DatedValue[], date: string) => points.filter((p) => p.date <= date).at(-1)?.value;
+
+interface Member extends ReturnHistory {
+  account: Account;
+  span: { from: string; to?: string };
+}
+
+/** Accounts with a usable base. The others cannot take part in a percentage, and the caller reports them. */
+const membersOf = (accounts: readonly Account[], data: AccountRecords): Member[] =>
+  accounts.flatMap((account) => {
+    const [history, span] = [returnHistory(account, data), atWork(account, data)];
+    return history ? [{ ...history, account, span: span ?? { from: "9999-12-31" } }] : [];
+  });
+
+/**
+ * Daily returns of one account, or of several as one portfolio: the day's P&L of all accounts ÷ the capital of all accounts at work that
+ * day. An account that joins adds capital, like a deposit, and never performance. Percentages are never added or averaged.
+ */
+function combine(members: readonly Member[]): DailyReturn[] {
+  return datesOf(members.flatMap((m) => m.returns)).map((date) => {
+    let pnl = 0;
+    let base = 0;
+    for (const { returns, capital, flows, span } of members) {
+      const traded = returns.find((r) => r.date === date);
+      if (traded) {
+        pnl += traded.pnl;
+        base += traded.base;
+      } else if (covers(span, date)) {
+        const deposits = onDay(flows, date).map(signedAmount).filter((amount) => amount > 0);
+        base += capital.filter((p) => p.date < date).at(-1)!.value + sumBy(deposits, (amount) => amount);
+      }
+    }
+    return { date, pnl: roundCents(pnl), base: roundCents(base), value: roundCents(pnl) / roundCents(base) };
+  });
+}
+
+/** Null when no account has a usable base. */
+export function portfolioDailyReturns(accounts: readonly Account[], data: AccountRecords): DailyReturn[] | null {
+  const members = membersOf(accounts, data);
+  return members.length ? combine(members) : null;
+}
+
+export const dailyReturns = (account: Account, data: AccountRecords): DailyReturn[] | null => portfolioDailyReturns([account], data);
+
+/**
+ * Combined balance of the accounts that have one, after each active day. Every account counts from its first day, so an account that
+ * joins raises the line. Null when no account has a balance.
+ */
+export function portfolioBalance(accounts: readonly Account[], data: AccountRecords): { points: DatedValue[]; covered: number; on: (date: string) => number | null } | null {
+  const known = accounts.flatMap((account) => {
+    const [history, span] = [balanceHistory(account, data), atWork(account, data)];
+    return history ? [{ history, span: span ?? { from: account.observedAt?.slice(0, 10) ?? "9999-12-31" } }] : [];
+  });
+  if (!known.length) return null;
+  const on = (date: string) => {
+    const counted = known.filter(({ span }) => covers(span, date));
+    return counted.length ? sumBy(counted, ({ history }) => valueOn(history.points, date) ?? history.opening) : null;
+  };
+  const points = datesOf(known.flatMap(({ history }) => history.points)).map((date) => ({ date, value: on(date)! }));
+  return { points, covered: known.length, on };
+}
 
 /** Growth in percent after each trading day, starting from zero. */
 export function growthCurve(returns: readonly DailyReturn[]): DatedValue[] {
@@ -156,18 +229,24 @@ export interface AccountReturns {
   variability: number | null;
   /** Mean ÷ deviation of daily returns. Not annualized, no risk-free rate. */
   sharpe: number | null;
+  /** Accounts with trades in the range, and how many of them have a base. The P&L of the others is not in the percentages. */
+  coverage: { covered: number; count: number };
 }
 
-/** Every return metric of one account in a range. Null when the account has no usable base. */
-export function accountReturns(account: Account, data: AccountRecords, range: DateRange = {}): AccountReturns | null {
-  const history = returnHistory(account, data);
-  if (!history) return null;
-  const returns = inRange(history.returns, range);
+/** Every return metric of one account, or of several as one portfolio, in a range. Null when none has a usable base. */
+export function portfolioReturns(accounts: readonly Account[], data: AccountRecords, range: DateRange = {}): AccountReturns | null {
+  const members = membersOf(accounts, data);
+  if (!members.length) return null;
+  const returns = inRange(combine(members), range);
   const gain = gainOf(returns);
   const net = sumBy(returns, (r) => r.pnl);
-  const carried = history.capital.filter((p) => !p.date || (range.from !== undefined && p.date < range.from)).at(-1)!.value;
-  const deposits = sumBy(inRange(history.flows, range), (r) => Math.max(0, signedAmount(r)));
-  const capital = isProp(account) ? account.size! : carried + deposits;
+  const present = members.filter(({ span }) => (!range.to || span.from <= range.to) && (!span.to || !range.from || span.to >= range.from));
+  const capital = sumBy(present, ({ account, capital: values, flows }) => {
+    if (isProp(account)) return account.size!;
+    const carried = values.filter((p) => !p.date || (range.from !== undefined && p.date < range.from)).at(-1)!.value;
+    return carried + sumBy(inRange(flows, range), (r) => Math.max(0, signedAmount(r)));
+  });
+  const traded = new Set(inRange(data.trades, range).map((t) => t.account));
   const values = returns.map((r) => r.value * 100);
   const mean = values.reduce((sum, v) => sum + v, 0) / (values.length || 1);
   const deviation = Math.sqrt(values.reduce((sum, v) => sum + (v - mean) ** 2, 0) / Math.max(1, values.length - 1));
@@ -181,5 +260,11 @@ export function accountReturns(account: Account, data: AccountRecords, range: Da
     growth: growthCurve(returns),
     variability: enough ? deviation : null,
     sharpe: enough && deviation > 0 ? mean / deviation : null,
+    coverage: {
+      covered: members.filter((m) => traded.has(m.account.id)).length,
+      count: accounts.filter((a) => traded.has(a.id)).length,
+    },
   };
 }
+
+export const accountReturns = (account: Account, data: AccountRecords, range: DateRange = {}) => portfolioReturns([account], data, range);

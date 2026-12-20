@@ -19,6 +19,10 @@ export interface Account {
   server: string;
   platform: "MT5";
   observedAt: string | null;
+  /** First day the account's capital was available. Absent: its first recorded trade or transfer. */
+  openedOn?: string | null;
+  /** Balance in USD before the first recorded trade or transfer. Used when there is no balance snapshot. */
+  openingBalance?: number | null;
   /** Date the owner added the account. Absent on synthetic fixtures. */
   addedAt?: string;
   /** Date the owner archived the account. Its history still counts; it only leaves the lists used for new work. */
@@ -55,13 +59,22 @@ export interface Trade {
   swap?: number;
   /** Owner-entered USD risk at entry, above zero. Missing risk means realized R is N/A. */
   initialRisk?: number | null;
-  /** Owner-entered planned reward per 1 of risk, e.g. 2 for 1:2. A plan only; never aggregated. */
+  /** Owner-entered planned reward per 1 of risk, e.g. 2 for 1:2. A plan only; averaged, never summed. */
   plannedRr?: number | null;
+  /** Planned USD amounts behind the ratio. They never replace the initial risk or the actual result. */
+  plannedRisk?: number | null;
+  plannedReward?: number | null;
+  /** Result of the source record, when the owner corrected `net`. */
+  recordedNet?: number;
 }
 
 export interface TradeRisk {
   initialRisk: number | null;
   plannedRr: number | null;
+  plannedRisk?: number | null;
+  plannedReward?: number | null;
+  /** Owner's correction of the net realized P&L, after costs. Absent: the recorded result counts. */
+  net?: number | null;
 }
 
 /** Trade id -> owner-entered risk. */

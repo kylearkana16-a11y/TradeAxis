@@ -33,6 +33,7 @@ reference; existing functionality and financial calculations stay authoritative.
 | P1-P2K.9 | Monthly analytics | Complete |
 | P1-P2K.10 | Financial reports and expense analytics | Complete |
 | P1-P2K.11 | Final integration and regression closeout | Complete |
+| P1-P2K.12 | Analytics completeness, portfolio scopes, realized R and planned RR corrections | Complete, awaiting owner review |
 
 Each phase starts only when the owner authorizes it. Details: `docs/frontend-progress.md`.
 

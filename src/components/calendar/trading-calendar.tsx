@@ -8,7 +8,7 @@ import { NativeSelect, type SelectOption } from "@/components/ui/native-select";
 import { monthWeeks, type CalendarWeek, type MonthTotals, type SpanResult } from "@/lib/analytics/calendar";
 import { DEMO_TODAY, isoDate, monthLayout, monthTitle, shortDate, WEEKDAYS } from "@/lib/dates";
 import { isPartialR, type RSummary } from "@/lib/finance/r-multiple";
-import { formatGain, formatR, formatUsd, plural, toneOf } from "@/lib/format";
+import { formatGain, formatNumber, formatR, formatUsd, plural, toneOf } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { setResultDisplay, useUi, type ResultDisplay } from "@/state/ui-store";
 
@@ -58,8 +58,24 @@ export const CellNote = ({ className, children }: { className?: string; children
   <span className={cn("calendar-note", className)}>{children}</span>
 );
 
+/** Figures a weekly total adds to the chosen display. A missing one is left out, because the display itself already explains it. */
+const otherFigures = ({ stats: { net, r }, gain }: SpanResult, display: ResultDisplay): string[] =>
+  [
+    !usesUsd(display) && formatUsd(net, true),
+    !usesR(display) && r.total !== null && formatR(r.total),
+    display !== "gain" && gain !== null && `${formatGain(gain)} gain`,
+  ].filter((text) => text !== false);
+
+interface TradingResultProps {
+  result: SpanResult;
+  display: ResultDisplay;
+  prefix?: string;
+  /** A weekly total: shows P&L, R and gain together, led by the chosen display. */
+  week?: boolean;
+}
+
 /** Trading result of a day or a week in the chosen display, with the trade count. Incomplete R is always marked. */
-export function TradingResult({ result, display, prefix }: { result: SpanResult; display: ResultDisplay; prefix?: string }) {
+export function TradingResult({ result, display, prefix, week }: TradingResultProps) {
   const { net, count, r } = result.stats;
   if (!count) return null;
   return (
@@ -67,8 +83,9 @@ export function TradingResult({ result, display, prefix }: { result: SpanResult;
       {usesUsd(display) && <CellAmount value={net} prefix={prefix} />}
       {usesR(display) && <Amount value={r.total}>{formatR(r.total)}</Amount>}
       {display === "gain" && <Amount value={result.gain}>{formatGain(result.gain)}</Amount>}
+      {week && otherFigures(result, display).map((text) => <CellNote key={text}>{text}</CellNote>)}
       <CellNote>{plural(count, "trade")}</CellNote>
-      {usesR(display) && r.total !== null && isPartialR(r) && <CellNote>{`R: ${r.covered} of ${r.count}`}</CellNote>}
+      {(usesR(display) || week) && r.total !== null && isPartialR(r) && <CellNote>{`R: ${r.covered} of ${r.count}`}</CellNote>}
     </>
   );
 }
@@ -88,13 +105,15 @@ const TONES: Record<DayTone, string> = {
 };
 
 /** Spoken result of a trading day or week, always exact. */
-export function tradingText({ stats: { net, count, r }, gain }: SpanResult, display: ResultDisplay): string {
+export function tradingText(result: SpanResult, display: ResultDisplay, week = false): string {
+  const { stats: { net, count, r }, gain } = result;
   if (!count) return "";
   const coverage = r.total !== null && isPartialR(r) ? ` from ${r.covered} of ${count} trades` : "";
   return [
     usesUsd(display) && formatUsd(net, true),
     usesR(display) && `${formatR(r.total)} realized R${coverage}`,
     display === "gain" && `${formatGain(gain)} gain`,
+    ...(week ? otherFigures(result, display) : []),
     plural(count, "trade"),
   ]
     .filter(Boolean)
@@ -110,30 +129,38 @@ export function SummaryItem({ label, tone, children }: { label: string; tone?: s
   );
 }
 
-/** Month totals of the closed trades shown. The winning and losing boxes follow the display. */
-export function TradingSummary({ totals, display }: { totals: MonthTotals; display: ResultDisplay }) {
+interface SummaryBox {
+  label: string;
+  value: ReactNode;
+  tone?: string;
+}
+
+/** Month totals of the closed trades shown. The boxes follow the display, and a figure the scope cannot have is left out. */
+export function TradingSummary({ totals, display, gainSupported }: { totals: MonthTotals; display: ResultDisplay; gainSupported: boolean }) {
   const { stats, gain, winR, lossR, days } = totals;
-  const { r, net, count, grossProfit, grossLoss } = stats;
-  const inR = display === "r";
-  const won = inR ? winR.total : count ? grossProfit : null;
-  const lost = inR ? lossR.total : count ? grossLoss : null;
-  const show = (value: number | null) => (!count ? "—" : inR ? formatR(value) : formatUsd(value, true));
-  return (
-    <>
-      <SummaryItem label="Winning trades" tone={toneOf(won)}>{show(won)}</SummaryItem>
-      <SummaryItem label="Losing trades" tone={toneOf(lost)}>{show(lost)}</SummaryItem>
-      <SummaryItem label="Net P&L" tone={toneOf(net)}>{count ? formatUsd(net, true) : "—"}</SummaryItem>
-      <SummaryItem label={r.total !== null && isPartialR(r) ? `Realized R (${r.covered} of ${r.count})` : "Realized R"} tone={toneOf(r.total)}>
-        {formatR(r.total)}
-      </SummaryItem>
-      <SummaryItem label="Monthly gain" tone={toneOf(gain)}>{formatGain(gain)}</SummaryItem>
-      <SummaryItem label="Trading days">{days.trading}</SummaryItem>
-      <SummaryItem label="Winning days">{days.winning}</SummaryItem>
-      <SummaryItem label="Losing days">{days.losing}</SummaryItem>
-      <SummaryItem label="Breakeven days">{days.breakEven}</SummaryItem>
-      <SummaryItem label="Closed trades">{count}</SummaryItem>
-    </>
-  );
+  const { r, net, count, grossProfit, grossLoss, plannedRr } = stats;
+  const usd = (label: string, value: number): SummaryBox => ({ label, value: count ? formatUsd(value, true) : "—", tone: toneOf(value) });
+  const inR = (label: string, value: number | null): SummaryBox => ({ label, value: formatR(value), tone: toneOf(value) });
+  const partial = r.total !== null && isPartialR(r);
+  const boxes: (SummaryBox | false)[] = [
+    ...(usesUsd(display) ? [usd("Winning trades", grossProfit), usd("Losing trades", grossLoss)] : []),
+    usesUsd(display) || display === "gain" ? usd("Net P&L", net) : false,
+    ...(usesR(display) ? [inR("Winning R", winR.total), inR("Losing R", lossR.total)] : []),
+    display !== "gain" && inR(partial && !usesR(display) ? `Realized R (${r.covered} of ${r.count})` : "Realized R", r.total),
+    ...(usesR(display)
+      ? [
+          { label: "Average planned RR", value: plannedRr.average === null ? "N/A" : `1:${formatNumber(plannedRr.average)}` },
+          { label: "Trades with risk", value: `${r.covered} of ${r.count}` },
+        ]
+      : []),
+    gainSupported && display !== "r" && { label: "Monthly gain", value: formatGain(gain), tone: toneOf(gain) },
+    { label: "Trading days", value: days.trading },
+    { label: "Winning days", value: days.winning },
+    { label: "Losing days", value: days.losing },
+    days.breakEven > 0 && { label: "Breakeven days", value: days.breakEven },
+    { label: "Closed trades", value: count },
+  ];
+  return boxes.map((box) => box && <SummaryItem key={box.label} label={box.label} tone={box.tone}>{box.value}</SummaryItem>);
 }
 
 const coverageText = (r: RSummary) =>
@@ -251,7 +278,7 @@ export function TradingCalendar({ year, month, onMoveMonth, controls, summary, n
       <div className="overflow-hidden rounded-lg border border-border">
         <dl
           aria-label={`Monthly summary, ${title}`}
-          className="calendar-summary -mt-px mb-0 -ml-px grid grid-cols-2 min-[601px]:grid-cols-5 max-[600px]:[&>:last-child:nth-child(odd)]:col-span-2"
+          className="calendar-summary -mt-px mb-0 -ml-px flex flex-wrap [&>*]:grow [&>*]:basis-[45%] min-[601px]:[&>*]:basis-[19%]"
         >
           {summary}
         </dl>

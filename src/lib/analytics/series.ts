@@ -1,10 +1,12 @@
 import type { CashRecord, Trade } from "@/lib/domain/types";
 import { BASE_CURRENCY, currencyOf, signedAmount } from "@/lib/finance/cash";
 import { sumBy } from "@/lib/finance/money";
+import { financialSummary, marginCurve } from "@/lib/finance/summary";
 import { cumulativeByDate, START } from "@/lib/finance/trading";
+import { plural } from "@/lib/format";
 import { UNAVAILABLE } from "./availability";
 import type { Analysis } from "./query";
-import { balanceHistory, inRange, type DateRange } from "./returns";
+import { inRange, portfolioBalance, type DateRange } from "./returns";
 
 export type ChartMetric = "growth" | "balance" | "equity" | "profit" | "profitMargin" | "pnl" | "cash" | "drawdown" | "margin";
 
@@ -44,6 +46,8 @@ interface ChartInput {
   range: DateRange;
   /** Cash records in view, and what their running total means. */
   cash: { records: readonly CashRecord[]; description: string; signed: boolean };
+  /** Why the scope has no business profit margin. Absent: the margin of the cash records in view. */
+  noMargin?: string;
 }
 
 const led = (points: readonly { date: string; value: number }[]) => ({
@@ -52,8 +56,11 @@ const led = (points: readonly { date: string; value: number }[]) => ({
 });
 
 /** The one builder of performance charts. Every page asks it for a metric, so a figure looks the same everywhere. */
-export function chartSeries(metric: ChartMetric, { analysis, data, range, cash }: ChartInput): ChartSeries {
-  const { trades, returns, account, unavailable } = analysis;
+export function chartSeries(metric: ChartMetric, { analysis, data, range, cash, noMargin = UNAVAILABLE.marginAccount }: ChartInput): ChartSeries {
+  const { trades, returns, accounts, unavailable } = analysis;
+  const split = unavailable === "tradeFilter";
+  const combined = accounts.length > 1;
+  const partial = returns && returns.coverage.covered < returns.coverage.count ? ` · ${returns.coverage.covered} of ${returns.coverage.count} accounts have a base` : "";
   const base: ChartSeries = { metric, description: "", unit: "usd", dates: [], values: [], value: null, signed: false, fromZero: true };
   const missing = (description: string, reason: string, unit: ChartSeries["unit"] = "usd"): ChartSeries => ({ ...base, description, unit, unavailable: reason });
   const net = analysis.stats.count ? analysis.stats.net : null;
@@ -67,12 +74,15 @@ export function chartSeries(metric: ChartMetric, { analysis, data, range, cash }
       return { ...base, description: "Net realized result of each trading day", dates: days, values, value: net, signed: true };
     }
     case "cash": {
+      if (split) return missing(cash.description, UNAVAILABLE.cashSplit);
       const counted = cash.records.filter((r) => currencyOf(r) === BASE_CURRENCY);
       const value = counted.length ? sumBy(counted, signedAmount) : null;
       return { ...base, description: cash.description, ...led(cumulativeByDate(counted, signedAmount)), value, signed: cash.signed };
     }
     case "growth": {
-      const description = "Cash-flow-adjusted gain, chain-linked by trading day";
+      const description = combined
+        ? `Realized growth on combined trading capital, adjusted for cash flow. Not equity growth or owned capital${partial}`
+        : "Realized growth on closed trades, adjusted for cash flow. Not equity growth";
       if (!returns) return missing(description, UNAVAILABLE[unavailable ?? "noBase"], "percent");
       return { ...base, description, unit: "percent", ...led(returns.growth), value: returns.gain, signed: true };
     }
@@ -82,17 +92,26 @@ export function chartSeries(metric: ChartMetric, { analysis, data, range, cash }
       return { ...base, description, unit: "percent", ...led(returns.drawdown?.series ?? []), value: returns.drawdown?.max ?? null };
     }
     case "balance": {
-      const description = "Derived from the latest balance snapshot and recorded activity";
-      if (!account) return missing(description, "Select one account. Allocations and personal balances are not added up.");
-      const points = inRange(balanceHistory(account, data)?.points ?? [], range);
-      if (!balanceHistory(account, data)) return missing(description, UNAVAILABLE.noBase);
+      if (split) return missing("Account balance after each active day", UNAVAILABLE.tradeFilter);
+      const balance = portfolioBalance(accounts, data);
+      if (!balance) return missing("Account balance after each active day", UNAVAILABLE.noBalance);
+      const description = combined
+        ? `Combined balance of ${balance.covered} of ${plural(accounts.length, "account")}, each from its first day. Firm-funded balances are not owned capital`
+        : "Derived from the latest balance snapshot and recorded activity";
+      const points = inRange(balance.points, range);
       return { ...base, description, dates: points.map((p) => p.date), values: points.map((p) => p.value), value: points.at(-1)?.value ?? null, fromZero: false };
     }
     case "equity":
       return missing("Account equity over time", UNAVAILABLE.equity);
     case "margin":
       return missing("Broker margin in use over time", UNAVAILABLE.margin);
-    case "profitMargin":
-      return missing("Profit relative to an agreed base", UNAVAILABLE.profitMargin, "percent");
+    case "profitMargin": {
+      const description = "Business margin to date: net financial result ÷ received payouts. Not trading or broker margin";
+      if (split) return missing(description, UNAVAILABLE.cashSplit, "percent");
+      if (noMargin) return missing(description, noMargin, "percent");
+      const points = marginCurve(cash.records);
+      if (!points.length) return missing(description, UNAVAILABLE.noIncome, "percent");
+      return { ...base, description, unit: "percent", dates: points.map((p) => p.date), values: points.map((p) => p.value), value: financialSummary(cash.records).margin, signed: true };
+    }
   }
 }

@@ -5,7 +5,8 @@ import { Tabs } from "@/components/common/primitives";
 import { NativeSelect } from "@/components/ui/native-select";
 import { UNAVAILABLE } from "@/lib/analytics/availability";
 import { monthTotals, monthWeeks, spanResult, type SpanResult } from "@/lib/analytics/calendar";
-import { dailyReturns } from "@/lib/analytics/returns";
+import { UNASSIGNED } from "@/lib/analytics/query";
+import { portfolioDailyReturns } from "@/lib/analytics/returns";
 import type { AccountScope } from "@/lib/domain/types";
 import { activityFor, type Activity } from "@/lib/finance/activity";
 import { accountsInScope, scopeLabel } from "@/lib/finance/scope";
@@ -75,36 +76,38 @@ function CashSummary({ activity: { prop, live, overhead } }: { activity: Activit
 interface ActivityCalendarProps {
   scope: AccountScope;
   showScopeFilter?: boolean;
+  /** "all", "unassigned" or a strategy id. Trades count by their own tag; cash has no strategy and keeps the account scope. */
+  strategyId?: string;
   /** Month chosen by the page. Without it the calendars share one visible month. */
   visible?: { year: number; month: number; onMove: (delta: number) => void };
 }
 
 /** Trading and cash activity of the accounts in scope. */
-export function ActivityCalendar({ scope, showScopeFilter, visible }: ActivityCalendarProps) {
+export function ActivityCalendar({ scope, showScopeFilter, strategyId = "all", visible }: ActivityCalendarProps) {
   const { calendarMode: mode, resultDisplay: display, ...shared } = useUi();
   const { year, month } = visible ?? shared;
-  const workspace = useWorkspace();
+  const records = useWorkspace();
+  const split = strategyId !== "all";
+  const workspace = split ? { ...records, trades: records.trades.filter((t) => (t.strategyId ?? UNASSIGNED) === strategyId) } : records;
   const open = useOpen();
   const scopeName = scopeLabel(workspace.accounts, scope);
   const weeks = monthWeeks(year, month);
   const range = { from: weeks[0].from, to: weeks[weeks.length - 1].to };
   const monthActivity = activityFor(range, scope, workspace);
-  // Percentage gains exist for one account at a time.
-  const accounts = accountsInScope(workspace.accounts, scope);
-  const returns = accounts.length === 1 ? dailyReturns(accounts[0], workspace) : null;
+  const returns = split ? null : portfolioDailyReturns(accountsInScope(workspace.accounts, scope), workspace);
   const totals = monthTotals(monthActivity.trades, returns, range);
-  const noGain = returns ? null : UNAVAILABLE[accounts.length === 1 ? "noBase" : "multiAccount"];
+  const noGain = returns ? null : UNAVAILABLE[split ? "tradeFilter" : "noBase"];
   const trading = mode !== "cash";
   const cash = mode !== "trading";
-  const cell = (activity: Activity, result: SpanResult, empty: string): CalendarCell => ({
+  const cell = (activity: Activity, result: SpanResult, empty: string, week = false): CalendarCell => ({
     tone: trading ? tradingTone(result, display) : dayTone(activity.has.prop, activity.prop.net),
     label:
-      [trading && tradingText(result, display), cash && activity.has.prop && `${formatUsd(activity.prop.net, true)} prop cash`]
+      [trading && tradingText(result, display, week), cash && activity.has.prop && `${formatUsd(activity.prop.net, true)} prop cash`]
         .filter(Boolean)
         .join("; ") || empty,
     content: (
       <>
-        {trading && <TradingResult result={result} display={display} prefix={cash ? "P&L" : undefined} />}
+        {trading && <TradingResult result={result} display={display} prefix={cash ? "P&L" : undefined} week={week} />}
         {cash && <CashResult activity={activity} prefix={trading ? "Cash" : undefined} />}
       </>
     ),
@@ -138,7 +141,7 @@ export function ActivityCalendar({ scope, showScopeFilter, visible }: ActivityCa
       }
       summary={
         <>
-          {trading && <TradingSummary totals={totals} display={display} />}
+          {trading && <TradingSummary totals={totals} display={display} gainSupported={returns !== null} />}
           {cash && <CashSummary activity={monthActivity} />}
         </>
       }
@@ -146,9 +149,9 @@ export function ActivityCalendar({ scope, showScopeFilter, visible }: ActivityCa
       renderWeek={(week) => {
         const activity = activityFor(week, scope, workspace);
         const result = spanResult(activity.trades, returns, week);
-        return cell(activity, result, "no activity");
+        return cell(activity, result, "no activity", true);
       }}
-      onOpenDay={(date) => open.day(date, scope)}
+      onOpenDay={(date) => open.day(date, scope, strategyId)}
       renderDay={(date) => {
         const activity = activityFor(date, scope, workspace);
         const day = cell(activity, spanResult(activity.trades, returns, { from: date, to: date }), "");

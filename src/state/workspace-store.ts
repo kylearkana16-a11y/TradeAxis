@@ -3,6 +3,7 @@ import type { Account, CashRecord, Certificate, Goal, JournalEntry, Settlement, 
 import { accountLinks, sameLinks, type AccountLinks } from "@/lib/accounts/account-links";
 import { cascadeDelete, dropDeleted, sampleCash } from "@/lib/accounts/delete-account";
 import type { AccountEdit } from "@/lib/accounts/edit-account";
+import { UNASSIGNED } from "@/lib/analytics/query";
 import { DEMO_TODAY } from "@/lib/dates";
 import { attributeTrades, defaultAssignments } from "@/lib/finance/attribution";
 import { applyTradeRisks } from "@/lib/finance/r-multiple";
@@ -78,6 +79,17 @@ export function useWorkspace() {
 }
 
 export type Workspace = ReturnType<typeof useWorkspace>;
+
+/** The workspace with the trades of one strategy, for pages opened from a strategy scope. An unknown strategy shows everything. */
+export function useTaggedWorkspace(requested: string | null) {
+  const workspace = useWorkspace();
+  return useMemo(() => {
+    const strategy = requested === UNASSIGNED ? "Unassigned" : workspace.strategies.find((s) => s.id === requested)?.name;
+    if (!strategy || !requested) return { workspace, strategy: "", strategyId: "all" };
+    const trades = workspace.trades.filter((t) => (t.strategyId ?? UNASSIGNED) === requested);
+    return { workspace: { ...workspace, trades }, strategy, strategyId: requested };
+  }, [workspace, requested]);
+}
 
 export const emptyJournal: JournalEntry = { notes: "", lesson: "", images: [] };
 

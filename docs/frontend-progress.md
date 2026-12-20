@@ -204,7 +204,7 @@ them against V13 in the phase that first uses them.
 - Calendar amounts are 10.5px on phones, so that they fit seven columns. Open lists of native selects keep the system scrollbar.
 - The CSS minifier moves a `font` shorthand after `font-variant-*` in the same rule, which resets it. `shell.css` restates
   `tabular-nums` for this reason.
-- Realized R reads N/A until an initial risk is entered on a trade. The synthetic trades have none, and it is never estimated.
+- Realized R covers only trades with an initial risk. A few sample trades have none on purpose, so partial coverage stays visible.
 - Strategies cannot be archived or deleted; V13 has neither. Recommendation: `docs/strategy-lifecycle.md`.
 - A settlement cannot be undone or edited in the preview.
 - Temporary file storage: certificates, screenshots and imported trades share about 5 MB of browser storage. Files are base64

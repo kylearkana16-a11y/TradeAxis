@@ -2,11 +2,13 @@ import { DEMO_TODAY, isoDate, monthLayout } from "@/lib/dates";
 import type { Account, AccountScope, CashRecord, Trade } from "@/lib/domain/types";
 import { currencyOf, BASE_CURRENCY, signedAmount } from "@/lib/finance/cash";
 import { sumBy } from "@/lib/finance/money";
-import { cashFlowOf, type FinanceType } from "@/lib/finance/overview";
-import { cashInScope } from "@/lib/finance/scope";
+import { cashFlowOf, marginGap, type FinanceType } from "@/lib/finance/overview";
+import { accountsInScope, cashInScope } from "@/lib/finance/scope";
 import { financialSummary } from "@/lib/finance/summary";
 import { UNAVAILABLE } from "./availability";
-import { analyze } from "./query";
+import { tradeStats } from "@/lib/finance/trading";
+import { queryTrades } from "./query";
+import { gainOf, inRange, portfolioBalance, portfolioDailyReturns } from "./returns";
 
 export const MONTHLY_METRICS = {
   gain: "Gain %",
@@ -14,8 +16,11 @@ export const MONTHLY_METRICS = {
   r: "Realized R",
   count: "Closed trades",
   winRate: "Win rate",
+  profitFactor: "Profit factor",
+  balance: "Month-end balance",
   expenses: "Expenses",
   cash: "Cash flow",
+  margin: "Profit margin",
 } as const;
 export type MonthlyMetric = keyof typeof MONTHLY_METRICS;
 
@@ -36,7 +41,12 @@ interface MonthlyInput {
   scope: AccountScope;
   /** Decides what "cash flow" means, as on the Overview cards. */
   type: FinanceType;
+  /** "all", "unassigned" or a strategy id. */
+  strategyId?: string;
 }
+
+const CASH_METRICS: readonly MonthlyMetric[] = ["expenses", "cash", "margin"];
+const splitsStrategy = ({ strategyId = "all" }: MonthlyInput) => strategyId !== "all";
 
 export const monthRange = (month: string) => {
   const [year, index] = month.split("-").map(Number);
@@ -53,37 +63,65 @@ export function parseMonth(value: string): { year: number; month: number } | nul
 export const recordYears = (records: readonly { date: string }[], today = DEMO_TODAY): number[] =>
   [...new Set([today, ...records.map((r) => r.date)].map((d) => Number(d.slice(0, 4))))].sort((a, b) => b - a);
 
-/** One metric for the twelve months of a year, from the same functions as the cards, the calendar and the reports. */
+/** One metric for the twelve months of a year, from the same functions as the cards, the charts, the calendar and the reports. */
 export function monthlyValues(metric: MonthlyMetric, year: number, input: MonthlyInput, today = DEMO_TODAY): MonthValue[] {
-  const { accounts, scope, type } = input;
-  const scopedCash = cashInScope(input.cash, accounts, scope);
+  const valueOf = monthlyReader(metric, input, today);
   return Array.from({ length: 12 }, (_, index) => {
     const range = { from: isoDate(year, index, 1), to: isoDate(year, index, monthLayout(year, index).days) };
     const name = new Date(year, index, 1).toLocaleString("en-US", { month: "short" });
-    const month = { id: range.from.slice(0, 7), name, future: range.from > today };
-    if (month.future) return { ...month, value: null };
-    if (metric === "expenses" || metric === "cash") {
-      const records = scopedCash.filter((r) => r.date >= range.from && r.date <= range.to);
-      const moved = cashFlowOf(type, records).filter((r) => currencyOf(r) === BASE_CURRENCY);
-      if (metric === "cash") return { ...month, value: moved.length ? sumBy(moved, signedAmount) : null };
-      const { expenses } = financialSummary(records);
-      return { ...month, value: expenses || null };
-    }
-    const { stats, returns } = analyze(input, { scope, ...range });
-    if (!stats.count) return { ...month, value: null };
-    const values = { gain: returns?.gain ?? null, net: stats.net, r: stats.r.total, count: stats.count, winRate: stats.winRate };
-    return { ...month, value: values[metric] };
+    const future = range.from > today;
+    return { id: range.from.slice(0, 7), name, future, value: future ? null : valueOf(range) };
   });
 }
 
-/** Why a whole year has no value, when records exist but do not support the metric. */
-export function monthlyGap(metric: MonthlyMetric, { accounts, trades, cash, scope }: MonthlyInput): string {
-  if (metric === "gain") {
-    const { unavailable, stats } = analyze({ accounts, trades, cash }, { scope });
-    if (unavailable) return UNAVAILABLE[unavailable];
-    if (!stats.count) return UNAVAILABLE.noTrades;
+type MonthReader = (range: { from: string; to: string }) => number | null;
+
+/** Collects the records in scope once, then reads the metric month by month. */
+function monthlyReader(metric: MonthlyMetric, input: MonthlyInput, today: string): MonthReader {
+  const { accounts, scope, type, strategyId } = input;
+  const split = splitsStrategy(input);
+  if (CASH_METRICS.includes(metric)) {
+    if (split || (metric === "margin" && marginGap(type, scope))) return () => null;
+    const scoped = cashInScope(input.cash, accounts, scope);
+    return (range) => {
+      const records = inRange(scoped, range);
+      if (metric === "expenses") return financialSummary(records).expenses || null;
+      const moved = cashFlowOf(type, records).filter((r) => currencyOf(r) === BASE_CURRENCY);
+      if (metric === "margin") return financialSummary(moved).margin;
+      return moved.length ? sumBy(moved, signedAmount) : null;
+    };
   }
-  if (metric === "r") return UNAVAILABLE.risk;
-  return metric === "expenses" || metric === "cash" ? "No settled records in this year." : "No closed trades in this year.";
+  const shown = accountsInScope(accounts, scope);
+  if (metric === "balance") {
+    const balance = split ? null : portfolioBalance(shown, input);
+    // The current month shows the balance so far.
+    return ({ to }) => balance?.on(to < today ? to : today) ?? null;
+  }
+  if (metric === "gain") {
+    const returns = split ? null : portfolioDailyReturns(shown, input);
+    return (range) => returns && gainOf(inRange(returns, range));
+  }
+  const trades = queryTrades(input, { scope, strategyId });
+  return (range) => {
+    const stats = tradeStats(inRange(trades, range));
+    if (!stats.count) return null;
+    return { net: stats.net, r: stats.r.total, count: stats.count, winRate: stats.winRate, profitFactor: stats.profitFactor }[metric as "net"];
+  };
 }
 
+/** Why a whole year has no value, when records exist but do not support the metric. */
+export function monthlyGap(metric: MonthlyMetric, input: MonthlyInput): string {
+  const { accounts, scope, type } = input;
+  if (splitsStrategy(input)) {
+    if (CASH_METRICS.includes(metric)) return UNAVAILABLE.cashSplit;
+    if (metric === "gain" || metric === "balance") return UNAVAILABLE.tradeFilter;
+  }
+  if (metric === "margin") return marginGap(type, scope) || "No payout received in this year.";
+  if (CASH_METRICS.includes(metric)) return "No settled records in this year.";
+  const shown = accountsInScope(accounts, scope);
+  if (metric === "gain" && shown.length && !portfolioDailyReturns(shown, input)) return UNAVAILABLE.noBase;
+  if (metric === "balance") return portfolioBalance(shown, input) ? "No balance on record in this year." : UNAVAILABLE.noBalance;
+  if (metric === "r") return UNAVAILABLE.risk;
+  if (metric === "profitFactor") return "No closed trades in this year, or no losing trade to compare with.";
+  return "No closed trades in this year.";
+}

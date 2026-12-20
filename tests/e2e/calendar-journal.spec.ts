@@ -94,7 +94,7 @@ test("journal filters and search keep their state across a trade visit", async (
   await expect(rows(page)).toHaveCount(1);
   await rows(page).getByRole("button").click();
   await expect(title(page)).toHaveText("XAUUSD · T-1001");
-  await expect(metrics(page)).toHaveText(["+$180.00", "+$183.20", "$3.20", "N/A"]);
+  await expect(metrics(page)).toHaveText(["+$180.00", "+$183.20", "$3.20", "+2.16R"]);
   await page.getByRole("link", { name: "Back to trade history" }).click();
   await expect(page.getByLabel("Search trades")).toHaveValue("t-1001");
   await page.getByLabel("Has images").check();

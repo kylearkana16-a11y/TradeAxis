@@ -12,7 +12,7 @@ import type { Account, Trade } from "@/lib/domain/types";
 import { isAssigned, strategyName } from "@/lib/finance/attribution";
 import { roundCents } from "@/lib/finance/money";
 import { realizedR } from "@/lib/finance/r-multiple";
-import { formatR, formatUsd, toneOf } from "@/lib/format";
+import { formatNumber, formatR, formatUsd, toneOf } from "@/lib/format";
 import { MAX_IMAGES, readTradeImages } from "@/lib/journal";
 import { safeReturnPath } from "@/state/use-open";
 import { useQueryState } from "@/state/use-query-state";
@@ -217,6 +217,10 @@ function StrategyEditor({ trade, account, saveNotes }: { trade: Trade; account: 
   );
 }
 
+/** Two prices, or "Not supplied" when the source has neither. */
+const pair = (a: number | undefined, b: number | undefined) =>
+  a === undefined && b === undefined ? "Not supplied" : [a, b].map((v) => v?.toLocaleString("en-US", { maximumFractionDigits: 5 }) ?? "—").join(" / ");
+
 function ExecutionDetails({ trade, account }: { trade: Trade; account: Account }) {
   const { strategies } = useWorkspace();
   return (
@@ -228,8 +232,9 @@ function ExecutionDetails({ trade, account }: { trade: Trade; account: Account }
       <StatLine label="Direction" value={trade.direction} />
       <StatLine label="Strategy" value={strategyName(strategies, trade.strategyId)} />
       <StatLine label="Symbol" value={trade.symbol} />
-      <StatLine label="Entry / exit price" value="Not supplied" />
-      <StatLine label="Lot size" value="Not supplied" />
+      <StatLine label="Entry / exit price" value={pair(trade.entryPrice, trade.exitPrice)} />
+      <StatLine label="Stop loss / take profit" value={pair(trade.stopLoss, trade.takeProfit)} />
+      <StatLine label="Lot size" value={trade.lots === undefined ? "Not supplied" : formatNumber(trade.lots)} />
       <StatLine label="Source" value={trade.ticket ? "CSV import · not verified" : "Synthetic data"} />
     </Card>
   );

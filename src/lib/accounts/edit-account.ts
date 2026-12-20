@@ -1,4 +1,5 @@
 import { isProp, type Account, type AccountStatus } from "@/lib/domain/types";
+import { DEMO_TODAY, isValidIsoDate } from "@/lib/dates";
 import { parseCents } from "@/lib/finance/money";
 import { initials } from "./manual-account";
 
@@ -14,10 +15,14 @@ export interface AccountEditInput {
   /** Prop accounts only. */
   stage: string;
   size: string;
+  /** Optional. Absent keeps the account's value, empty clears it. */
+  openedOn?: string;
+  openingBalance?: string;
 }
 
 /** Identity fields an owner may correct. Balance and equity are snapshots, and the prop or live type decides how records are counted. */
-export type AccountEdit = Pick<Account, "name" | "broker" | "code" | "label" | "login" | "server" | "status" | "type" | "size">;
+export type AccountEdit = Pick<Account, "name" | "broker" | "code" | "label" | "login" | "server" | "status" | "type" | "size"> &
+  Pick<Account, "openedOn" | "openingBalance">;
 
 export function buildAccountEdit(
   input: AccountEditInput,
@@ -36,6 +41,10 @@ export function buildAccountEdit(
   if (existing.some((a) => a.id !== account.id && a.login === login && a.server.toLowerCase() === server.toLowerCase())) {
     return { error: "A matching MT5 account number and server already exists." };
   }
+  const { openedOn, openingBalance } = input;
+  const opening = openingBalance ? parseCents(openingBalance) : null;
+  if (openingBalance && opening === null) return { error: "Opening balance must be a USD amount, with two decimals maximum." };
+  if (openedOn && (!isValidIsoDate(openedOn) || openedOn > DEMO_TODAY)) return { error: `The opening date must be valid and not after ${DEMO_TODAY}.` };
   const renamed = provider !== account.name;
   return {
     edit: {
@@ -48,6 +57,8 @@ export function buildAccountEdit(
       status,
       type: prop && stage ? stage : account.type,
       size: prop && size ? size / 100 : account.size,
+      ...(openedOn !== undefined && { openedOn: openedOn || null }),
+      ...(openingBalance !== undefined && { openingBalance: opening === null ? null : opening / 100 }),
     },
   };
 }

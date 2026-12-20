@@ -28,11 +28,11 @@ export function StrategyCalendar({ trades, onOpenDay }: { trades: readonly Trade
         {...strategyMonth}
         onMoveMonth={moveStrategyMonth}
         controls={<ResultDisplaySelect />}
-        summary={<TradingSummary totals={totals} display={display} />}
+        summary={<TradingSummary totals={totals} display={display} gainSupported={false} />}
         note={displayNote(totals, display, UNAVAILABLE.tradeFilter)}
         renderWeek={(week) => {
           const result = spanResult(trades, null, week);
-          return { tone: tradingTone(result, display), label: tradingText(result, display) || "no trades", content: <TradingResult result={result} display={display} /> };
+          return { tone: tradingTone(result, display), label: tradingText(result, display, true) || "no trades", content: <TradingResult result={result} display={display} week /> };
         }}
         onOpenDay={onOpenDay}
         renderDay={(date) => {

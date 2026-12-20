@@ -54,17 +54,21 @@ test("sections keep the approved order, without the former tables and charts", a
 
 test("one chart switches metric, unit and description", async ({ page }) => {
   await expect(headline(page)).toHaveText("+$3,279.78");
-  for (const name of ["Growth", "Balance", "Profit Margin"]) {
+  // The whole portfolio has every figure: weighted by capital, summed balances, and the margin of the business.
+  for (const [name, value, text] of [["Growth", "+2.65%", "Not equity growth"], ["Balance", "$134,690.00", "not owned capital"], ["Profit Margin", "+65.51%", "received payouts"]]) {
     await chartTab(page, name).click();
-    await expect(headline(page)).toHaveText("N/A");
-    await expect(page.locator(".recharts-area-curve")).toHaveCount(0);
+    await expect(headline(page), name).toHaveText(value);
+    await expect(page.locator(".recharts-area-curve"), name).toHaveCount(1);
+    await expect(page.locator("[data-slot=card]", { has: page.getByRole("heading", { name: "Performance", exact: true }) }), name).toContainText(text);
   }
-  await expect(page.getByText(/it is not broker margin/)).toBeVisible();
   await chartTab(page, "Cash Flow").click();
   await expect(headline(page)).toHaveText("+$1,474.00");
 
   await page.getByLabel("Overview account").selectOption("acg");
   await expect(headline(page)).toHaveText("+$2,101.00");
+  await chartTab(page, "Profit Margin").click();
+  await expect(headline(page)).toHaveText("N/A");
+  await expect(page.getByText(/describes the business, not one trading account/)).toBeVisible();
   await chartTab(page, "Growth").click();
   await expect(headline(page)).toHaveText("+1.73%");
   await expect(page.locator(".recharts-cartesian-axis-tick-value", { hasText: "%" }).first()).toBeVisible();
@@ -107,6 +111,41 @@ test("account and period filters drive metrics, charts and calendar", async ({ p
   await expect(metrics(page)).toHaveText(["$99.00", "$0.00", "$0.00", "0.0%", "—", "N/A", "N/A", "0"]);
   await page.getByLabel("Overview period").selectOption("all");
   await expect(metrics(page)).toHaveText(["$498.00", "$0.00", "−$399.00", "-80.1%", "+$280.00", "66.7%", "4.50", "3"]);
+});
+
+test("every part of the Overview follows the finance scope, the account and the strategy", async ({ page }) => {
+  const net = page.locator(".metric-val").nth(4);
+  const monthly = page.getByTestId("monthly-analytics");
+  const summary = page.locator(".calendar-summary");
+  const same = async (value: string) => {
+    await expect(net).toHaveText(value);
+    await expect(headline(page)).toHaveText(value);
+    await expect(summary).toContainText(value);
+    await expect(page.locator("[data-radial]")).toContainText(value);
+    await expect(monthly).toContainText(value);
+  };
+  await same("+$3,279.78");
+  await page.getByLabel("Finance type").selectOption("prop");
+  await same("+$997.04");
+  await page.getByLabel("Finance type").selectOption("live");
+  await same("+$2,282.74");
+  await page.getByLabel("Finance type").selectOption("all");
+  await page.getByLabel("Overview account").selectOption("edge");
+  await same("+$295.00");
+
+  // A strategy counts its tagged trades. Capital and cash are not split by it.
+  await page.getByLabel("Overview account").selectOption("all");
+  await page.getByLabel("Overview strategy").selectOption("crt");
+  const value = (await net.textContent())!;
+  expect(value).not.toBe("+$3,279.78");
+  await same(value);
+  for (const name of ["Growth", "Balance", "Cash Flow", "Profit Margin"]) {
+    await chartTab(page, name).click();
+    await expect(headline(page), name).toHaveText("N/A");
+  }
+  await page.getByRole("button", { name: /^View 2026-12-01 / }).click();
+  await expect(page).toHaveURL(/strategy=crt/);
+  await expect(page.getByText(/CRT trades/)).toBeVisible();
 });
 
 test("portfolio report opens Reports", async ({ page }) => {

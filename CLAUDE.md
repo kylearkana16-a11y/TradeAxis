@@ -133,6 +133,22 @@ V13 stays in docs/design for phases not yet modernized.
 18. Use phased local commits and checkpoint documentation.
 19. No unauthorized push, merge, deployment or database change.
 
+## Permanent Metric, Scope and Performance Rules
+
+1. Preserve the approved TradeAxis UI/UX.
+2. Every metric has valid source inputs, a documented calculation and a supported output scope.
+3. Never hardcode computed financial outputs or fabricate missing broker information.
+4. All Finances uses the shared portfolio aggregation. Account percentages are never added or averaged.
+5. The Performance chart and Monthly Analytics share one scope. All account charts share the analytics engine.
+6. Shared calendars reconcile daily, weekly and monthly.
+7. Planned RR and realized R stay separate. A missing initial risk is not 0R.
+8. Financial cash flow stays separate from trading P&L.
+9. Do not duplicate mobile controls unnecessarily. Never hide a financial value to fix overflow.
+10. Profile before optimizing, and measure the production build before any performance claim.
+11. Validate cache invalidation after every kind of record change.
+12. Preserve the archive and hard-delete contracts.
+13. No unauthorized database or production change.
+
 ## Security and Backend Boundaries
 
 - Supabase PostgreSQL and Supabase Auth.

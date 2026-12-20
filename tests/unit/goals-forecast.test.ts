@@ -3,6 +3,7 @@ import { forecast, forecastError, type ForecastInput } from "@/lib/analytics/for
 import { buildGoal, goalProgress, strategyScope, type GoalInput } from "@/lib/analytics/goals";
 import type { Goal, Trade } from "@/lib/domain/types";
 import { defaultAssignments } from "@/lib/finance/attribution";
+import { tradeStats } from "@/lib/finance/trading";
 import { fixtureAccounts as accounts } from "@/lib/fixtures/accounts";
 import { fixtureCash as cash } from "@/lib/fixtures/cash";
 import { fixtureTrades as trades } from "@/lib/fixtures/trades";
@@ -36,8 +37,12 @@ test("an overall loss follows the basis the owner chose", () => {
 });
 
 test("a goal without supporting records has no value", () => {
-  expect(progress({ kind: "maxRisk" })).toMatchObject({ value: null, status: "unavailable" });
-  expect(progress({ kind: "targetR" })).toMatchObject({ value: null, status: "unavailable" });
+  const bare = { trades: [trade("1", "2026-12-01", 300)] };
+  expect(progress({ kind: "maxRisk" }, bare)).toMatchObject({ value: null, status: "unavailable" });
+  expect(progress({ kind: "targetR" }, bare)).toMatchObject({ value: null, status: "unavailable" });
+  // With risks on record both are calculated, and a trade without one is named.
+  expect(progress({ kind: "maxRisk", target: 83.33 })).toMatchObject({ value: 83.33, status: "within" });
+  expect(progress({ kind: "targetR" }).value).toBeCloseTo(tradeStats(trades.filter((t) => t.account === "acg" && t.date >= "2026-12-01")).r.total!, 10);
   expect(progress({ kind: "journal", target: 100 }, { trades: [] })).toMatchObject({ value: null, status: "unavailable" });
   expect(progress({ kind: "journal", target: 100 })).toMatchObject({ value: 0, status: "progress" });
 });

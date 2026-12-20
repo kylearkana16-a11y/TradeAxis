@@ -22,7 +22,7 @@ import { financialSummary } from "@/lib/finance/summary";
 import { formatDuration, formatGain, formatPercent, formatUsd, plural, toneOf } from "@/lib/format";
 import { safeReturnPath } from "@/state/use-open";
 import { useQueryState } from "@/state/use-query-state";
-import { useWorkspace } from "@/state/workspace-store";
+import { useTaggedWorkspace } from "@/state/workspace-store";
 import { ActivityCalendar, CalendarModeButtons } from "./activity-calendar";
 
 const longest = (streak: Streak | null, noun: string) => (streak ? plural(streak.length, noun) : "None");
@@ -30,8 +30,8 @@ const longest = (streak: Streak | null, noun: string) => (streak ? plural(streak
 /** Everything recorded in one month for one account scope. */
 export function CalendarMonthView({ month: id }: { month: string }) {
   const router = useRouter();
-  const workspace = useWorkspace();
   const [params] = useQueryState();
+  const { workspace, strategy, strategyId } = useTaggedWorkspace(params.get("strategy"));
   const { accounts, strategies, hydrated } = workspace;
   const requested = params.get("scope") ?? "all";
   const known = ["all", "prop", "live"].includes(requested) || accounts.some((a) => a.id === requested);
@@ -40,7 +40,7 @@ export function CalendarMonthView({ month: id }: { month: string }) {
   const scope = known ? requested : "all";
   const { year, month } = parseMonth(id)!;
   const range = monthRange(id);
-  const analysis = analyze(workspace, { scope, ...range });
+  const analysis = analyze(workspace, { scope, strategyId, ...range });
   const { trades, stats, returns, unavailable } = analysis;
   const cash = inRange(cashInScope(workspace.cash, accounts, scope), range);
   const summary = financialSummary(cash);
@@ -61,14 +61,14 @@ export function CalendarMonthView({ month: id }: { month: string }) {
       </ButtonLink>
       <PageHeader
         title={monthTitle(year, month)}
-        description={`Monthly overview · ${scopeLabel(accounts, scope)} · Asia/Manila${range.to > DEMO_TODAY && range.from <= DEMO_TODAY ? " · month in progress" : ""}`}
+        description={`Monthly overview · ${scopeLabel(accounts, scope)}${strategy ? ` · ${strategy} trades` : ""} · Asia/Manila${range.to > DEMO_TODAY && range.from <= DEMO_TODAY ? " · month in progress" : ""}`}
       />
       <TradingMetrics stats={stats} netLabel="Net P&L" />
       <Card className="panel page-panel">
         <PanelHead title="Trading calendar">
           <CalendarModeButtons />
         </PanelHead>
-        <ActivityCalendar scope={scope} visible={{ year, month, onMove: move }} />
+        <ActivityCalendar scope={scope} strategyId={strategyId} visible={{ year, month, onMove: move }} />
       </Card>
       <div className="cash-separated">
         <Card className="panel info-card">

@@ -43,7 +43,8 @@ test("general expenses count in the whole business only", () => {
 
 test("charts without a sound basis say so instead of drawing one", () => {
   const all = view({ type: "all" });
-  for (const metric of ["growth", "balance", "profitMargin", "equity", "margin", "drawdown"] as ChartMetric[]) {
+  // Only a broker connection can supply these.
+  for (const metric of ["equity", "margin"] as ChartMetric[]) {
     expect(all.chart(metric), metric).toMatchObject({ value: null, values: [], unavailable: expect.any(String) });
   }
   const one = view({ accountId: "acg" });

@@ -1,7 +1,7 @@
 /** Why a metric has no value. Pages print these instead of a zero or an estimate. */
 export const UNAVAILABLE = {
-  multiAccount: "Select one account. Percentage gains of several accounts are not averaged.",
-  noBase: "Needs a balance snapshot (live) or a nominal allocation (prop).",
+  noBase: "Needs a balance snapshot or opening balance (live), or a nominal allocation (prop).",
+  noBalance: "Needs a balance snapshot or an opening balance.",
   noTrades: "No closed trades in this selection.",
   tradeFilter: "Account returns are not split by instrument, strategy or other trade filters.",
   equity: "Needs recorded equity snapshots from a broker connection.",
@@ -16,5 +16,8 @@ export const UNAVAILABLE = {
   exposure: "Needs open positions with their volume and price from a broker connection.",
   riskOfRuin: "Needs a validated model and a long trade history. None is approved.",
   excursion: "Needs intratrade price data (MAE/MFE).",
-  profitMargin: "No approved definition. Profit margin needs an agreed denominator; it is not broker margin.",
+  marginAccount: "Profit margin describes the business, not one trading account. It is not broker margin.",
+  marginLive: "Live trading has no recognized business income. Deposits are capital, so profit margin does not apply.",
+  noIncome: "No payout received in this period, so there is no income to measure a margin on.",
+  cashSplit: "Cash records have no strategy, so they are not split by one.",
 } as const;

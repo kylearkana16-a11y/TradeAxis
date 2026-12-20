@@ -58,11 +58,11 @@ test("a prop gain uses the allocation, and payouts never change it", () => {
 });
 
 test("unsupported returns stay unavailable", () => {
-  expect(accountReturns({ ...live, balance: null }, { trades: [trade("1", "2026-12-01", 5)], cash: [] })).toBeNull();
+  expect(accountReturns({ ...live, balance: null, openingBalance: null }, { trades: [trade("1", "2026-12-01", 5)], cash: [] })).toBeNull();
   expect(dailyReturns({ ...live, balance: 100 }, { trades: [trade("1", "2026-12-01", 500)], cash: [] })).toBeNull();
   expect(highestBalance(account("old"), sample)).toBeNull();
   const data = { accounts, ...sample };
-  expect(analyze(data, {})).toMatchObject({ returns: null, unavailable: "multiAccount" });
+  expect(analyze({ ...data, accounts: [] }, {})).toMatchObject({ returns: null, unavailable: "noTrades" });
   expect(analyze(data, { scope: "acg", instrument: "XAUUSD" })).toMatchObject({ returns: null, unavailable: "tradeFilter" });
   expect(analyze(data, { scope: "acg" }).unavailable).toBeNull();
   expect(analyze(data, { scope: "acg", currency: "EUR" }).trades).toEqual([]);

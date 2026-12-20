@@ -8,7 +8,7 @@ import type { GroupStats } from "@/lib/finance/analytics";
 import { currencyOf, isGeneral, signedAmount } from "@/lib/finance/cash";
 import { DEDUCTIBILITY, deductibilityOf, isExpense, RECURRENCE } from "@/lib/finance/general";
 import { roundCents, sumBy } from "@/lib/finance/money";
-import { inRange } from "@/lib/analytics/returns";
+import { inRange, portfolioReturns } from "@/lib/analytics/returns";
 import { cashInScope, forAccounts } from "@/lib/finance/scope";
 import { deductibilityTotals, financialSummary } from "@/lib/finance/summary";
 import { tradeStats } from "@/lib/finance/trading";
@@ -274,8 +274,7 @@ function tradingReport(source: ReportSource, settings: ReportSettings): Omit<Bui
   if (type === "strategy") return { figures, tables: [byStrategy, byInstrument, byMonth], notes, detail };
   if (type === "analytics") {
     const streaks = { trades: tradeStreaks(trades), days: dayStreaks(trades) };
-    const single = analyze(source, { scope: accounts.length === 1 ? accounts[0].id : "all", from, to, strategyId });
-    const returns = accounts.length === 1 ? single.returns : null;
+    const returns = strategyId === "all" ? portfolioReturns(accounts, source, { from, to }) : null;
     return {
       figures,
       tables: [
@@ -299,7 +298,7 @@ function tradingReport(source: ReportSource, settings: ReportSettings): Omit<Bui
           rows: [[returns?.gain ?? null, returns?.drawdown?.max ?? null, returns?.variability ?? null, returns?.sharpe ?? null]],
         },
       ],
-      notes: [...notes, "Percentage gain and drawdown need one account and no strategy filter. Variability and Sharpe need at least 20 trading days."],
+      notes: [...notes, "Percentage gain and drawdown combine the accounts in scope as one portfolio, firm allocations included, and are not split by strategy. Variability and Sharpe need at least 20 trading days."],
       detail,
     };
   }

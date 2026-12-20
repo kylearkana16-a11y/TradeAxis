@@ -18,6 +18,7 @@ export function AccountEditForm({ account, onClose }: { account: Account; onClos
   const { accounts } = useWorkspace();
   const [error, setError] = useState("");
   const prop = isProp(account);
+  const observed = account.balance !== null && account.observedAt !== null;
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -32,6 +33,8 @@ export function AccountEditForm({ account, onClose }: { account: Account; onClos
         status: text("editStatus"),
         stage: text("editStage"),
         size: text("editSize"),
+        openedOn: text("editOpenedOn"),
+        ...(!observed && { openingBalance: text("editOpening") }),
       },
       account,
       accounts,
@@ -73,6 +76,17 @@ export function AccountEditForm({ account, onClose }: { account: Account; onClos
             help="Firm allocation, not personal cash."
           />
         )}
+        <div className="grid grid-cols-2 items-start gap-3">
+          <TextField id="editOpenedOn" label="Opened on (optional)" type="date" defaultValue={account.openedOn ?? ""} />
+          <TextField
+            id="editOpening"
+            label="Opening balance (USD)"
+            inputMode="decimal"
+            defaultValue={account.openingBalance?.toFixed(2) ?? ""}
+            disabled={observed}
+            help={observed ? "Follows from the balance snapshot." : "Before the first recorded trade or transfer."}
+          />
+        </div>
       </div>
       <div role="alert" className="mt-3 min-h-5 text-xs text-negative">
         {error}

@@ -23,7 +23,8 @@ async function saveRisk(page: Page, trade: string, rr: string, risk: string) {
 test("trade risk is validated, saved and drives realized R", async ({ page }) => {
   await saveRisk(page, "T-1001", "1:5", "0");
   await expect(page.getByRole("alert").filter({ hasText: "greater than zero" })).toBeVisible();
-  await expect(page.locator(".metric-val").last()).toHaveText("N/A");
+  // A rejected entry changes nothing: the sample risk still counts.
+  await expect(page.locator(".metric-val").last()).toHaveText("+2.16R");
   await saveRisk(page, "T-1001", "1:5", "72");
   await expect(page.locator(".metric-val").last()).toHaveText("+2.5R");
   await page.reload();
@@ -31,6 +32,39 @@ test("trade risk is validated, saved and drives realized R", async ({ page }) =>
   await expect(page.locator(".metric-val").last()).toHaveText("+2.5R");
   await expect(page.getByLabel("Planned risk : reward")).toHaveValue("1:5");
   await expect(page.getByLabel("Initial risk (USD)")).toHaveValue("72.00");
+});
+
+test("quick ratios, planned amounts and a corrected result recalculate R everywhere", async ({ page }) => {
+  await open(page, "/journal/T-1001");
+  const preset = page.getByLabel("Quick ratio");
+  const ratio = page.getByLabel("Planned risk : reward");
+  expect(await preset.locator("option").allTextContents()).toEqual(["1:1", "1:2", "1:3", "1:4", "1:5", "1:6", "1:7", "1:10", "Custom"]);
+  await page.getByLabel("Planned risk (USD)").fill("100");
+  await preset.selectOption("5");
+  await expect(ratio).toHaveValue("1:5");
+  await expect(page.getByLabel("Planned reward (USD)")).toHaveValue("500.00");
+  await page.getByLabel("Planned reward (USD)").fill("235");
+  await expect(ratio).toHaveValue("1:2.35");
+  await expect(preset).toHaveValue("custom");
+  await preset.selectOption("5");
+  await page.getByLabel("Initial risk (USD)").fill("100");
+  await page.getByLabel("Net realized P&L (USD)").fill("350");
+  await page.getByRole("button", { name: "Save risk" }).click();
+  // Planned 1:5, earned 350 on 100: +3.5R, not +5R.
+  await expect(page.locator(".metric-val").first()).toHaveText("+$350.00");
+  await expect(page.locator(".metric-val").last()).toHaveText("+3.5R");
+  await expect(page.getByText("Corrected. Recorded: +$180.00")).toBeVisible();
+
+  // 170 more than recorded, on every page.
+  for (const [path, net] of [["/", "+$3,449.78"], ["/analytics", "+$3,449.78"], ["/calendar/month/2026-12?scope=acg", "+$1,038.68"]]) {
+    await open(page, path);
+    await expect(page.locator("main .metric-val").filter({ hasText: net }).first(), path).toBeVisible();
+  }
+  await open(page, "/journal/T-1001");
+  await page.getByLabel("Net realized P&L (USD)").fill("180");
+  await page.getByRole("button", { name: "Save risk" }).click();
+  await expect(page.locator(".metric-val").first()).toHaveText("+$180.00");
+  await expect(page.getByText(/^Corrected/)).toHaveCount(0);
 });
 
 test("the display choice persists and applies to every trading calendar", async ({ page }) => {
@@ -43,21 +77,23 @@ test("the display choice persists and applies to every trading calendar", async 
   await expect(first).not.toContainText("R");
   await display(page).selectOption("both");
   await expect(first).toContainText("+$341.67");
-  await expect(first).toContainText("+2.5R");
-  await expect(first).toContainText("R: 1 of 3");
-  await expect(day(page, "2026-12-02")).toContainText("N/A");
-  await expect(summary(page)).toContainText("+2.5R");
-  await expect(page.getByText("Realized R covers 1 of 42 trades this month.")).toBeVisible();
+  // +180 on 72, −83.33 and +245 on 83.33 each.
+  await expect(first).toContainText("+4.44R");
+  await expect(first).not.toContainText("R: ");
+  // One of the four trades of 3 December has no initial risk. It is left out and named, never 0R.
+  await expect(day(page, "2026-12-03")).toContainText("R: 3 of 4");
+  await expect(summary(page)).toContainText("39 of 42");
+  await expect(page.getByText("Realized R covers 39 of 42 trades this month.")).toBeVisible();
 
   await page.reload();
   await hydrated(page);
   await expect(display(page)).toHaveValue("both");
   await display(page).selectOption("r");
   await expect(first).not.toContainText("$");
-  for (const path of ["/", "/accounts/acg", "/strategies/snr?tab=calendar"]) {
+  for (const [path, r] of [["/", "+4.44R"], ["/accounts/acg", "+2.5R"], ["/strategies/snr?tab=calendar", "+2.5R"]]) {
     await open(page, path);
     await expect(display(page), path).toHaveValue("r");
-    await expect(day(page, "2026-12-01"), path).toContainText("+2.5R");
+    await expect(day(page, "2026-12-01"), path).toContainText(r);
   }
 
   // Cash flow stays in dollars.
@@ -82,17 +118,23 @@ test("weekly totals and the monthly summary reconcile and follow the display", a
     expect(await dollars(page.locator(".calendar-day")), path).toBeCloseTo(total, 2);
     const net = await summary(page).locator("div", { hasText: "Net P&L" }).locator("dd").textContent();
     expect(Number(net!.replace("−", "-").replace(/[+$,]/g, "")), path).toBeCloseTo(total, 2);
-    await expect(summary(page).locator("dt")).toHaveText([
-      "Winning trades", "Losing trades", "Net P&L", "Realized R", "Monthly gain",
-      "Trading days", "Winning days", "Losing days", "Breakeven days", "Closed trades",
+    const labels = await summary(page).locator("dt").allTextContents();
+    // Break-even days appear only when there are some, and a strategy has no gain of its own.
+    expect(labels.filter((l) => l !== "Breakeven days").map((l) => l.replace(/ \(.*/, "")), path).toEqual([
+      "Winning trades", "Losing trades", "Net P&L", "Realized R", ...(path.startsWith("/strategies") ? [] : ["Monthly gain"]),
+      "Trading days", "Winning days", "Losing days", "Closed trades",
     ]);
   }
+  await display(page).selectOption("r");
+  for (const name of ["Winning R", "Losing R", "Realized R", "Average planned RR", "Trades with risk"]) await expect(summary(page).getByText(name, { exact: true })).toBeVisible();
+  await expect(summary(page)).not.toContainText("$");
 
-  // A gain needs one account with a base; elsewhere the calendar says why it is missing.
+  // A gain needs accounts with a base; a strategy has none, and the calendar says so.
   await display(page).selectOption("gain");
   await expect(page.getByText(/^Gain % is N\/A\. Account returns are not split/)).toBeVisible();
   await open(page, "/calendar");
-  await expect(page.getByText(/^Gain % is N\/A\. Select one account/)).toBeVisible();
+  await expect(page.getByText(/^Gain % is N\/A/)).toHaveCount(0);
+  await expect(summary(page).locator("div", { hasText: "Monthly gain" }).locator("dd")).toHaveText("+2.65%");
   await page.getByLabel("Calendar account scope").selectOption("acg");
   await expect(page.getByText(/^Gain % is N\/A/)).toHaveCount(0);
   await expect(summary(page).locator("div", { hasText: "Monthly gain" }).locator("dd")).toHaveText("+1.73%");

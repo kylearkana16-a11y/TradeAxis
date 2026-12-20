@@ -48,8 +48,11 @@ test("cash flow follows the finance type, as the cards do", () => {
 });
 
 test("unsupported metrics explain themselves", () => {
-  expect(december("gain")).toBeNull();
-  expect(monthlyGap("gain", input)).toContain("Select one account");
+  const noBase = { accounts: [{ ...accounts[2], balance: null, openingBalance: null }], scope: "personal" };
+  expect(december("gain", noBase)).toBeNull();
+  expect(monthlyGap("gain", { ...input, ...noBase })).toContain("opening balance");
+  expect(december("margin", { scope: "acg" })).toBeNull();
+  expect(monthlyGap("margin", { ...input, scope: "acg" })).toContain("not one trading account");
   expect(monthlyGap("r", input)).toContain("initial risk");
 });
 

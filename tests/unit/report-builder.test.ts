@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import type { CashRecord } from "@/lib/domain/types";
+import { portfolioReturns } from "@/lib/analytics/returns";
 import { toCsv } from "@/lib/files";
 import { financialSummary } from "@/lib/finance/summary";
 import { fixtureAccounts as accounts } from "@/lib/fixtures/accounts";
@@ -114,7 +115,9 @@ test("account and analytics reports reconcile with the trades and mask logins", 
   for (const type of ["account", "strategy", "analytics"] as const) expect(value(build({ type }), "Realized net P&L")).toBeCloseTo(net);
   expect(toCsv(summaryCsv(build({ type: "account" }), settings))).not.toContain("87041026");
   expect(toCsv(summaryCsv(build({ type: "account", maskLogins: false }), settings))).toContain("87041026");
-  expect(table(build({ type: "analytics" }), "Risk").rows).toEqual([[null, null, null, null]]);
+  // All accounts together are one portfolio.
+  const gain = portfolioReturns(accounts, source, { from: settings.from, to: settings.to })!.gain;
+  expect(table(build({ type: "analytics" }), "Risk").rows[0][0]).toBe(gain);
   expect(table(build({ type: "analytics", scope: "acg" }), "Risk").rows[0][0]).not.toBeNull();
 });
 

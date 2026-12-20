@@ -5,7 +5,7 @@ Records flow one way: storage and fixtures → `useWorkspace` → shared calcula
 | Source | Shared calculation | Used by |
 | --- | --- | --- |
 | Trades | `tradeStats`, `analyze` | Overview, Accounts, Journal, Calendar, Analytics, Strategies, Goals, Reports |
-| Trades + balance snapshot + transfers | `accountReturns`, `balanceHistory` | Account details, calendars, period tables, monthly analytics |
+| Trades + balance snapshot or opening balance + transfers | `portfolioReturns`, `portfolioDailyReturns`, `portfolioBalance` | Overview, account details, calendars, period tables, monthly analytics, risk, reports |
 | Trades | `sessionOf`, `tradeStreaks`, `dayStreaks` | Analytics, month details |
 | Cash records | `propCash`, `liveFunding`, `financialSummary` | Overview, Finances, Prop Firms, Reports |
 | Trades + cash | `activityFor`, `monthlyValues` | Calendars, monthly analytics |

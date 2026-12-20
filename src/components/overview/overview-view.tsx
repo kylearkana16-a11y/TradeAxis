@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { NativeSelect, type SelectOption } from "@/components/ui/native-select";
 import { breakdown, BREAKDOWNS, type BreakdownKind } from "@/lib/analytics/breakdown";
+import { UNASSIGNED } from "@/lib/analytics/query";
 import type { ChartMetric } from "@/lib/analytics/series";
 import { isActive } from "@/lib/domain/types";
 import { overviewData, type FinanceType, type OverviewData } from "@/lib/finance/overview";
@@ -30,10 +31,11 @@ const CHART_METRICS: ChartMetric[] = ["growth", "balance", "profit", "profitMarg
 const selectAccount = (id: string) => setUi({ overviewAccount: id, accountFilter: "all" });
 
 export function OverviewView() {
-  const { period, overviewType: type, overviewAccount, overviewChart } = useUi();
-  const { accounts, trades, cash } = useWorkspace();
+  const { period, overviewType: type, overviewAccount, overviewStrategy, overviewChart } = useUi();
+  const { accounts, trades, cash, strategies } = useWorkspace();
   const open = useOpen();
-  const data = overviewData({ accounts, trades, cash, period, type, accountId: overviewAccount });
+  const strategyId = overviewStrategy === UNASSIGNED || strategies.some((s) => s.id === overviewStrategy) ? overviewStrategy : "all";
+  const data = overviewData({ accounts, trades, cash, period, type, accountId: overviewAccount, strategyId });
 
   return (
     <div className="axis-overview-clean">
@@ -49,7 +51,17 @@ export function OverviewView() {
               options={accountOptions(data.choices, "All accounts")}
               onValueChange={selectAccount}
             />
-            <Button onClick={() => open.report(data.scope)}>
+            <NativeSelect
+              aria-label="Overview strategy"
+              value={strategyId}
+              options={[
+                { value: "all", label: "All strategies" },
+                ...strategies.map((s) => ({ value: s.id, label: s.name })),
+                { value: UNASSIGNED, label: "Unassigned" },
+              ]}
+              onValueChange={(v) => setUi({ overviewStrategy: v })}
+            />
+            <Button onClick={() => open.report(data.scope, strategyId)}>
               <Download aria-hidden="true" />
               Portfolio report
             </Button>
@@ -100,9 +112,9 @@ export function OverviewView() {
         <PanelHead title="Trading calendar">
           <CalendarModeButtons />
         </PanelHead>
-        <ActivityCalendar scope={data.scope} />
+        <ActivityCalendar scope={data.scope} strategyId={strategyId} />
       </Card>
-      <MonthlyAnalytics scope={data.scope} type={type} />
+      <MonthlyAnalytics scope={data.scope} type={type} strategyId={strategyId} />
       <PageFooter>
         TradeAxis · Interactive design preview. All figures, account records and transactions are synthetic; no broker or Supabase connection.
       </PageFooter>

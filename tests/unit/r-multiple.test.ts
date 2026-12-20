@@ -1,10 +1,12 @@
 import { expect, test } from "vitest";
-import { applyTradeRisks, formatPlannedRr, parseTradeRisk, realizedR, summarizeR } from "@/lib/finance/r-multiple";
+import type { Trade, TradeRisk } from "@/lib/domain/types";
+import { applyTradeRisks, formatPlannedRr, parseTradeRisk, realizedR, RR_PRESETS, summarizeR } from "@/lib/finance/r-multiple";
 import { tradeStats } from "@/lib/finance/trading";
 import { fixtureTrades } from "@/lib/fixtures/trades";
 import { formatDuration, formatR, formatUsdShort } from "@/lib/format";
 
-const [first, second, third] = fixtureTrades; // +180, −83.33, +245
+// +180, −83.33, +245, without the risk of the sample data
+const [first, second, third] = fixtureTrades.map((t): Trade => ({ ...t, initialRisk: null, plannedRr: null }));
 
 test("realized R is net P&L over initial risk, and N/A without a risk above zero", () => {
   expect(realizedR({ net: 250, initialRisk: 100 })).toBe(2.5);
@@ -45,4 +47,21 @@ test("R and short dollar labels", () => {
 
 test("durations read in days, hours and minutes", () => {
   expect([0, 40, 60, 85, 1440, 3075].map(formatDuration)).toEqual(["0m", "40m", "1h", "1h 25m", "1d", "2d 3h"]);
+});
+
+test("quick and custom ratios, planned amounts and the actual result stay separate", () => {
+  const parse = (patch: Partial<Parameters<typeof parseTradeRisk>[0]>, recorded = 350) => parseTradeRisk({ initialRisk: "100", plannedRr: "", ...patch }, recorded);
+  for (const rr of RR_PRESETS) expect(parse({ plannedRr: `1:${rr}` })).toEqual({ risk: { initialRisk: 100, plannedRr: rr } });
+  for (const [text, rr] of [["1:2.35", 2.35], ["1:4.50", 4.5], ["1:7.25", 7.25]] as const) expect(parse({ plannedRr: text })).toEqual({ risk: { initialRisk: 100, plannedRr: rr } });
+  expect(parse({ plannedRisk: "100", plannedReward: "235" })).toEqual({ risk: { initialRisk: 100, plannedRr: 2.35, plannedRisk: 100, plannedReward: 235 } });
+  expect(parse({ plannedRr: "1:5", plannedRisk: "100", plannedReward: "235" })).toHaveProperty("error");
+  expect(parse({ net: "350.00" })).toEqual({ risk: { initialRisk: 100, plannedRr: null } });
+  expect(parse({ net: "x" })).toHaveProperty("error");
+
+  // $100 risk, 1:5 planned, $350 earned: +3.5R, not +5R.
+  const { risk } = parse({ plannedRr: "1:5", net: "350" }, first.net) as { risk: TradeRisk };
+  const [trade] = applyTradeRisks([first], { [first.id]: risk });
+  expect(trade).toMatchObject({ net: 350, recordedNet: 180, plannedRr: 5 });
+  expect(realizedR(trade)).toBe(3.5);
+  expect(tradeStats([trade])).toMatchObject({ net: 350, r: { total: 3.5 }, plannedRr: { average: 5 } });
 });

@@ -45,5 +45,7 @@ test("periods match the shared statistics and compare equal spans", () => {
   // 1–19 November holds no trades, so there is no change to report.
   expect(row("month")).toMatchObject({ change: null, previous: { stats: { count: 0 } } });
   expect(row("custom").range.previous).toMatchObject({ from: "2026-11-27", to: "2026-11-30" });
-  expect(periodPerformance({ accounts, trades, cash }, { scope: "all" }).every((r) => r.current.returns === null)).toBe(true);
+  // Several accounts are one portfolio; a strategy has no capital of its own.
+  expect(periodPerformance({ accounts, trades, cash }, { scope: "all" }).find((r) => r.range.id === "month")!.current.returns!.gain).toBeGreaterThan(0);
+  expect(periodPerformance({ accounts, trades, cash }, { scope: "all", strategyId: "snr" }).every((r) => r.current.returns === null)).toBe(true);
 });

@@ -37,7 +37,7 @@ test("analytics filters by account, period, instrument and strategy", async ({ p
   await expect(metrics(page).nth(3)).toHaveText("12");
   const advanced = panel(page, "Advanced statistics");
   await expect(advanced).toContainText("Expectancy per trade+$72.39");
-  await expect(advanced).toContainText("Realized RN/A — initial risk not supplied");
+  await expect(advanced).toContainText("Realized R+10.42R");
 
   await page.getByLabel("Account filter").selectOption("edge");
   await page.getByLabel("Instrument filter").selectOption("EURUSD");
@@ -65,7 +65,7 @@ test("advanced analytics sections reconcile with the summary", async ({ page }) 
   }
   await expect(page).toHaveURL("/analytics?tab=monthly");
   await page.getByLabel("Monthly results measure").selectOption("r");
-  await expect(page.getByText("Realized R needs an initial risk on the trades.")).toBeVisible();
+  await expect(page.locator(".recharts-bar-rectangle").first()).toBeVisible();
   await tab("MAE / MFE");
   await expect(page.getByText("Unavailable. Needs intratrade price data (MAE/MFE).")).toBeVisible();
 });
@@ -93,10 +93,13 @@ test("session and streak filters narrow their tables", async ({ page }) => {
   await expect(history).toContainText("13 days");
 });
 
-test("risk percentages need one account", async ({ page }) => {
+test("risk percentages cover the portfolio and one account", async ({ page }) => {
   await open(page, "/analytics?tab=risk");
   const risk = page.getByTestId("risk-metrics");
-  await expect(risk.locator(".stat-line", { hasText: "Max drawdown" })).toContainText("N/A. Select one account.");
+  await expect(risk.locator(".stat-line", { hasText: "Max drawdown" })).toContainText(/\d\.\d\d%/);
+  await page.getByLabel("Strategy filter").selectOption("snr");
+  await expect(risk.locator(".stat-line", { hasText: "Max drawdown" })).toContainText("N/A. Account returns are not split");
+  await page.getByLabel("Strategy filter").selectOption("all");
   await page.getByLabel("Account filter").selectOption("acg");
   await expect(risk.locator(".stat-line", { hasText: "Max drawdown" })).toContainText("0.50%");
   await expect(risk.locator(".stat-line", { hasText: "Risk of ruin" })).toContainText("N/A. Needs a validated model");

@@ -35,6 +35,7 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
         stage: text("connStage") === "Prop Funded" ? "Prop Funded" : "Prop Evaluation",
         size: text("connSize"),
         deposit: text("connDeposit"),
+        openingBalance: text("connOpening"),
         feeType: text("connFeeType"),
         fee: text("connFee"),
       },
@@ -102,16 +103,28 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
             </div>
           </div>
           <div className="full" hidden={prop}>
-            <TextField
-              id="connDeposit"
-              label="Actual initial broker deposit (USD, optional)"
-              type="number"
-              min="0"
-              step="0.01"
-              placeholder="0.00"
-              disabled={prop}
-              help="Personal transfer, not income or trading profit."
-            />
+            <div className="v7-form-grid">
+              <TextField
+                id="connOpening"
+                label="Balance before this deposit (USD, optional)"
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="0.00"
+                disabled={prop}
+                help="Enter 0 for a new account. Growth and balance start from it."
+              />
+              <TextField
+                id="connDeposit"
+                label="Actual initial broker deposit (USD, optional)"
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="0.00"
+                disabled={prop}
+                help="Personal transfer, not income or trading profit."
+              />
+            </div>
           </div>
           <div className="profile-field full form-divider">
             <h3>Assign strategies</h3>

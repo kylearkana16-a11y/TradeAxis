@@ -16,15 +16,15 @@ import { tradeStats, winLossText } from "@/lib/finance/trading";
 import { formatPercent, formatRatio, formatUsd, toneOf } from "@/lib/format";
 import { safeReturnPath } from "@/state/use-open";
 import { useQueryState } from "@/state/use-query-state";
-import { useWorkspace } from "@/state/workspace-store";
+import { useTaggedWorkspace, type Workspace } from "@/state/workspace-store";
 
 /** An amount, or an em dash when nothing of that kind was recorded. */
 const recorded = (has: boolean, value: number | null, signed = false) => (has ? formatUsd(value, signed) : "—");
 
 export function CalendarDayView({ date }: { date: string }) {
   const router = useRouter();
-  const workspace = useWorkspace();
   const [params, update] = useQueryState();
+  const { workspace, strategy } = useTaggedWorkspace(params.get("strategy"));
   const { accounts, hydrated } = workspace;
   const requested = params.get("scope") ?? "all";
   const known = ["all", "prop", "live"].includes(requested) || accounts.some((a) => a.id === requested);
@@ -45,7 +45,7 @@ export function CalendarDayView({ date }: { date: string }) {
       </ButtonLink>
       <PageHeader
         title={longDate(date)}
-        description={`Daily overview · ${scopeLabel(accounts, scope)} · Asia/Manila`}
+        description={`Daily overview · ${scopeLabel(accounts, scope)}${strategy ? ` · ${strategy} trades` : ""} · Asia/Manila`}
         actions={
           <div className="date-nav">
             <Button aria-label="Previous date" onClick={() => moveDate(-1)}>
@@ -72,7 +72,7 @@ export function CalendarDayView({ date }: { date: string }) {
         <Metric label="Profit factor" value={formatRatio(stats.profitFactor)} hint="Closed trades only" />
       </MetricGrid>
       <DaySummary activity={activity} fees={stats.fees} prop={ofType("prop")} live={ofType("live")} />
-      <AccountBreakdown date={date} scope={scope} onSelect={(id) => update({ scope: id })} />
+      <AccountBreakdown workspace={workspace} date={date} scope={scope} onSelect={(id) => update({ scope: id })} />
       <Card className="panel page-panel">
         <PanelHead title="Closed trade history" description="Open a trade to inspect its execution, journal notes and screenshots." />
         <TradeTable trades={activity.trades} />
@@ -106,8 +106,7 @@ function DaySummary({ activity, fees, prop, live }: { activity: Activity; fees: 
   );
 }
 
-function AccountBreakdown({ date, scope, onSelect }: { date: string; scope: string; onSelect: (accountId: string) => void }) {
-  const workspace = useWorkspace();
+function AccountBreakdown({ workspace, date, scope, onSelect }: { workspace: Workspace; date: string; scope: string; onSelect: (accountId: string) => void }) {
   const rows = accountsInScope(workspace.accounts, scope)
     .map((account) => ({ account, day: activityFor(date, account.id, workspace) }))
     .filter(({ day }) => day.trades.length > 0 || day.cash.length > 0);

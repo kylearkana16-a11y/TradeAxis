@@ -10,7 +10,7 @@ import { monthlyGap, monthlyValues, MONTHLY_METRICS, recordYears, type MonthlyMe
 import { DEMO_TODAY, monthTitle } from "@/lib/dates";
 import type { AccountScope } from "@/lib/domain/types";
 import type { FinanceType } from "@/lib/finance/overview";
-import { formatGain, formatPercent, formatR, formatUsd, formatUsdAxis } from "@/lib/format";
+import { formatGain, formatPercent, formatR, formatRatio, formatUsd, formatUsdAxis } from "@/lib/format";
 import { useOpen } from "@/state/use-open";
 import { useWorkspace } from "@/state/workspace-store";
 
@@ -22,21 +22,26 @@ const FORMATS: Record<MonthlyMetric, { format: (v: number) => string; tick: (v: 
   winRate: { format: (v) => formatPercent(v), tick: (v) => formatPercent(v, 0), minRange: 100 },
   expenses: { format: (v) => formatUsd(v), tick: formatUsdAxis, minRange: 100 },
   cash: { format: (v) => formatUsd(v, true), tick: formatUsdAxis, minRange: 100 },
+  profitFactor: { format: formatRatio, tick: formatRatio, minRange: 1 },
+  balance: { format: (v) => formatUsd(v), tick: formatUsdAxis, minRange: 100 },
+  margin: { format: (v) => formatPercent(v), tick: (v) => formatPercent(v, 0), minRange: 10 },
 };
 const METRICS = Object.entries(MONTHLY_METRICS).map(([value, label]) => ({ value, label }));
 
 const DESCRIPTIONS: Partial<Record<MonthlyMetric, string>> = {
   expenses: "Paid expenses by payment month",
   cash: "Settled cash flow, as in the cards above",
+  balance: "Combined account balance at month end. Firm-funded balances are not owned capital",
+  margin: "Net financial result ÷ received payouts",
 };
 
 /** Twelve months of one metric. A bar, or the month button below it, opens that month. */
-export function MonthlyAnalytics({ scope, type }: { scope: AccountScope; type: FinanceType }) {
+export function MonthlyAnalytics({ scope, type, strategyId }: { scope: AccountScope; type: FinanceType; strategyId: string }) {
   const { accounts, trades, cash } = useWorkspace();
   const open = useOpen();
   const [metric, setMetric] = useState<MonthlyMetric>("net");
   const [year, setYear] = useState(Number(DEMO_TODAY.slice(0, 4)));
-  const input = { accounts, trades, cash, scope, type };
+  const input = { accounts, trades, cash, scope, type, strategyId };
   const months = monthlyValues(metric, year, input);
   const { format, tick, minRange } = FORMATS[metric];
   return (
@@ -64,7 +69,7 @@ export function MonthlyAnalytics({ scope, type }: { scope: AccountScope; type: F
           labels
           namesBelow
           empty={monthlyGap(metric, input)}
-          onSelect={(id) => open.month(id, scope)}
+          onSelect={(id) => open.month(id, scope, strategyId)}
           className="h-[190px] min-[851px]:h-[220px]"
         />
       </div>
@@ -79,7 +84,7 @@ export function MonthlyAnalytics({ scope, type }: { scope: AccountScope; type: F
               className="h-auto min-h-8 min-w-0 flex-col gap-0 px-0.5 text-xs"
               disabled={m.future}
               aria-label={`Open ${monthTitle(year, index)}: ${text}`}
-              onClick={() => open.month(m.id, scope)}
+              onClick={() => open.month(m.id, scope, strategyId)}
             >
               {m.name}
               <span className="text-[10px] font-normal text-muted-foreground tabular-nums min-[851px]:hidden">{m.value === null ? "—" : compact(metric, m.value)}</span>

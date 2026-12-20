@@ -30,7 +30,7 @@ test("Monthly Analytics closes the Overview and matches its cards", async ({ pag
     await expect(month(page, "December"), metric).toHaveAccessibleName(`Open December 2026: ${text}`);
   }
   await card(page).getByLabel("Monthly metric").selectOption("gain");
-  await expect(card(page)).toContainText("Select one account.");
+  await expect(month(page, "December")).toHaveAccessibleName("Open December 2026: +2.65%");
   await page.getByLabel("Overview account").selectOption("acg");
   await expect(month(page, "December")).toHaveAccessibleName("Open December 2026: +1.73%");
 });

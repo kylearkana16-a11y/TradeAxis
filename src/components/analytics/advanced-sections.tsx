@@ -133,7 +133,7 @@ export function RiskSection({ analysis, chart }: { analysis: Analysis; chart: (m
     <>
       <PerformanceChart title="Drawdown and growth" label="Risk" metrics={RISK_CHARTS} series={chart(metric)} onMetricChange={setMetric} />
       <Card className="panel page-panel" data-testid="risk-metrics">
-        <PanelHead title="Risk metrics" description="Closed trades only. Select one account for percentage figures." />
+        <PanelHead title="Risk metrics" description="Closed trades only. Percentages combine the accounts in scope as one portfolio" />
         <div className="stats-grid">
           <StatLine label="Max drawdown" value={or(returns?.drawdown?.max, (v) => formatPercent(v, 2), returns ? UNAVAILABLE.noTrades : noReturns)} />
           <StatLine label="Current drawdown" value={or(returns?.drawdown?.current, (v) => formatPercent(v, 2), returns ? UNAVAILABLE.noTrades : noReturns)} />
