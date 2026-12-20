@@ -3,11 +3,12 @@
 import { accountOptions } from "@/components/common/filters";
 import { Tabs } from "@/components/common/primitives";
 import { NativeSelect } from "@/components/ui/native-select";
-import { isoDate } from "@/lib/dates";
+import { UNAVAILABLE } from "@/lib/analytics/availability";
+import { monthTotals, monthWeeks, spanResult, type SpanResult } from "@/lib/analytics/calendar";
+import { dailyReturns } from "@/lib/analytics/returns";
 import type { AccountScope } from "@/lib/domain/types";
 import { activityFor, type Activity } from "@/lib/finance/activity";
-import { scopeLabel } from "@/lib/finance/scope";
-import { tradeStats } from "@/lib/finance/trading";
+import { accountsInScope, scopeLabel } from "@/lib/finance/scope";
 import { formatUsd, formatUsdCompact, toneOf } from "@/lib/format";
 import { moveMonth, setUi, useUi, type CalendarMode } from "@/state/ui-store";
 import { useOpen } from "@/state/use-open";
@@ -16,6 +17,7 @@ import {
   CellAmount,
   CellNote,
   dayTone,
+  displayNote,
   ResultDisplaySelect,
   SummaryItem,
   TradingCalendar,
@@ -23,6 +25,7 @@ import {
   TradingSummary,
   tradingText,
   tradingTone,
+  type CalendarCell,
 } from "./trading-calendar";
 
 const MODES: [CalendarMode, string][] = [
@@ -43,7 +46,7 @@ function CashResult({ activity: { prop, live, overhead, overheadRefunds, has }, 
       {has.prop && (
         <>
           <CellAmount value={prop.net} prefix={prefix} />
-          <CellNote className={prefix && "max-[600px]:hidden"}>Prop cash</CellNote>
+          <CellNote>Prop cash</CellNote>
         </>
       )}
       {has.transfers && <CellNote>{`Transfer ${formatUsdCompact(live.net, true)}`}</CellNote>}
@@ -75,10 +78,29 @@ export function ActivityCalendar({ scope, showScopeFilter }: { scope: AccountSco
   const workspace = useWorkspace();
   const open = useOpen();
   const scopeName = scopeLabel(workspace.accounts, scope);
-  const monthActivity = activityFor(isoDate(year, month, 1).slice(0, 7), scope, workspace);
-  const monthStats = tradeStats(monthActivity.trades);
+  const weeks = monthWeeks(year, month);
+  const range = { from: weeks[0].from, to: weeks[weeks.length - 1].to };
+  const monthActivity = activityFor(range, scope, workspace);
+  // Percentage gains exist for one account at a time.
+  const accounts = accountsInScope(workspace.accounts, scope);
+  const returns = accounts.length === 1 ? dailyReturns(accounts[0], workspace) : null;
+  const totals = monthTotals(monthActivity.trades, returns, range);
+  const noGain = returns ? null : UNAVAILABLE[accounts.length === 1 ? "noBase" : "multiAccount"];
   const trading = mode !== "cash";
   const cash = mode !== "trading";
+  const cell = (activity: Activity, result: SpanResult, empty: string): CalendarCell => ({
+    tone: trading ? tradingTone(result, display) : dayTone(activity.has.prop, activity.prop.net),
+    label:
+      [trading && tradingText(result, display), cash && activity.has.prop && `${formatUsd(activity.prop.net, true)} prop cash`]
+        .filter(Boolean)
+        .join("; ") || empty,
+    content: (
+      <>
+        {trading && <TradingResult result={result} display={display} prefix={cash ? "P&L" : undefined} />}
+        {cash && <CashResult activity={activity} prefix={trading ? "Cash" : undefined} />}
+      </>
+    ),
+  });
 
   return (
     <TradingCalendar
@@ -108,29 +130,21 @@ export function ActivityCalendar({ scope, showScopeFilter }: { scope: AccountSco
       }
       summary={
         <>
-          {trading && <TradingSummary stats={monthStats} display={display} />}
+          {trading && <TradingSummary totals={totals} display={display} />}
           {cash && <CashSummary activity={monthActivity} />}
         </>
       }
-      coverage={trading && display !== "usd" ? monthStats.r : undefined}
+      note={trading ? displayNote(totals, display, noGain) : null}
+      renderWeek={(week) => {
+        const activity = activityFor(week, scope, workspace);
+        const result = spanResult(activity.trades, returns, week);
+        return cell(activity, result, "no activity");
+      }}
       onOpenDay={(date) => open.day(date, scope)}
       renderDay={(date) => {
         const activity = activityFor(date, scope, workspace);
-        const stats = tradeStats(activity.trades);
-        const spoken = [
-          trading && tradingText(stats, display),
-          cash && activity.has.prop && `${formatUsd(activity.prop.net, true)} prop cash`,
-        ].filter(Boolean);
-        return {
-          tone: trading ? tradingTone(stats, display) : dayTone(activity.has.prop, activity.prop.net),
-          label: `View ${date} details for ${scopeName}${spoken.length ? `: ${spoken.join("; ")}` : ""}`,
-          content: (
-            <>
-              {trading && <TradingResult stats={stats} display={display} prefix={cash ? "P&L " : ""} />}
-              {cash && <CashResult activity={activity} prefix={trading ? "Cash " : ""} />}
-            </>
-          ),
-        };
+        const day = cell(activity, spanResult(activity.trades, returns, { from: date, to: date }), "");
+        return { ...day, label: `View ${date} details for ${scopeName}${day.label && `: ${day.label}`}` };
       }}
     />
   );

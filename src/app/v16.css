@@ -376,16 +376,6 @@ td strong,
     font-size: 12px;
   }
 }
-@media (max-width: 600px) {
-  .calendar-amount {
-    font-size: 10.5px;
-    letter-spacing: -.5px;
-  }
-  .calendar-note {
-    font-size: 9.5px;
-    letter-spacing: -.3px;
-  }
-}
 
 /* Scrollbars: native bars are hidden and ui/auto-scrollbars.tsx draws one fading thumb over the active area.
    Forced-colors mode keeps the native bars. */

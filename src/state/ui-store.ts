@@ -10,7 +10,8 @@ import { createStore } from "./create-store";
 export type Theme = "light" | "dark";
 export type CalendarMode = "trading" | "cash" | "both";
 /** How calendars show trading results. Cash flow is always in dollars. */
-export type ResultDisplay = "usd" | "r" | "both";
+export const RESULT_DISPLAYS = ["usd", "r", "both", "gain"] as const;
+export type ResultDisplay = (typeof RESULT_DISPLAYS)[number];
 
 export interface UiState {
   theme: Theme;
@@ -110,8 +111,8 @@ function applyPreferences(patch: Partial<Pick<UiState, "theme" | "sidebarCollaps
 
 export function hydratePreferences() {
   try {
-    const display = localStorage.getItem(RESULT_DISPLAY_KEY);
-    if (display === "r" || display === "both") setUi({ resultDisplay: display });
+    const display = RESULT_DISPLAYS.find((d) => d === localStorage.getItem(RESULT_DISPLAY_KEY));
+    if (display) setUi({ resultDisplay: display });
     const financeType = localStorage.getItem(FINANCE_TYPE_KEY);
     if (financeType === "prop" || financeType === "live") setUi({ overviewType: financeType });
     applyPreferences({

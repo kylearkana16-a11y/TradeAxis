@@ -44,6 +44,13 @@ export function formatPercent(value: number | null, digits = 1): string {
   return value == null ? "N/A" : `${value.toFixed(digits)}%`;
 }
 
+/** Signed gain with two decimals, e.g. "+0.35%"; "N/A" when it is missing. */
+export function formatGain(value: number | null): string {
+  if (value === null) return "N/A";
+  const size = Math.abs(value).toFixed(2);
+  return `${Number(size) === 0 ? "" : value < 0 ? MINUS : "+"}${size}%`;
+}
+
 export function formatRatio(value: number | null): string {
   return value == null ? "N/A" : value.toFixed(2);
 }

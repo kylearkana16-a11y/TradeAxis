@@ -68,6 +68,62 @@ test("the display choice persists and applies to every trading calendar", async 
   await expect(summary(page)).not.toContainText("R");
 });
 
+test("weekly totals and the monthly summary reconcile and follow the display", async ({ page }) => {
+  const weeks = page.locator(".calendar-week");
+  const dollars = async (cells: typeof weeks) =>
+    (await cells.locator(".calendar-amount").allTextContents()).reduce((sum, t) => sum + Number(t.replace("−", "-").replace(/[+$,]/g, "")), 0);
+  for (const path of ["/", "/calendar", "/accounts/acg", "/strategies/snr?tab=calendar"]) {
+    await open(page, path);
+    await display(page).selectOption("usd");
+    await expect(weeks, path).toHaveCount(5);
+    await expect(weeks.first(), path).toContainText("Partial week");
+    await expect(weeks.nth(1), path).not.toContainText("Partial");
+    const total = await dollars(weeks);
+    expect(await dollars(page.locator(".calendar-day")), path).toBeCloseTo(total, 2);
+    const net = await summary(page).locator("div", { hasText: "Net P&L" }).locator("dd").textContent();
+    expect(Number(net!.replace("−", "-").replace(/[+$,]/g, "")), path).toBeCloseTo(total, 2);
+    await expect(summary(page).locator("dt")).toHaveText([
+      "Winning trades", "Losing trades", "Net P&L", "Realized R", "Monthly gain",
+      "Trading days", "Winning days", "Losing days", "Breakeven days", "Closed trades",
+    ]);
+  }
+
+  // A gain needs one account with a base; elsewhere the calendar says why it is missing.
+  await display(page).selectOption("gain");
+  await expect(page.getByText(/^Gain % is N\/A\. Account returns are not split/)).toBeVisible();
+  await open(page, "/calendar");
+  await expect(page.getByText(/^Gain % is N\/A\. Select one account/)).toBeVisible();
+  await page.getByLabel("Calendar account scope").selectOption("acg");
+  await expect(page.getByText(/^Gain % is N\/A/)).toHaveCount(0);
+  await expect(summary(page).locator("div", { hasText: "Monthly gain" }).locator("dd")).toHaveText("+1.73%");
+  await expect(weeks.first()).toContainText("%");
+  await page.reload();
+  await hydrated(page);
+  await expect(display(page)).toHaveValue("gain");
+});
+
+test("the grid is one block of eight columns and phones scroll it inside its box", async ({ page }) => {
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, "/calendar");
+    const grid = await page.locator(".calendar-grid").evaluate((el) => {
+      const boxes = [...el.children].slice(0, 16).map((c) => c.getBoundingClientRect());
+      return {
+        columns: getComputedStyle(el).gridTemplateColumns.split(" ").length,
+        gaps: boxes.slice(1, 8).map((b, i) => Math.round(b.left - boxes[i].right)),
+        rowGap: Math.round(boxes[8].top - boxes[0].bottom),
+        radius: [...el.children].map((c) => getComputedStyle(c).borderRadius).filter((r) => r !== "0px"),
+      };
+    });
+    expect(grid, String(width)).toEqual({ columns: 8, gaps: [0, 0, 0, 0, 0, 0, 0], rowGap: 0, radius: [] });
+    const box = page.locator(".calendar-scroll");
+    expect(await box.evaluate((el) => el.scrollWidth > el.clientWidth), String(width)).toBe(width === 390);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+  await page.locator(".calendar-scroll").evaluate((el) => el.scrollTo({ left: 999 }));
+  await expect(page.locator(".calendar-week").first()).toBeInViewport({ ratio: 1 });
+});
+
 test("calendar cells are equal, full width and never clip their amounts", async ({ page }) => {
   await saveRisk(page, "T-1001", "1:2", "72");
   for (const [width, height] of [[1440, 900], [768, 1024], [390, 844]]) {
@@ -76,7 +132,7 @@ test("calendar cells are equal, full width and never clip their amounts", async 
       await open(page, path);
       await display(page).selectOption("both");
       if (path === "/calendar") await page.getByRole("button", { name: "Both" }).click();
-      const cells = await page.locator(".calendar-day").evaluateAll((all) =>
+      const cells = await page.locator(".calendar-day, .calendar-week").evaluateAll((all) =>
         all.map((el) => {
           const box = el.getBoundingClientRect();
           return { w: Math.round(box.width), h: Math.round(box.height), clipped: el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight };

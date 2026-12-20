@@ -5,20 +5,21 @@ import { LegendItem } from "@/components/charts/chart-panel";
 import { Button } from "@/components/ui/button";
 import { Glyph } from "@/components/ui/glyph";
 import { NativeSelect, type SelectOption } from "@/components/ui/native-select";
-import { DEMO_TODAY, isoDate, monthLayout, monthTitle, WEEKDAYS } from "@/lib/dates";
+import { monthWeeks, type CalendarWeek, type MonthTotals, type SpanResult } from "@/lib/analytics/calendar";
+import { DEMO_TODAY, isoDate, monthLayout, monthTitle, shortDate, WEEKDAYS } from "@/lib/dates";
 import { isPartialR, type RSummary } from "@/lib/finance/r-multiple";
-import type { TradeStats } from "@/lib/finance/trading";
-import { formatR, formatUsd, formatUsdShort, plural, toneOf } from "@/lib/format";
+import { formatGain, formatR, formatUsd, plural, toneOf } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { setResultDisplay, useUi, type ResultDisplay } from "@/state/ui-store";
 
-const RESULT_DISPLAYS: SelectOption[] = [
-  { value: "usd", label: "P&L ($)" },
+const DISPLAY_OPTIONS: SelectOption[] = [
+  { value: "usd", label: "Net P&L" },
   { value: "r", label: "Realized R" },
-  { value: "both", label: "Both" },
+  { value: "both", label: "P&L and R" },
+  { value: "gain", label: "Gain %" },
 ];
 
-/** Saved preference shared by every trading calendar. Cash flow has no R, so the choice is off there. */
+/** Saved preference shared by every trading calendar. Cash flow has no R or gain, so the choice is off there. */
 export function ResultDisplaySelect({ disabled }: { disabled?: boolean }) {
   const { resultDisplay } = useUi();
   return (
@@ -26,42 +27,44 @@ export function ResultDisplaySelect({ disabled }: { disabled?: boolean }) {
       aria-label="Calendar result display"
       className="h-8 text-xs"
       value={resultDisplay}
-      options={RESULT_DISPLAYS}
+      options={DISPLAY_OPTIONS}
       disabled={disabled}
       onValueChange={(v) => setResultDisplay(v as ResultDisplay)}
     />
   );
 }
 
-const usesR = (display: ResultDisplay) => display !== "usd";
+const usesUsd = (display: ResultDisplay) => display === "usd" || display === "both";
+export const usesR = (display: ResultDisplay) => display === "r" || display === "both";
 
-/** Exact dollars; phones show whole dollars so that seven columns stay readable. */
-export function CellAmount({ value, prefix = "" }: { value: number; prefix?: string }) {
-  return (
-    <span className={cn("calendar-amount", toneOf(value))}>
-      {prefix}
-      <span className="whitespace-nowrap max-[600px]:hidden">{formatUsd(value, true)}</span>
-      <span className="whitespace-nowrap min-[601px]:hidden">{formatUsdShort(value)}</span>
-    </span>
-  );
-}
+/** Figure that decides the tone of a cell. A missing R or gain has none. */
+const shownValue = ({ stats, gain }: SpanResult, display: ResultDisplay) =>
+  display === "r" ? stats.r.total : display === "gain" ? gain : stats.net;
+
+const Amount = ({ value, children }: { value: number | null; children: ReactNode }) => (
+  <span className={cn("calendar-amount whitespace-nowrap", value === null ? "text-muted-foreground" : toneOf(value))}>{children}</span>
+);
+
+export const CellAmount = ({ value, prefix }: { value: number; prefix?: string }) => (
+  <span className="flex max-w-full flex-wrap items-baseline gap-x-1">
+    {prefix && <CellNote>{`${prefix} `}</CellNote>}
+    <Amount value={value}>{formatUsd(value, true)}</Amount>
+  </span>
+);
 
 export const CellNote = ({ className, children }: { className?: string; children: ReactNode }) => (
   <span className={cn("calendar-note", className)}>{children}</span>
 );
 
-type DayResult = Pick<TradeStats, "net" | "count" | "r">;
-
-/** Trading result of one day in the chosen display, with the trade count. Incomplete R is always marked. */
-export function TradingResult({ stats: { net, count, r }, display, prefix }: { stats: DayResult; display: ResultDisplay; prefix?: string }) {
+/** Trading result of a day or a week in the chosen display, with the trade count. Incomplete R is always marked. */
+export function TradingResult({ result, display, prefix }: { result: SpanResult; display: ResultDisplay; prefix?: string }) {
+  const { net, count, r } = result.stats;
   if (!count) return null;
   return (
     <>
-      <span className="flex max-w-full flex-wrap items-baseline gap-x-1">
-        {display !== "r" && <CellAmount value={net} prefix={prefix} />}
-        {display === "both" && <span className="text-muted-foreground max-[600px]:hidden">/</span>}
-        {usesR(display) && <span className={cn("calendar-amount", r.total === null ? "text-muted-foreground" : toneOf(r.total))}>{formatR(r.total)}</span>}
-      </span>
+      {usesUsd(display) && <CellAmount value={net} prefix={prefix} />}
+      {usesR(display) && <Amount value={r.total}>{formatR(r.total)}</Amount>}
+      {display === "gain" && <Amount value={result.gain}>{formatGain(result.gain)}</Amount>}
       <CellNote>{plural(count, "trade")}</CellNote>
       {usesR(display) && r.total !== null && isPartialR(r) && <CellNote>{`R: ${r.covered} of ${r.count}`}</CellNote>}
     </>
@@ -73,23 +76,23 @@ export type DayTone = "gain" | "loss" | "flat" | "none";
 export const dayTone = (hasActivity: boolean, value: number): DayTone =>
   hasActivity ? (value > 0 ? "gain" : value < 0 ? "loss" : "flat") : "none";
 
-/** Background of a trading day. It follows the figure on display: dollars, or R when only R is shown. */
-export const tradingTone = ({ net, count, r }: DayResult, display: ResultDisplay) => dayTone(count > 0, display === "r" ? (r.total ?? 0) : net);
+export const tradingTone = (result: SpanResult, display: ResultDisplay) => dayTone(result.stats.count > 0, shownValue(result, display) ?? 0);
 
 const TONES: Record<DayTone, string> = {
-  gain: "border-positive/20 bg-[var(--greenBg)]",
-  loss: "border-negative/20 bg-[var(--redBg)]",
-  flat: "border-border bg-subtle",
-  none: "border-border bg-transparent",
+  gain: "bg-[var(--greenBg)]",
+  loss: "bg-[var(--redBg)]",
+  flat: "bg-subtle",
+  none: "bg-transparent",
 };
 
-/** Spoken result of a trading day, always exact. */
-export function tradingText({ net, count, r }: DayResult, display: ResultDisplay): string {
+/** Spoken result of a trading day or week, always exact. */
+export function tradingText({ stats: { net, count, r }, gain }: SpanResult, display: ResultDisplay): string {
   if (!count) return "";
   const coverage = r.total !== null && isPartialR(r) ? ` from ${r.covered} of ${count} trades` : "";
   return [
-    display !== "r" && formatUsd(net, true),
+    usesUsd(display) && formatUsd(net, true),
     usesR(display) && `${formatR(r.total)} realized R${coverage}`,
+    display === "gain" && `${formatGain(gain)} gain`,
     plural(count, "trade"),
   ]
     .filter(Boolean)
@@ -98,30 +101,35 @@ export function tradingText({ net, count, r }: DayResult, display: ResultDisplay
 
 export function SummaryItem({ label, tone, children }: { label: string; tone?: string; children: ReactNode }) {
   return (
-    <div className="min-w-0">
-      <div className="text-[11px] text-muted-foreground">{label}</div>
-      <div className={cn("text-[15px] leading-tight font-semibold tabular-nums", tone)}>{children}</div>
+    <div className="min-w-0 border-t border-l border-border px-3 py-2">
+      <dt className="text-[11px] text-muted-foreground">{label}</dt>
+      <dd className={cn("m-0 text-[15px] leading-tight font-semibold tabular-nums", tone)}>{children}</dd>
     </div>
   );
 }
 
-/** Month totals of the closed trades shown. */
-export function TradingSummary({ stats, display }: { stats: TradeStats; display: ResultDisplay }) {
-  const { r, net, count, wins, losses, breakEven } = stats;
+/** Month totals of the closed trades shown. The winning and losing boxes follow the display. */
+export function TradingSummary({ totals, display }: { totals: MonthTotals; display: ResultDisplay }) {
+  const { stats, gain, winR, lossR, days } = totals;
+  const { r, net, count, grossProfit, grossLoss } = stats;
+  const inR = display === "r";
+  const won = inR ? winR.total : count ? grossProfit : null;
+  const lost = inR ? lossR.total : count ? grossLoss : null;
+  const show = (value: number | null) => (!count ? "—" : inR ? formatR(value) : formatUsd(value, true));
   return (
     <>
-      {display !== "r" && (
-        <SummaryItem label="Realized P&L" tone={toneOf(net)}>
-          {count ? formatUsd(net, true) : "—"}
-        </SummaryItem>
-      )}
-      {usesR(display) && (
-        <SummaryItem label="Realized R" tone={toneOf(r.total)}>
-          {formatR(r.total)}
-        </SummaryItem>
-      )}
-      <SummaryItem label="Trades">{count}</SummaryItem>
-      <SummaryItem label="Win / loss / BE">{`${wins} / ${losses} / ${breakEven}`}</SummaryItem>
+      <SummaryItem label="Winning trades" tone={toneOf(won)}>{show(won)}</SummaryItem>
+      <SummaryItem label="Losing trades" tone={toneOf(lost)}>{show(lost)}</SummaryItem>
+      <SummaryItem label="Net P&L" tone={toneOf(net)}>{count ? formatUsd(net, true) : "—"}</SummaryItem>
+      <SummaryItem label={r.total !== null && isPartialR(r) ? `Realized R (${r.covered} of ${r.count})` : "Realized R"} tone={toneOf(r.total)}>
+        {formatR(r.total)}
+      </SummaryItem>
+      <SummaryItem label="Monthly gain" tone={toneOf(gain)}>{formatGain(gain)}</SummaryItem>
+      <SummaryItem label="Trading days">{days.trading}</SummaryItem>
+      <SummaryItem label="Winning days">{days.winning}</SummaryItem>
+      <SummaryItem label="Losing days">{days.losing}</SummaryItem>
+      <SummaryItem label="Breakeven days">{days.breakEven}</SummaryItem>
+      <SummaryItem label="Closed trades">{count}</SummaryItem>
     </>
   );
 }
@@ -131,9 +139,15 @@ const coverageText = (r: RSummary) =>
     ? `Realized R covers ${r.covered} of ${r.count} trades this month. Trades without an initial risk are left out, not counted as 0R.`
     : "Realized R is N/A: no trade this month has an initial risk. Add it in the trade’s details.";
 
-export interface CalendarDay {
+/** What the chosen display cannot show this month, if anything. `noGain` is the reason the scope has no percentage gain. */
+export function displayNote({ stats }: SpanResult, display: ResultDisplay, noGain: string | null): string | null {
+  if (usesR(display) && isPartialR(stats.r)) return coverageText(stats.r);
+  return display === "gain" && noGain ? `Gain % is N/A. ${noGain}` : null;
+}
+
+export interface CalendarCell {
   tone: DayTone;
-  /** Accessible name of the day button. */
+  /** Accessible name. */
   label: string;
   content: ReactNode;
 }
@@ -144,27 +158,60 @@ interface TradingCalendarProps {
   onMoveMonth: (delta: number) => void;
   controls: ReactNode;
   summary: ReactNode;
-  /** Month R coverage, when R is on display. */
-  coverage?: RSummary;
-  renderDay: (date: string) => CalendarDay;
+  note?: string | null;
+  renderDay: (date: string) => CalendarCell;
+  /** Total of one row. It covers only the days of the visible month. */
+  renderWeek: (week: CalendarWeek) => CalendarCell;
   onOpenDay: (date: string) => void;
 }
 
-/** Month view shared by every trading calendar: navigation, month summary and a Monday-first grid of equal cells. */
-export function TradingCalendar({ year, month, onMoveMonth, controls, summary, coverage, renderDay, onOpenDay }: TradingCalendarProps) {
+const COLUMNS = "grid grid-cols-8 [&>*]:border-l [&>*]:border-border [&>*:nth-child(8n+1)]:border-l-0";
+const CELL = "flex min-h-[76px] min-w-0 flex-col items-start justify-start gap-0.5 border-t p-1.5 text-left min-[601px]:min-h-[88px] min-[1201px]:p-2";
+
+/** Month view shared by every trading calendar: one continuous Monday-first grid with a weekly total, then the month's summary boxes. */
+export function TradingCalendar({ year, month, onMoveMonth, controls, summary, note, renderDay, renderWeek, onOpenDay }: TradingCalendarProps) {
   const { leadingBlanks, days } = monthLayout(year, month);
-  const trailingBlanks = (7 - ((leadingBlanks + days) % 7)) % 7;
-  const blanks = (count: number, side: string) =>
-    Array.from({ length: count }, (_, i) => <div key={`${side}-${i}`} aria-hidden="true" className="rounded-md bg-subtle/40" />);
+  const title = monthTitle(year, month);
+  const dayCell = (day: number) => {
+    if (day < 1 || day > days) return <div key={`blank-${day}`} aria-hidden="true" className={cn(CELL, "bg-subtle/40")} />;
+    const date = isoDate(year, month, day);
+    const { tone, label, content } = renderDay(date);
+    const today = date === DEMO_TODAY;
+    return (
+      <button
+        key={date}
+        type="button"
+        data-tone={tone}
+        aria-label={label}
+        aria-current={today ? "date" : undefined}
+        onClick={() => onOpenDay(date)}
+        className={cn(
+          CELL,
+          "calendar-day cursor-pointer rounded-none border-r-0 border-b-0 hover:shadow-[inset_0_0_0_1px_var(--muted)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring",
+          TONES[tone],
+        )}
+      >
+        <span
+          className={cn(
+            "text-[11px] leading-[18px] font-medium text-muted-foreground min-[601px]:text-xs min-[601px]:leading-[18px]",
+            today && "min-w-[18px] rounded-full bg-primary px-1 text-center text-primary-foreground",
+          )}
+        >
+          {day}
+        </span>
+        {content}
+      </button>
+    );
+  };
   return (
-    <div className="trading-calendar px-1 pb-3 min-[601px]:px-4 min-[851px]:px-5 min-[851px]:pb-4">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 min-[601px]:px-0">
+    <div className="trading-calendar px-3 pb-3 min-[601px]:px-4 min-[851px]:px-5 min-[851px]:pb-4">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex items-center gap-1">
           <Button size="small" className="size-8 min-h-0 p-0" aria-label="Previous month" onClick={() => onMoveMonth(-1)}>
             <Glyph char="‹" />
           </Button>
           <strong className="min-w-[124px] text-center text-[13px] font-semibold" aria-live="polite">
-            {monthTitle(year, month)}
+            {title}
           </strong>
           <Button size="small" className="size-8 min-h-0 p-0" aria-label="Next month" onClick={() => onMoveMonth(1)}>
             <Glyph char="›" />
@@ -172,57 +219,46 @@ export function TradingCalendar({ year, month, onMoveMonth, controls, summary, c
         </div>
         <div className="flex min-w-0 items-center gap-2 max-[600px]:w-full">{controls}</div>
       </div>
-      <div className="calendar-summary my-3 flex flex-wrap gap-x-7 gap-y-2.5 rounded-lg border border-border px-3.5 py-2.5 max-[600px]:mx-3">
-        {summary}
-      </div>
-      {coverage && isPartialR(coverage) && (
-        <p className="mx-3 mt-0 mb-3 text-xs text-warn min-[601px]:mx-0">{coverageText(coverage)}</p>
-      )}
-      <div className="grid grid-cols-7 gap-0.5 min-[601px]:gap-1.5">
-        {WEEKDAYS.map((d) => (
-          <div key={d} className="pb-1 text-center text-[11px] font-medium text-muted-foreground">
-            {d}
+      {note && <p className="mt-0 mb-3 text-xs text-warn">{note}</p>}
+      {/* Phones keep all eight columns and scroll this box, never the page. */}
+      <div className="calendar-scroll overflow-x-auto rounded-lg border border-border">
+        <div className="min-w-[704px] min-[601px]:min-w-0">
+          <div className={COLUMNS}>
+            {[...WEEKDAYS, "Weekly total"].map((d) => (
+              <div key={d} className="py-1.5 text-center text-[11px] font-medium text-muted-foreground">
+                {d}
+              </div>
+            ))}
           </div>
-        ))}
+          <div className={cn("calendar-grid auto-rows-fr", COLUMNS)}>
+            {monthWeeks(year, month).flatMap((week, row) => {
+              const { label, content } = renderWeek(week);
+              const span = `${shortDate(week.from)} to ${shortDate(week.to)}`;
+              return [
+                ...Array.from({ length: 7 }, (_, i) => dayCell(row * 7 + i + 1 - leadingBlanks)),
+                <div key={`week-${week.from}`} role="group" aria-label={`Week total, ${span}${week.partial ? ", partial week" : ""}: ${label}`} className={cn(CELL, "calendar-week bg-subtle/60")}>
+                  <CellNote className="leading-[18px]">{week.partial ? "Partial week" : "Week"}</CellNote>
+                  {content}
+                </div>,
+              ];
+            })}
+          </div>
+        </div>
       </div>
-      <div className="calendar-grid grid auto-rows-fr grid-cols-7 gap-0.5 min-[601px]:gap-1.5">
-        {blanks(leadingBlanks, "lead")}
-        {Array.from({ length: days }, (_, i) => {
-          const date = isoDate(year, month, i + 1);
-          const { tone, label, content } = renderDay(date);
-          const today = date === DEMO_TODAY;
-          return (
-            <button
-              key={date}
-              type="button"
-              data-tone={tone}
-              aria-label={label}
-              aria-current={today ? "date" : undefined}
-              onClick={() => onOpenDay(date)}
-              className={cn(
-                "calendar-day flex min-h-[68px] min-w-0 cursor-pointer flex-col items-start justify-start gap-0.5 rounded-md border px-0.5 py-1 text-left hover:border-muted-foreground/60 focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-ring min-[601px]:min-h-[88px] min-[601px]:gap-1 min-[601px]:p-2",
-                TONES[tone],
-              )}
-            >
-              <span
-                className={cn(
-                  "text-[11px] leading-[18px] font-medium text-muted-foreground min-[601px]:text-xs min-[601px]:leading-[18px]",
-                  today && "min-w-[18px] rounded-full bg-primary px-1 text-center text-primary-foreground",
-                )}
-              >
-                {i + 1}
-              </span>
-              {content}
-            </button>
-          );
-        })}
-        {blanks(trailingBlanks, "trail")}
+      <h3 className="mt-4 mb-2 text-[13px] font-semibold">Monthly summary</h3>
+      <div className="overflow-hidden rounded-lg border border-border">
+        <dl
+          aria-label={`Monthly summary, ${title}`}
+          className="calendar-summary -mt-px mb-0 -ml-px grid grid-cols-2 min-[601px]:grid-cols-5 max-[600px]:[&>:last-child:nth-child(odd)]:col-span-2"
+        >
+          {summary}
+        </dl>
       </div>
-      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 px-3 text-[11px] text-muted-foreground min-[601px]:px-0">
+      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
         <LegendItem swatch="green">Positive</LegendItem>
         <LegendItem swatch="red">Negative</LegendItem>
         <span>Asia/Manila · USD</span>
-        <span className="min-[601px]:hidden">Daily amounts rounded to whole dollars</span>
+        <span>Weekly totals count only the days of this month</span>
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
 import type { Account, AccountScope, CashRecord, Trade } from "@/lib/domain/types";
+import { inRange, type DateRange } from "@/lib/analytics/returns";
 import { inGroup, liveFunding, propCash, settledPropCash } from "./cash";
 import { financialSummary } from "./summary";
 import { sumBy } from "./money";
@@ -31,9 +32,9 @@ interface ActivityData {
   cash: CashRecord[];
 }
 
-/** Activity whose date starts with `datePrefix` (a day or a month) for the accounts in scope. */
-export function activityFor(datePrefix: string, scope: AccountScope, data: ActivityData): Activity {
-  const dated = <T extends { date: string }>(records: T[]) => records.filter((r) => r.date.startsWith(datePrefix));
+/** Activity of a day, a month (by date prefix) or a date range for the accounts in scope. */
+export function activityFor(when: string | DateRange, scope: AccountScope, data: ActivityData): Activity {
+  const dated = <T extends { date: string }>(records: T[]) => (typeof when === "string" ? records.filter((r) => r.date.startsWith(when)) : inRange(records, when));
   return summarizeActivity(
     forAccounts(dated(data.trades), accountsInScope(data.accounts, scope)),
     cashInScope(dated(data.cash), data.accounts, scope),

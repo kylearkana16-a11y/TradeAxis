@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  displayNote,
   ResultDisplaySelect,
   TradingCalendar,
   TradingResult,
@@ -10,16 +11,16 @@ import {
 } from "@/components/calendar/trading-calendar";
 import { PanelHead } from "@/components/common/primitives";
 import { Card } from "@/components/ui/card";
-import { isoDate } from "@/lib/dates";
+import { UNAVAILABLE } from "@/lib/analytics/availability";
+import { monthTotals, monthWeeks, spanResult } from "@/lib/analytics/calendar";
 import type { Trade } from "@/lib/domain/types";
-import { tradeStats } from "@/lib/finance/trading";
 import { moveStrategyMonth, useUi } from "@/state/ui-store";
 
 /** Daily results of one strategy. The visible month replaces the reporting period. */
 export function StrategyCalendar({ trades, onOpenDay }: { trades: readonly Trade[]; onOpenDay: (date: string) => void }) {
   const { strategyMonth, resultDisplay: display } = useUi();
-  const month = isoDate(strategyMonth.year, strategyMonth.month, 1).slice(0, 7);
-  const monthStats = tradeStats(trades.filter((t) => t.date.startsWith(month)));
+  const weeks = monthWeeks(strategyMonth.year, strategyMonth.month);
+  const totals = monthTotals(trades, null, { from: weeks[0].from, to: weeks[weeks.length - 1].to });
   return (
     <Card className="panel page-panel">
       <PanelHead title="Strategy calendar" description="Tagged closed trades only · selected account scope · visible month" />
@@ -27,16 +28,20 @@ export function StrategyCalendar({ trades, onOpenDay }: { trades: readonly Trade
         {...strategyMonth}
         onMoveMonth={moveStrategyMonth}
         controls={<ResultDisplaySelect />}
-        summary={<TradingSummary stats={monthStats} display={display} />}
-        coverage={display !== "usd" ? monthStats.r : undefined}
+        summary={<TradingSummary totals={totals} display={display} />}
+        note={displayNote(totals, display, UNAVAILABLE.tradeFilter)}
+        renderWeek={(week) => {
+          const result = spanResult(trades, null, week);
+          return { tone: tradingTone(result, display), label: tradingText(result, display) || "no trades", content: <TradingResult result={result} display={display} /> };
+        }}
         onOpenDay={onOpenDay}
         renderDay={(date) => {
-          const stats = tradeStats(trades.filter((t) => t.date === date));
-          const spoken = tradingText(stats, display);
+          const result = spanResult(trades, null, { from: date, to: date });
+          const spoken = tradingText(result, display);
           return {
-            tone: tradingTone(stats, display),
+            tone: tradingTone(result, display),
             label: `View ${date} strategy results${spoken ? `: ${spoken}` : ""}`,
-            content: <TradingResult stats={stats} display={display} />,
+            content: <TradingResult result={result} display={display} />,
           };
         }}
       />
