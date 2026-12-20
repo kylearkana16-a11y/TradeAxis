@@ -8,7 +8,7 @@ import { PageFilters } from "@/components/common/filters";
 import { PropCashMetrics } from "@/components/common/metrics";
 import { PageFooter, PageHeader, PanelHead } from "@/components/common/primitives";
 import { Button } from "@/components/ui/button";
-import { isProp } from "@/lib/domain/types";
+import { isActive, isProp } from "@/lib/domain/types";
 import { propCash } from "@/lib/finance/cash";
 import { accountsInScope, firmNames, forAccounts, inPeriod } from "@/lib/finance/scope";
 import { useUi } from "@/state/ui-store";
@@ -30,8 +30,8 @@ export function PropFirmsView() {
       />
       <PropCashMetrics cash={propCash(forAccounts(inPeriod(cash, period), shown))} />
       <AccountNotice className="mt-4" />
-      {firmNames(accounts).map((firm) => {
-        const ofFirm = accounts.filter((a) => isProp(a) && a.name === firm);
+      {firmNames(accounts.filter(isActive)).map((firm) => {
+        const ofFirm = accounts.filter((a) => isProp(a) && isActive(a) && a.name === firm);
         return (
           <Card key={firm} className="panel page-panel">
             <PanelHead title={firm}>

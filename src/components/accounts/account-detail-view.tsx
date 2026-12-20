@@ -72,6 +72,7 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
               <span>{`${account.platform} · #${account.login}`}</span>
               <span>USD</span>
               <Badge label={account.status} />
+              {account.archivedAt && <Badge label="Archived" tone="neutral" />}
             </div>
           </div>
         </div>
@@ -119,9 +120,11 @@ function FinancialActions({ account, onShowFinances }: { account: Account; onSho
   const open = useOpen();
   return (
     <div className="financial-actions" style={{ margin: "0 0 14px" }}>
-      <Button variant="primary" onClick={() => open.financeEntry(account.id)}>
-        <Glyph char="+" /> Financial record
-      </Button>
+      {!account.archivedAt && (
+        <Button variant="primary" onClick={() => open.financeEntry(account.id)}>
+          <Glyph char="+" /> Financial record
+        </Button>
+      )}
       <Button onClick={onShowFinances}>Account finances</Button>
     </div>
   );

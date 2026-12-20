@@ -8,10 +8,10 @@ import { LedgerTable } from "@/components/common/ledger-table";
 import { PropCashMetrics } from "@/components/common/metrics";
 import { Notice, PageFooter, PageHeader, PanelHead, SectionTitle, Tabs } from "@/components/common/primitives";
 import { Button } from "@/components/ui/button";
-import type { CashRecord } from "@/lib/domain/types";
+import { isActive, type CashRecord } from "@/lib/domain/types";
 import { propCash } from "@/lib/finance/cash";
 import { ledgerRecords } from "@/lib/finance/records";
-import { accountsInScope, forAccounts, inPeriod } from "@/lib/finance/scope";
+import { accountsInScope, cashInScope, forAccounts, inPeriod } from "@/lib/finance/scope";
 import { setUi, useUi } from "@/state/ui-store";
 import { useWorkspace } from "@/state/workspace-store";
 import { FinancialRecordForm } from "./financial-record-form";
@@ -32,7 +32,9 @@ export function FinancesView() {
   const [settlingId, setSettlingId] = useState<string | null>(null);
   const settling = cash.find((r) => r.id === settlingId && r.group === "pending");
   const shown = accountsInScope(accounts, accountFilter);
-  const records = forAccounts(inPeriod(cash, period), shown);
+  const records = cashInScope(inPeriod(cash, period), accounts, accountFilter);
+  const active = accounts.filter(isActive);
+  const entryAccount = active.find((a) => a.id === financeEntry.accountId) ?? active[0];
   const setEntry = (patch: Partial<typeof financeEntry>) => setUi({ financeEntry: { ...financeEntry, ...patch } });
 
   const settle = (record: CashRecord) => {
@@ -60,9 +62,9 @@ export function FinancesView() {
         }
       />
       <div role="status">{message && <Notice>{message}</Notice>}</div>
-      {financeEntry.open && (
+      {financeEntry.open && entryAccount && (
         <FinancialRecordForm
-          account={accounts.find((a) => a.id === financeEntry.accountId) ?? accounts[0]}
+          account={entryAccount}
           onAccountChange={(accountId) => setEntry({ accountId })}
           onSaved={setMessage}
           onCancel={() => setEntry({ open: false })}

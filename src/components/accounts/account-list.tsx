@@ -33,7 +33,7 @@ export function AccountList({ accounts }: { accounts: readonly Account[] }) {
       ),
     },
     { header: "Type", cell: (a) => a.type },
-    { header: "Status", cell: (a) => <Badge label={a.status} /> },
+    { header: "Status", cell: (a) => <Badge label={a.archivedAt ? "Archived" : a.status} tone={a.archivedAt ? "neutral" : undefined} /> },
     { header: "Platform / login", cell: (a) => <>{a.platform}<span className="subcell">{`#${a.login}`}</span></> },
     { header: "Equity*", numeric: true, cell: (a) => formatUsd(a.equity) },
     { header: "Period net P&L", numeric: true, tone: (a) => toneOf(net(a)), cell: (a) => formatUsd(net(a), true) },

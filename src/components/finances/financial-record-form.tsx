@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Field, formText, TextField } from "@/components/ui/field";
 import { NativeSelect } from "@/components/ui/native-select";
 import { DEMO_TODAY } from "@/lib/dates";
-import type { Account } from "@/lib/domain/types";
+import { isActive, type Account } from "@/lib/domain/types";
 import { buildFinancialRecord, recordTypeOptions } from "@/lib/finance/records";
 import { pendingMatch } from "@/lib/finance/settlement";
 import { setUi } from "@/state/ui-store";
@@ -68,7 +68,7 @@ export function FinancialRecordForm({ account, onAccountChange, onSaved, onCance
       <form onSubmit={submit} autoComplete="off">
         <div className="v7-form-grid">
           <Field label="Trading account" htmlFor="financialAccount">
-            <NativeSelect id="financialAccount" value={account.id} options={accountOptions(accounts)} onValueChange={onAccountChange} />
+            <NativeSelect id="financialAccount" value={account.id} options={accountOptions(accounts.filter(isActive))} onValueChange={onAccountChange} />
           </Field>
           <Field label="Record type / category" htmlFor="financialKind">
             <NativeSelect key={account.id} id="financialKind" name="financialKind" options={recordTypeOptions(account)} />

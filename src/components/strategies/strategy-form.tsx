@@ -9,7 +9,7 @@ import { DataImage } from "@/components/common/primitives";
 import { CheckGrid } from "@/components/ui/check-grid";
 import { Field, formText, TextField } from "@/components/ui/field";
 import { NativeSelect, toOptions } from "@/components/ui/native-select";
-import type { Strategy } from "@/lib/domain/types";
+import { isActive, type Strategy } from "@/lib/domain/types";
 import { IMAGE_ACCEPT, isImageData, readImages } from "@/lib/files";
 import { isAssigned } from "@/lib/finance/attribution";
 import { plural } from "@/lib/format";
@@ -117,7 +117,7 @@ export function StrategyForm({ strategy, onSaved, onCancel }: StrategyFormProps)
             </span>
             <CheckGrid
               name={ACCOUNTS}
-              items={accounts.map((a) => ({ value: a.id, title: a.label, detail: `${a.name} · ${a.type}` }))}
+              items={accounts.filter((a) => isActive(a) || isAssigned(assignments, initial.id, a.id)).map((a) => ({ value: a.id, title: a.label, detail: `${a.name} · ${a.type}` }))}
               checked={accounts.filter((a) => isAssigned(assignments, initial.id, a.id)).map((a) => a.id)}
             />
           </div>

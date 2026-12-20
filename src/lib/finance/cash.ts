@@ -7,6 +7,9 @@ const amountOf = (r: CashRecord) => r.amount;
 export const inGroup = (records: readonly CashRecord[], ...groups: CashGroup[]) =>
   records.filter((r) => groups.includes(r.group));
 
+/** Operating costs belong to the business. A linked account is optional context, never a requirement. */
+export const isGeneral = (record: CashRecord) => record.group === "overhead";
+
 /** Settled prop business cash. Pending payouts and personal transfers are never included. */
 export const settledPropCash = (records: readonly CashRecord[]) => inGroup(records, "expense", "payout", "refund");
 

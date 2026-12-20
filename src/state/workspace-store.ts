@@ -1,7 +1,9 @@
 import { useMemo } from "react";
 import type { Account, CashRecord, Certificate, JournalEntry, Settlement, Strategy, Trade, TradeRisk, TraderProfile } from "@/lib/domain/types";
-import { accountLinks, hasLinks } from "@/lib/accounts/account-links";
+import { accountLinks, sameLinks, type AccountLinks } from "@/lib/accounts/account-links";
+import { cascadeDelete, dropDeleted } from "@/lib/accounts/delete-account";
 import type { AccountEdit } from "@/lib/accounts/edit-account";
+import { DEMO_TODAY } from "@/lib/dates";
 import { attributeTrades, defaultAssignments } from "@/lib/finance/attribution";
 import { applyTradeRisks } from "@/lib/finance/r-multiple";
 import { applySettlements } from "@/lib/finance/settlement";
@@ -26,6 +28,8 @@ interface WorkspaceState extends WorkspaceRecords {
 const store = createStore<WorkspaceState>({
   accounts: [],
   accountEdits: {},
+  archived: {},
+  deletedAccounts: [],
   cash: [],
   settlements: {},
   trades: [],
@@ -56,12 +60,15 @@ export function hydrateWorkspace() {
 export function useWorkspace() {
   const state = store.use();
   return useMemo(() => {
-    const accounts = [...fixtureAccounts.map((a) => ({ ...a, ...state.accountEdits[a.id] })), ...state.accounts];
+    const deleted = state.deletedAccounts;
+    const samples = fixtureAccounts.filter((a) => !deleted.includes(a.id)).map((a) => ({ ...a, ...state.accountEdits[a.id] }));
+    const accounts = [...samples, ...state.accounts].map((a) => (state.archived[a.id] ? { ...a, archivedAt: state.archived[a.id] } : a));
+    const trades = [...dropDeleted(fixtureTrades, deleted), ...state.trades];
     return {
       ...state,
       accounts,
-      cash: applySettlements([...fixtureCash, ...state.cash], state.settlements),
-      trades: applyTradeRisks(attributeTrades([...fixtureTrades, ...state.trades], state.attribution, state.strategies), state.tradeRisks),
+      cash: applySettlements([...dropDeleted(fixtureCash, deleted), ...state.cash], state.settlements),
+      trades: applyTradeRisks(attributeTrades(trades, state.attribution, state.strategies), state.tradeRisks),
       assignments: { ...defaultAssignments(accounts, fixtureTrades), ...state.assignments },
     };
   }, [state]);
@@ -113,25 +120,47 @@ export function updateAccount(id: string, edit: AccountEdit): ChangeOutcome {
   return stored ? "saved" : "session";
 }
 
+/** Archiving only sets a date. Trades, financial records and every historical total stay as they are. */
+export function setArchived(id: string, archive: boolean): boolean {
+  const archived = { ...latest("archived") };
+  if (archive) archived[id] = DEMO_TODAY;
+  else delete archived[id];
+  return commit({ archived });
+}
+
 /**
- * Permanently deletes an account that has no linked records, together with its strategy plan. The links are counted again here,
- * from the newest data, so a trade or payment added since the dialog opened still blocks it.
+ * Permanently deletes an account and everything only it owns. The records are counted again here, from the newest data. When they
+ * differ from the counts the owner confirmed, nothing is deleted and the new counts are shown.
  */
-export function deleteAccount(id: string): ChangeOutcome | "linked" | "sample" {
-  if (fixtureAccounts.some((a) => a.id === id)) return "sample";
-  const accounts = latest("accounts");
-  if (!accounts.some((a) => a.id === id)) return "missing";
-  const links = accountLinks(id, {
-    trades: [...fixtureTrades, ...latest("trades")],
-    cash: [...fixtureCash, ...latest("cash")],
-    certificates: latest("certificates"),
+export function deleteAccount(id: string, confirmed: AccountLinks): ChangeOutcome | "changed" {
+  const stored = {
+    accounts: latest("accounts"),
+    accountEdits: latest("accountEdits"),
+    archived: latest("archived"),
+    deletedAccounts: latest("deletedAccounts"),
+    cash: latest("cash"),
+    settlements: latest("settlements"),
+    trades: latest("trades"),
+    assignments: latest("assignments"),
+    attribution: latest("attribution"),
+    tradeRisks: latest("tradeRisks"),
     journal: latest("journal"),
+    certificates: latest("certificates"),
+  };
+  const sample = fixtureAccounts.some((a) => a.id === id) && !stored.deletedAccounts.includes(id);
+  if (!sample && !stored.accounts.some((a) => a.id === id)) return "missing";
+  const links = accountLinks(id, {
+    trades: [...fixtureTrades, ...stored.trades],
+    cash: applySettlements([...fixtureCash, ...stored.cash], stored.settlements),
+    certificates: stored.certificates,
+    journal: stored.journal,
   });
-  if (hasLinks(links)) return "linked";
-  const assignments = { ...latest("assignments") };
-  delete assignments[id];
+  if (!sameLinks(links, confirmed)) {
+    store.set(stored);
+    return "changed";
+  }
   forgetAccount(id);
-  return commit({ accounts: accounts.filter((a) => a.id !== id), assignments }) ? "saved" : "session";
+  return commit(cascadeDelete(id, stored, { accounts: fixtureAccounts, trades: fixtureTrades, cash: fixtureCash })) ? "saved" : "session";
 }
 
 export const addCashRecord = (record: CashRecord) => commit({ cash: [...store.get().cash, record] });

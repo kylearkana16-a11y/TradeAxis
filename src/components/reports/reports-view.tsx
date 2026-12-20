@@ -4,6 +4,7 @@ import { Glyph } from "@/components/ui/glyph";
 import { Checkbox, Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { useRef, useState } from "react";
+import { accountLabel } from "@/components/common/filters";
 import { Notice, PageFooter, PageHeader, PanelHead } from "@/components/common/primitives";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
@@ -81,7 +82,7 @@ export function ReportsView() {
             <NativeSelect
               id="reportScope"
               value={settings.scope}
-              options={[...SCOPES, ...workspace.accounts.map((a) => ({ value: a.id, label: a.label }))]}
+              options={[...SCOPES, ...workspace.accounts.map((a) => ({ value: a.id, label: accountLabel(a) }))]}
               onValueChange={(scope) => updateReport({ scope })}
             />
           </Field>

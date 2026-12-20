@@ -3,12 +3,13 @@
 import { Glyph } from "@/components/ui/glyph";
 import { Card } from "@/components/ui/card";
 import { useState } from "react";
+import { accountLabel } from "@/components/common/filters";
 import { Badge, DataImage, Notice, PageFooter, PageHeader, SectionTitle } from "@/components/common/primitives";
 import { Button } from "@/components/ui/button";
 import { DrawerDialog } from "@/components/ui/dialog";
 import { NativeSelect, toOptions } from "@/components/ui/native-select";
 import { CERTIFICATE_TYPES, filterCertificates, isImageCertificate } from "@/lib/certificates";
-import type { Certificate } from "@/lib/domain/types";
+import { isActive, type Certificate } from "@/lib/domain/types";
 import { downloadUrl, isEvidenceData, openPdf } from "@/lib/files";
 import { removeCertificate, useWorkspace } from "@/state/workspace-store";
 import { CertificateForm } from "./certificate-form";
@@ -51,7 +52,7 @@ export function CertificatesView() {
         <b>Evidence library</b> Uploaded documents are owner-provided; TradeAxis has not verified their authenticity. They are private in
         this preview and will be shared only if selected for export.
       </Notice>
-      {formOpen && <CertificateForm accounts={accounts} onSaved={saved} onCancel={() => setFormOpen(false)} />}
+      {formOpen && <CertificateForm accounts={accounts.filter(isActive)} onSaved={saved} onCancel={() => setFormOpen(false)} />}
       <SectionTitle title="Saved evidence">
         <div className="filters">
           <NativeSelect
@@ -63,7 +64,7 @@ export function CertificatesView() {
           <NativeSelect
             aria-label="Certificate account filter"
             value={account}
-            options={[{ value: "all", label: "All accounts" }, ...accounts.map((a) => ({ value: a.id, label: a.label }))]}
+            options={[{ value: "all", label: "All accounts" }, ...accounts.map((a) => ({ value: a.id, label: accountLabel(a) }))]}
             onValueChange={setAccount}
           />
         </div>

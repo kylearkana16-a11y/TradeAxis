@@ -13,6 +13,7 @@ import { Badge, PageFooter, PageHeader, PanelHead } from "@/components/common/pr
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { NativeSelect, type SelectOption } from "@/components/ui/native-select";
+import { isActive } from "@/lib/domain/types";
 import { overviewData, type FinanceType, type OverviewData } from "@/lib/finance/overview";
 import { formatUsd, toneOf } from "@/lib/format";
 import { setUi, useUi } from "@/state/ui-store";
@@ -67,7 +68,7 @@ export function OverviewView() {
           <Button
             aria-label="Add financial entry"
             disabled={!data.accounts.length}
-            onClick={() => open.financeEntry(data.accounts[0].account.id)}
+            onClick={() => open.financeEntry((data.accounts.find((r) => isActive(r.account)) ?? data.accounts[0]).account.id)}
           >
             <Plus aria-hidden="true" />
             Entry

@@ -68,19 +68,67 @@ test("editing is validated, saved and shown on every page", async ({ page }) => 
   await expect(page.getByText("Trade journal · Alpha Renamed")).toBeVisible();
 });
 
-test("deletion is blocked while an account has linked records", async ({ page }) => {
-  await open(page, "/");
+test("deleting an account removes its records everywhere and survives a reload", async ({ page }) => {
+  await open(page, "/accounts");
   await button(page, "Delete Alpha Pro 50K").click();
-  const dialog = page.getByRole("alertdialog", { name: "Account cannot be deleted" });
+  const dialog = page.getByRole("alertdialog", { name: "Delete account permanently?" });
   await expect(dialog).toContainText("Alpha Capital Group · Prop Funded · MT5 #87041026");
   await expect(dialog.locator(".stat-line strong")).toHaveText(["15", "4", "0", "0"]);
-  await expect(dialog.getByRole("textbox")).toHaveCount(0);
-  await expect(dialog.getByRole("button", { name: "Delete account" })).toHaveCount(0);
-  await dialog.getByRole("button", { name: "Close" }).click();
-  await expect(dialog).toBeHidden();
-  await expect(page).toHaveURL("/");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(button(page, "Delete Alpha Pro 50K")).toBeFocused();
   await expect(row(page, "Alpha Pro 50K")).toHaveCount(2);
+
+  await button(page, "Delete Alpha Pro 50K").click();
+  await page.getByLabel("Enter this text exactly to confirm").fill("DELETE Alpha Pro 50K");
+  await page.getByRole("button", { name: "Delete account" }).click();
+  await expect(page.getByText("Alpha Pro 50K was deleted.")).toBeVisible();
+  await page.reload();
+  await hydrated(page);
+  await expect(page.getByRole("button", { name: "All accounts (4)" })).toBeVisible();
+  await open(page, "/accounts/acg");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Account not found");
+  await open(page, "/journal/T-1001");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Trade not found");
+  await open(page, "/prop-firms");
+  await expect(page.locator(".metric-val")).toHaveText(["$697.00", "$0.00", "−$598.00", "-85.8%"]);
+  await open(page, "/strategies");
+  await expect(page.locator(".strategy-list-row h2")).toHaveText(["SNR", "CRT", "Breakout"]);
+});
+
+test("a linked general expense outlives its account", async ({ page }) => {
+  await open(page, "/accounts");
+  await button(page, "Delete Live trading account").click();
+  await expect(page.getByRole("alertdialog")).toContainText("General expenses linked to this account: 1");
+  await page.getByLabel("Enter this text exactly to confirm").fill("DELETE Live trading account");
+  await page.getByRole("button", { name: "Delete account" }).click();
+  await open(page, "/finances");
+  await page.getByRole("button", { name: "General expenses", exact: true }).click();
+  await expect(page.locator("main tbody tr")).toHaveCount(1);
+  await expect(page.locator("main tbody tr")).toContainText("TradingView");
+});
+
+test("archiving keeps the history and only leaves the active lists", async ({ page }) => {
+  await open(page, "/prop-firms");
+  const totals = await page.locator(".metric-val").allTextContents();
+  await button(page, "Archive Alpha Pro 50K").click();
+  await expect(page.locator("#account-notice")).toContainText("Alpha Pro 50K was archived.");
+  await expect(page.locator("#account-notice")).toBeFocused();
+  await expect(page.locator(".account-row")).toHaveCount(3);
+  await expect(page.locator(".metric-val")).toHaveText(totals);
+  await page.reload();
+  await hydrated(page);
+  await expect(page.locator(".account-row")).toHaveCount(3);
+  await expect(page.getByLabel("Account filter").locator("option", { hasText: "Alpha Pro 50K (archived)" })).toHaveCount(1);
+
+  await open(page, "/imports");
+  await expect(page.getByLabel("Destination account").locator("option", { hasText: "#87041026" })).toHaveCount(0);
+  await open(page, "/accounts");
+  await expect(page.getByRole("button", { name: "All accounts (4)" })).toBeVisible();
+  await page.getByRole("button", { name: "Archived (1)" }).click();
+  await expect(row(page, "Alpha Pro 50K")).toContainText("+$868.68");
+  await button(page, "Restore Alpha Pro 50K").click();
+  await expect(page.getByRole("button", { name: "Archived (0)" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "All accounts (5)" })).toBeVisible();
 });
 
 test("an empty account needs the exact phrase, and deleting it leaves everything else", async ({ page, context }) => {
@@ -142,7 +190,7 @@ test("deleting the selected account resets the filters that pointed at it", asyn
   await expect(page.getByLabel("Calendar account scope")).toHaveValue("all");
 });
 
-test("a record added in another tab still blocks deletion", async ({ page, context }) => {
+test("a record added in another tab stops the deletion until the new counts are confirmed", async ({ page, context }) => {
   await addEmptyAccount(page);
   await button(page, "Delete Empty 10K").click();
   await page.getByLabel("Enter this text exactly to confirm").fill("DELETE Empty 10K");
@@ -155,6 +203,10 @@ test("a record added in another tab still blocks deletion", async ({ page, conte
   await page.getByRole("button", { name: "Delete account" }).click();
   await expect(page.getByRole("alertdialog").getByRole("alert")).toContainText("Nothing was deleted");
   expect(await saved(page, "accounts")).toHaveLength(2);
+  await expect(page.getByRole("alertdialog").locator(".stat-line strong")).toHaveText(["0", "1", "0", "0"]);
+  await page.getByRole("button", { name: "Delete account" }).click();
+  await expect(page.getByText("Empty 10K was deleted.")).toBeVisible();
+  expect(await saved(page, "cash")).toEqual([]);
 });
 
 test("dialogs and action columns fit a phone", async ({ page }) => {

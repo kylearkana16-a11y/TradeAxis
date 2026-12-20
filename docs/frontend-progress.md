@@ -1,6 +1,6 @@
 # Frontend Progress
 
-- **Phase:** P1-P2J.4 and P1-P2J.5, owner UI/UX corrections A to G. Complete, awaiting owner review.
+- **Phase:** P1-P2K, integrated analytics, finances, calendar and reporting. In progress; see the checkpoint list below.
 - **Branch:** `feat/shadcn-modernization`, local only, from `main` at `7ddc5ac`.
 - **Reference:** `docs/design/TradeAxis_UI_Preview_V16.html` (do not edit). The owner's P1-P2J.2 brief takes precedence on sizes.
 
@@ -40,11 +40,22 @@
 - `accounts/account-actions.tsx` adds View, Edit and Delete to every account listing (Overview, Accounts, Prop Firms).
 - Edits (`lib/accounts/edit-account.ts`) change identity, status, stage and size, never balances, records or the prop/live type.
   Corrections to sample accounts are stored under `accountEdits`; owner-added accounts are edited in place.
-- Deletion needs the exact phrase `DELETE <account name>` and works only for owner-added accounts without trades, financial records,
-  certificates or journal records (`lib/accounts/account-links.ts`). `deleteAccount` counts the links again from storage, removes the
-  account and its strategy plan, and resets filters that pointed at it. Linked accounts stay blocked until the owner approves a
-  cascade policy.
+- Superseded by P1-P2J.6: deletion was first limited to accounts without linked records.
 - `ui/alert-dialog.tsx` is the shadcn/ui Alert Dialog. `useReturnFocus` returns focus to the control that opened a dialog.
+
+## Archive and permanent deletion (P1-P2J.6)
+
+- Archive (`setArchived`, stored under `archived`) only dates the account. Every total still counts it. It leaves the active lists and the
+  selectors for new work, stays selectable in filters as "(archived)", and is listed and restored on Accounts > Archived.
+- Deletion needs the exact phrase `DELETE <account name>` (`common/confirm-phrase-form.tsx`) and shows the record counts. `deleteAccount`
+  counts again from storage and stops when they changed. `cascadeDelete` (`lib/accounts/delete-account.ts`) is the policy: trades with
+  journal, risk and tag, financial records, settlements, certificates and the strategy plan go; strategies, other accounts and general
+  expenses stay (an expense only loses its link). `deletedAccounts` keeps sample accounts from returning after a reload.
+
+## P1-P2K checkpoints
+
+| Phase | Commit | Validation |
+| --- | --- | --- |
 
 ## Architecture
 

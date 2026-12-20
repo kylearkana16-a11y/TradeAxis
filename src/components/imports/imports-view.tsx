@@ -21,6 +21,7 @@ import {
   type CsvFile,
   type TradeDraft,
 } from "@/lib/imports";
+import { isActive } from "@/lib/domain/types";
 import { importTrades, useWorkspace } from "@/state/workspace-store";
 import { ImportReview } from "./import-review";
 
@@ -92,7 +93,7 @@ export function ImportsView() {
             <NativeSelect
               id="importAccount"
               value={accountId}
-              options={[{ value: "", label: "Select an account" }, ...accountOptions(accounts)]}
+              options={[{ value: "", label: "Select an account" }, ...accountOptions(accounts.filter(isActive))]}
               onValueChange={setAccountId}
             />
           </Field>

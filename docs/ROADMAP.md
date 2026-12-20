@@ -21,12 +21,10 @@ reference; existing functionality and financial calculations stay authoritative.
 | P1-P2J.3 | Final UI/UX closeout: dark default, early-selection fix, small-screen refinements, full verification | Complete, awaiting owner review |
 | P1-P2J.4 | Owner corrections A to E: Overview layout, shared trading calendar, realized R, theme control, scrollbars | Complete, awaiting owner review |
 | P1-P2J.5 | Owner corrections F and G: account actions, account editing, guarded permanent deletion | Complete, awaiting owner review |
+| P1-P2J.6 | Separate Archive and permanent deletion with an exact-text cascade | Complete, awaiting owner review |
 
 Each phase starts only when the owner authorizes it. Details: `docs/frontend-progress.md`.
 
-## Owner decision needed (P1-P2J.5)
-
-- Cascade policy for deleting an account that has trades, financial records, certificates or journal records. Deletion is blocked until then.
 
 ## Deferred from P1-P2D
 

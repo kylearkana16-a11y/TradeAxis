@@ -28,7 +28,7 @@ export interface UiState {
   journalHasImages: boolean;
   overviewType: "prop" | "live";
   overviewAccount: string;
-  accountTab: "all" | "prop" | "live";
+  accountTab: "all" | "prop" | "live" | "archived";
   financeTab: FinanceTab;
   financeEntry: { open: boolean; accountId: string };
   /** Visible strategy calendar month, independent of the main calendar. */

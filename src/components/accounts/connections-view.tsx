@@ -6,7 +6,7 @@ import { useState } from "react";
 import { FirmIcon } from "@/components/common/firm-icon";
 import { Badge, Notice, PageFooter, PageHeader, PanelHead } from "@/components/common/primitives";
 import { Button, ButtonLink } from "@/components/ui/button";
-import type { Account } from "@/lib/domain/types";
+import { isActive, type Account } from "@/lib/domain/types";
 import { useOpen } from "@/state/use-open";
 import { useWorkspace } from "@/state/workspace-store";
 import { ConnectionForm } from "./connection-form";
@@ -38,7 +38,7 @@ export function ConnectionsView() {
       {adding && <ConnectionForm onSaved={onSaved} onCancel={() => setAdding(false)} />}
       <Card className="panel conn-list">
         <PanelHead title="Trading accounts and sync status" description="Saved accounts remain available even while disconnected." />
-        {accounts.map((a) => (
+        {accounts.filter(isActive).map((a) => (
           <ConnectionCard key={a.id} account={a} />
         ))}
       </Card>

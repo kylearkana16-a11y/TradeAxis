@@ -21,10 +21,13 @@ export function PeriodSelect({ label }: { label: string }) {
   return <NativeSelect aria-label={label} value={period} options={PERIODS} onValueChange={(v) => setUi({ period: v as Period })} />;
 }
 
+/** Account name in a filter. Archived accounts stay selectable there, so their history can be reviewed. */
+export const accountLabel = (a: Account) => (a.archivedAt ? `${a.label} (archived)` : a.label);
+
 /** Account options with the login appended, e.g. "Alpha Pro 50K · #87041026". */
 export const accountOptions = (accounts: readonly Account[], allLabel?: string): SelectOption[] => [
   ...(allLabel ? [{ value: "all", label: allLabel }] : []),
-  ...accounts.map((a) => ({ value: a.id, label: `${a.label} · #${a.login}` })),
+  ...accounts.map((a) => ({ value: a.id, label: `${accountLabel(a)} · #${a.login}` })),
 ];
 
 /** Period, account and CSV controls shared by the portfolio-wide pages. */
@@ -53,7 +56,7 @@ export function PageFilters({ trades, withAccount = true, fileName = "axis-synth
         <NativeSelect
           aria-label="Account filter"
           value={accountFilter}
-          options={[{ value: "all", label: "All accounts" }, ...accounts.map((a) => ({ value: a.id, label: a.label }))]}
+          options={[{ value: "all", label: "All accounts" }, ...accounts.map((a) => ({ value: a.id, label: accountLabel(a) }))]}
           onValueChange={(v) => setUi({ accountFilter: v })}
         />
       )}

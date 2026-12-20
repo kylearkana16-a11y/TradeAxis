@@ -23,6 +23,12 @@ export function forAccounts<T extends Scoped>(records: readonly T[], accounts: r
   return records.filter((r) => ids.has(r.account));
 }
 
+/** Cash of the accounts in scope. Records without an account belong to the whole portfolio, so only "all" includes them. */
+export function cashInScope<T extends Scoped>(records: readonly T[], accounts: readonly Account[], scope: AccountScope): T[] {
+  const ids = new Set(accountsInScope(accounts, scope).map((a) => a.id));
+  return records.filter((r) => (r.account ? ids.has(r.account) : scope === "all"));
+}
+
 export function scopeLabel(accounts: readonly Account[], scope: AccountScope): string {
   if (scope === "all") return "All accounts";
   if (scope === "prop") return "Prop firm accounts";

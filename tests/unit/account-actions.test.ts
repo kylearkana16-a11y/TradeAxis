@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { accountLinks, deletePhrase, hasLinks } from "@/lib/accounts/account-links";
+import { accountLinks, deletePhrase, sameLinks } from "@/lib/accounts/account-links";
+import { cascadeDelete, dropDeleted } from "@/lib/accounts/delete-account";
 import { buildAccountEdit, type AccountEditInput } from "@/lib/accounts/edit-account";
 import { fixtureAccounts as accounts } from "@/lib/fixtures/accounts";
 import { fixtureCash as cash } from "@/lib/fixtures/cash";
@@ -14,13 +15,50 @@ const input: AccountEditInput = {
 const edit = (patch: Partial<AccountEditInput> = {}, id = "acg") => buildAccountEdit({ ...input, ...patch }, account(id), accounts);
 
 test("linked records are counted per account and kind", () => {
-  expect(accountLinks("acg", data)).toEqual({ trades: 15, financialRecords: 4, certificates: 0, journalRecords: 0 });
+  expect(accountLinks("acg", data)).toEqual({ trades: 15, financialRecords: 4, certificates: 0, journalRecords: 0, generalExpenses: 0 });
+  expect(accountLinks("personal", data)).toMatchObject({ financialRecords: 1, generalExpenses: 1 });
   const note = { notes: "x", lesson: "", images: [] };
   const journal = { "T-1001": note, "T-1002": note, "T-1004": { notes: "", lesson: "", images: [] } };
   expect(accountLinks("acg", { ...data, journal }).journalRecords).toBe(1);
-  expect(hasLinks(accountLinks("unused", data))).toBe(false);
   const certificates = [{ id: "c", title: "", type: "", account: "unused", date: "", notes: "", filename: "", mime: "", data: "" }];
-  expect(hasLinks(accountLinks("unused", { ...data, certificates }))).toBe(true);
+  expect(sameLinks(accountLinks("unused", data), accountLinks("unused", { ...data, certificates }))).toBe(false);
+  expect(sameLinks(accountLinks("unused", data), accountLinks("unused", data))).toBe(true);
+});
+
+test("a permanent deletion removes what only the account owns and nothing else", () => {
+  const note = { notes: "x", lesson: "", images: [] };
+  const certificate = (id: string, owner: string) => ({ id, title: "", type: "", account: owner, date: "", notes: "", filename: "", mime: "", data: "" });
+  const own = { ...cash[0], id: "M-1", account: "personal" };
+  const software = { ...own, id: "M-2", group: "overhead" as const };
+  const stored = {
+    accounts: [{ ...account("acg"), id: "mine" }],
+    accountEdits: { personal: edit({}, "acg") as never, acg: {} as never },
+    archived: { personal: "2026-12-19", acg: "2026-12-19" },
+    deletedAccounts: [],
+    cash: [own, software, { ...own, id: "M-3", account: "acg" }],
+    settlements: { "M-1": { receivedDate: "2026-12-19" }, "C-8": { receivedDate: "2026-12-19" } },
+    trades: [{ ...trades[0], id: "I-1", account: "personal" }, { ...trades[0], id: "I-2", account: "acg" }],
+    assignments: { personal: ["snr"], acg: ["snr"] },
+    attribution: { "T-1003": "crt", "I-1": "crt", "T-1001": "crt" },
+    tradeRisks: { "T-1003": { initialRisk: 1, plannedRr: null }, "T-1001": { initialRisk: 1, plannedRr: null } },
+    journal: { "T-1003": note, "T-1001": note },
+    certificates: [certificate("c1", "personal"), certificate("c2", "acg")],
+  };
+  const left = cascadeDelete("personal", stored, { accounts, trades, cash });
+  expect(left.deletedAccounts).toEqual(["personal"]);
+  expect(left.accounts).toEqual(stored.accounts);
+  expect(left.cash).toEqual([{ ...software, account: "" }, stored.cash[2]]);
+  expect(left.trades.map((t) => t.id)).toEqual(["I-2"]);
+  expect(left.certificates.map((c) => c.id)).toEqual(["c2"]);
+  for (const [map, key] of [["accountEdits", "acg"], ["archived", "acg"], ["assignments", "acg"], ["settlements", "C-8"], ["attribution", "T-1001"], ["tradeRisks", "T-1001"], ["journal", "T-1001"]] as const) {
+    expect(Object.keys(left[map]), map).toEqual([key]);
+  }
+  // Sample records stay out after a reload; the linked general expense survives without its link.
+  const sampleCash = dropDeleted(cash, left.deletedAccounts);
+  expect(sampleCash).toHaveLength(cash.length - 1);
+  expect(sampleCash.find((r) => r.kind === "TradingView")?.account).toBe("");
+  expect(dropDeleted(trades, left.deletedAccounts).some((t) => t.account === "personal")).toBe(false);
+  expect(cascadeDelete("mine", stored, { accounts, trades, cash }).deletedAccounts).toEqual([]);
 });
 
 test("the confirmation phrase names the account", () => {

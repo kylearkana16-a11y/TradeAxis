@@ -19,6 +19,8 @@ export interface Account {
   server: string;
   platform: "MT5";
   observedAt: string | null;
+  /** Date the owner archived the account. Its history still counts; it only leaves the lists used for new work. */
+  archivedAt?: string;
 }
 
 export interface Trade {
@@ -151,5 +153,6 @@ export type Period = "month" | "week" | "all";
 /** "all", "prop", "live", or a specific account id. */
 export type AccountScope = string;
 
+export const isActive = (account: Account) => !account.archivedAt;
 export const isLive = (account: Account) => account.type === "Personal Live";
 export const isProp = (account: Account) => !isLive(account);
