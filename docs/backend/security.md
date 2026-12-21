@@ -28,6 +28,13 @@ asking Supabase. The session cookies are httpOnly, so the browser client (`src/l
   code; every flow works with the link.
 - With custom SMTP (Resend, for example): set it in the dashboard, append `supabase/templates.toml` to `config.toml`, review and push.
 
+- The page never shows that Supabase refused a message, because it refuses only for a known address. The server log does:
+  `auth: recovery message not sent (over_email_send_rate_limit)`. A refused link is logged there too, without its code.
+- Each link carries `sb_flow_id`, the name of its own verifier cookie. Links return to `localhost`, so a personal build redirects 127.0.0.1 there.
+- If 2 messages an hour become too few, the free choice without a domain is Gmail's own SMTP, after the owner's approval: turn on 2-Step
+  Verification, create an app password, and enter it in the dashboard under Authentication > Emails > SMTP Settings (host `smtp.gmail.com`,
+  port 465, user and sender = the Gmail address). Never put the app password in this repository. With an own domain, prefer Resend.
+
 ## Two authorization layers
 
 1. **Server.** Each data function takes the user from the verified session, never from input, and includes the workspace in every query. A

@@ -222,7 +222,9 @@ Flows and reasons: docs/backend/security.md. These rules are permanent.
 7. A new password needs a recent emailed link or code. Answers never reveal whether an address has an account.
 8. A personal workspace starts empty. No synthetic record, no fixture and no private record in browser storage.
 9. Signing out loads the login page anew, so nothing private stays in memory. Never replace that with a client navigation.
-10. Sign-in tests (`npm run test:auth`) use a disposable local stack only, never the official project.
+10. Each emailed link carries its own `sb_flow_id`, so a later or refused request never breaks it. Keep `appendPkceFlowIdToRedirects` on.
+    Never say that a message was sent or delivered: Supabase's answer proves neither. The real cause goes to the server log only.
+11. Sign-in tests (`npm run test:auth`) use a disposable local stack only, never the official project.
 
 ## Git and Release Rules
 

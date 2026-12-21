@@ -86,6 +86,12 @@ test("every private address leads a visitor to the sign-in page", async ({ reque
   expect((await request.get("/", { headers: forged, maxRedirects: 0 })).status()).toBe(307);
 });
 
+test("another name of this computer leads to the address of the emailed links", async ({ request }) => {
+  const response = await request.get("http://127.0.0.1:3000/forgot-password", { maxRedirects: 0 });
+  expect(response.status()).toBe(307);
+  expect(response.headers().location).toBe("http://localhost:3000/forgot-password");
+});
+
 test("a wrong password and an unknown address get the same answers", async () => {
   await signIn(page, "wrong password 123");
   await expect(page.getByRole("alert").filter({ hasText: "incorrect" })).toBeVisible();
@@ -105,7 +111,14 @@ test("the first recovery link confirms the address and sets the password", async
   const mail = await mailAfter(askForLink);
   expect(mail.Subject).toBe("Reset your TradeAxis password");
   await expect(page.getByRole("button", { name: /Send again in/ })).toBeDisabled();
-  expect(new URL(link(mail)).searchParams.get("redirect_to")).toBe("http://localhost:3000/auth/recovery");
+  const target = new URL(new URL(link(mail)).searchParams.get("redirect_to")!);
+  expect(target.origin + target.pathname).toBe("http://localhost:3000/auth/recovery");
+  expect([...target.searchParams.keys()]).toEqual(["sb_flow_id"]);
+
+  // Supabase refuses a second message within a minute. The first link must survive that.
+  const sentMail = (await inbox()).length;
+  await askForLink();
+  expect((await inbox()).length).toBe(sentMail);
 
   await page.goto(link(mail));
   await expect(page).toHaveURL("/reset-password");
@@ -129,7 +142,8 @@ test("the first recovery link confirms the address and sets the password", async
   // A stolen link is worthless without the browser that asked for it.
   const other = await browser.newPage();
   await other.goto("/auth/recovery?code=6d1f3c1e-7f0a-4a55-9b57-0d6b3f0c1a11");
-  await expect(other).toHaveURL(/\/forgot-password\?notice=link/);
+  await expect(other).toHaveURL(/\/forgot-password\?notice=browser/);
+  await expect(other.getByText("different browser")).toBeVisible();
   await other.close();
 });
 

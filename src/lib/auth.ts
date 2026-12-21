@@ -12,6 +12,17 @@ export function passwordError(password: string, repeated: string): string {
   return password === repeated ? "" : "The passwords do not match.";
 }
 
+/** Why an emailed link did not work. None of these depends on whether an account exists. */
+export const LINK_NOTICES: Record<string, string> = {
+  link: "That link has expired or was already used. Ask for a new one and open the newest email.",
+  browser:
+    "That link was opened in a different browser from the one that asked for it, or was already used. Ask for a new one here, then open it in this same browser on this computer.",
+};
+
+/** `code` is Supabase's error code; it is missing when the link brought no code at all. */
+export const linkProblem = (code: string | undefined) =>
+  code === "pkce_code_verifier_not_found" || code === "bad_code_verifier" ? "browser" : "link";
+
 /** Pages a visitor without a session may open. Everything else needs one. */
 export const isPublicPath = (path: string) =>
   ["/login", "/login/code", "/forgot-password", "/auth/callback", "/auth/recovery"].includes(path);

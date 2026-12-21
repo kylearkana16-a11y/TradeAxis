@@ -20,4 +20,4 @@ export function ResendButton({ sentAt, pending }: { sentAt: number; pending: boo
 }
 
 export const SENT_NOTICE =
-  "If this address has an account, a message is on its way. Check spam too. Only a few messages can be sent each hour, so wait before asking again.";
+  "Request received. If this address has an account, a message should arrive within a few minutes. Check spam too. At most 2 messages an hour can be sent: if nothing arrives, wait an hour before asking again. The newest email you have works for an hour, in this browser.";
