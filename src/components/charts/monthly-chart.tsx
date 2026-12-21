@@ -25,6 +25,7 @@ const FORMATS: Record<MonthlyMetric, { format: (v: number) => string; tick: (v: 
   expenses: { format: (v) => formatUsd(v), tick: formatUsdAxis, minRange: 100 },
   cash: { format: (v) => formatUsd(v, true), tick: formatUsdAxis, minRange: 100 },
   profitFactor: { format: formatRatio, tick: formatRatio, minRange: 1 },
+  retention: { format: (v) => formatPercent(v), tick: (v) => formatPercent(v, 0), minRange: 10 },
   balance: { format: (v) => formatUsd(v), tick: formatUsdAxis, minRange: 100 },
   margin: { format: (v) => formatPercent(v), tick: (v) => formatPercent(v, 0), minRange: 10 },
 };
@@ -33,12 +34,13 @@ const DESCRIPTIONS: Partial<Record<MonthlyMetric, string>> = {
   expenses: "Paid expenses by payment month",
   cash: "Settled cash flow by payment month",
   balance: "Account balance at month end. Firm-funded balances are not owned capital",
-  margin: "Net financial result ÷ received payouts",
+  margin: "Net financial result ÷ received payouts. Not a trading return",
+  retention: "Net P&L ÷ gross winning-trade profit, after costs",
 };
 
 /** Metrics of one trading account, and of one strategy, which has no capital or cash of its own. */
-export const ACCOUNT_MONTHLY: readonly MonthlyMetric[] = ["net", "gain", "r", "winRate", "count", "profitFactor", "balance", "cash"];
-export const STRATEGY_MONTHLY: readonly MonthlyMetric[] = ["net", "r", "winRate", "count", "profitFactor"];
+export const ACCOUNT_MONTHLY: readonly MonthlyMetric[] = ["net", "gain", "r", "winRate", "count", "profitFactor", "retention", "balance", "cash"];
+export const STRATEGY_MONTHLY: readonly MonthlyMetric[] = ["net", "r", "winRate", "count", "profitFactor", "retention"];
 const ALL_METRICS = Object.keys(MONTHLY_METRICS) as MonthlyMetric[];
 
 interface MonthlyChartProps {
@@ -71,9 +73,8 @@ export const MonthlyChart = memo(function MonthlyChart({ title, scope, type, str
   const chosen = started.find((m) => m.id === picked) ?? started.findLast((m) => m.value !== null) ?? started.at(-1);
   const openMonth = (id: string) => open.month(id, scope, strategyId);
 
-  const choose = (id: string) => {
+  const choose = (id: string, touch: boolean) => {
     if (!started.some((m) => m.id === id)) return;
-    const touch = window.matchMedia("(hover: none)").matches;
     if (touch && id !== picked) setPicked(id);
     else openMonth(id);
   };
@@ -108,6 +109,7 @@ export const MonthlyChart = memo(function MonthlyChart({ title, scope, type, str
           minRange={minRange}
           labels
           allNames
+          defer
           empty={monthlyGap(metric, input)}
           onSelect={choose}
           selected={picked ?? undefined}

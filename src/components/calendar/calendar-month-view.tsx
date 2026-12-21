@@ -76,6 +76,7 @@ export function CalendarMonthView({ month: id }: { month: string }) {
           <StatLine label="Gain" tone={toneOf(returns?.gain)} value={returns?.gain == null ? <Missing reason={gainGap} /> : formatGain(returns.gain)} />
           <StatLine label="Max drawdown" value={returns?.drawdown ? formatPercent(returns.drawdown.max, 2) : <Missing reason={gainGap} />} />
           <StatLine label="Realized R" value={realizedRText(stats)} />
+          <StatLine label="Profit retention" value={stats.profitRetention === null ? <Missing reason={stats.count ? UNAVAILABLE.noWins : UNAVAILABLE.noTrades} /> : formatPercent(stats.profitRetention)} />
           <StatLine label="Expectancy per trade" value={stats.expectancy === null ? "N/A" : formatUsd(stats.expectancy, true)} />
           <StatLine label="Average duration" value={stats.duration.average === null ? "N/A" : formatDuration(stats.duration.average)} />
         </Card>

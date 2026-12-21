@@ -3,6 +3,7 @@ import type { CashRecord } from "@/lib/domain/types";
 import { portfolioReturns } from "@/lib/analytics/returns";
 import { toCsv } from "@/lib/files";
 import { financialSummary } from "@/lib/finance/summary";
+import { tradeStats } from "@/lib/finance/trading";
 import { fixtureAccounts as accounts } from "@/lib/fixtures/accounts";
 import { fixtureCash as cash } from "@/lib/fixtures/cash";
 import { fixtureStrategies as strategies } from "@/lib/fixtures/strategies";
@@ -108,6 +109,28 @@ test("prop, live and general reports keep their own records", () => {
   expect(table(live, "Funding and trading by account").rows.find((r) => r[1] === 500)![5]).toBeCloseTo(traded);
   const own = build({ type: "general" });
   expect([value(own, "Paid general expenses"), value(own, "Unpaid")]).toEqual([64, 20]);
+});
+
+test("reports carry financial profit margin and profit retention as separate figures", () => {
+  for (const type of ["financial", "propFinance"] as const) {
+    const report = build({ type });
+    const monthly = table(report, "Monthly result");
+    const at = monthly.columns.findIndex(([name]) => name === "Financial profit margin");
+    const [net, payouts] = [monthly.total![4] as number, monthly.total![2] as number];
+    expect(monthly.total![at], type).toBeCloseTo((net / payouts) * 100, 10);
+    // November has costs and no payout.
+    expect(monthly.rows[0].slice(0, 3), type).toEqual(["2026-11", 399, 0]);
+    expect(monthly.rows[0][at], type).toBeNull();
+    expect(report.notes.join(" "), type).toContain("not a trading return");
+  }
+  const byAccount = table(build({ type: "account" }), "Performance by account");
+  const at = byAccount.columns.findIndex(([name]) => name === "Profit retention");
+  accounts.forEach((a, i) => {
+    const { net, grossProfit } = tradeStats(trades.filter((t) => t.account === a.id));
+    if (grossProfit) expect(byAccount.rows[i][at], a.id).toBeCloseTo((net / grossProfit) * 100, 10);
+    else expect(byAccount.rows[i][at], a.id).toBeNull();
+  });
+  for (const type of ["strategy", "analytics"] as const) expect(table(build({ type }), "Performance by strategy").columns.map(([name]) => name)).toContain("Profit retention");
 });
 
 test("account and analytics reports reconcile with the trades and mask logins", () => {

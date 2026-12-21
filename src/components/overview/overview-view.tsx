@@ -27,7 +27,7 @@ const FINANCE_TYPES: SelectOption[] = [
   { value: "live", label: "Live Trading Finances" },
 ];
 const CHART_TITLES: Record<FinanceType, string> = { all: "Performance", prop: "Prop firm performance", live: "Live trading performance" };
-const CHART_METRICS: ChartMetric[] = ["growth", "balance", "profit", "profitMargin", "pnl", "cash"];
+const CHART_METRICS: ChartMetric[] = ["growth", "balance", "profit", "profitRetention", "pnl", "cash"];
 
 const selectAccount = (id: string) => setUi({ overviewAccount: id, accountFilter: "all" });
 

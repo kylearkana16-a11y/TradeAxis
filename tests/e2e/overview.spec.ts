@@ -54,8 +54,8 @@ test("sections keep the approved order, without the former tables and charts", a
 
 test("one chart switches metric, unit and description", async ({ page }) => {
   await expect(headline(page)).toHaveText("+$3,279.78");
-  // The whole portfolio has every figure: weighted by capital, summed balances, and the margin of the business.
-  for (const [name, value, text] of [["Growth", "+2.65%", "Not equity growth"], ["Balance", "$134,690.00", "not owned capital"], ["Profit Margin", "+65.51%", "received payouts"]]) {
+  // The whole portfolio has every figure: weighted by capital, summed balances, and the winning profit kept.
+  for (const [name, value, text] of [["Growth", "+2.65%", "Not equity growth"], ["Balance", "$134,690.00", "not owned capital"], ["Profit Retention", "+73.32%", "gross winning-trade profit"]]) {
     await chartTab(page, name).click();
     await expect(headline(page), name).toHaveText(value);
     await expect(page.locator(".recharts-area-curve"), name).toHaveCount(1);
@@ -66,9 +66,8 @@ test("one chart switches metric, unit and description", async ({ page }) => {
 
   await page.getByLabel("Overview account").selectOption("acg");
   await expect(headline(page)).toHaveText("+$2,101.00");
-  await chartTab(page, "Profit Margin").click();
-  await expect(headline(page)).toHaveText("N/A");
-  await expect(page.getByText(/describes the business, not one trading account/)).toBeVisible();
+  await chartTab(page, "Profit Retention").click();
+  await expect(headline(page)).toHaveText("+72.27%");
   await chartTab(page, "Growth").click();
   await expect(headline(page)).toHaveText("+1.73%");
   await expect(page.locator(".recharts-cartesian-axis-tick-value", { hasText: "%" }).first()).toBeVisible();
@@ -139,10 +138,13 @@ test("every part of the Overview follows the finance scope, the account and the 
   const value = (await net.textContent())!;
   expect(value).not.toBe("+$3,279.78");
   await same(value);
-  for (const name of ["Growth", "Balance", "Cash Flow", "Profit Margin"]) {
+  for (const name of ["Growth", "Balance", "Cash Flow"]) {
     await chartTab(page, name).click();
     await expect(headline(page), name).toHaveText("N/A");
   }
+  // Retention needs only the tagged trades. This strategy lost money, so it is below zero.
+  await chartTab(page, "Profit Retention").click();
+  await expect(headline(page)).toHaveText("−4.79%");
   await page.getByRole("button", { name: /^View 2026-12-01 / }).click();
   await expect(page).toHaveURL(/strategy=crt/);
   await expect(page.getByText(/CRT trades/)).toBeVisible();

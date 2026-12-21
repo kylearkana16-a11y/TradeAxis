@@ -1,7 +1,6 @@
-import { UNAVAILABLE } from "@/lib/analytics/availability";
 import { analyze } from "@/lib/analytics/query";
 import { chartSeries, type ChartMetric } from "@/lib/analytics/series";
-import type { Account, AccountScope, CashRecord, Period, Trade } from "@/lib/domain/types";
+import type { Account, CashRecord, Period, Trade } from "@/lib/domain/types";
 import { inGroup, settledPropCash } from "./cash";
 import { accountsInScope, cashInScope, periodRange } from "./scope";
 import { financialSummary } from "./summary";
@@ -38,10 +37,6 @@ const CASH_FLOW = {
 /** Cash records behind the Cash Flow figure of a finance type. */
 export const cashFlowOf = (type: FinanceType, records: readonly CashRecord[]): CashRecord[] => CASH_FLOW[type].pick(records);
 
-/** Why a scope has no business profit margin; empty when it has one. Shared by the chart and Monthly Analytics. */
-export const marginGap = (type: FinanceType, scope: AccountScope): string =>
-  type === "live" || scope === "live" ? UNAVAILABLE.marginLive : scope === "all" || scope === "prop" ? "" : UNAVAILABLE.marginAccount;
-
 /** Every Overview figure, derived from one finance type, account, strategy and period. */
 export function overviewData({ accounts, trades, cash, period, type, accountId, strategyId = "all" }: OverviewInput) {
   const choices = accountsInScope(accounts, type);
@@ -61,7 +56,7 @@ export function overviewData({ accounts, trades, cash, period, type, accountId, 
     summary: financialSummary(records),
     accounts: analysis.accounts,
     chart: (metric: ChartMetric) =>
-      chartSeries(metric, { analysis, data: { trades, cash }, range, cash: { records: pick(records), ...flow }, noMargin: marginGap(type, scope) }),
+      chartSeries(metric, { analysis, data: { trades, cash }, range, cash: { records: pick(records), ...flow } }),
   };
 }
 

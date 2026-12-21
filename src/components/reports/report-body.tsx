@@ -34,6 +34,7 @@ const accountColumns: Column<AccountRow>[] = [
   { header: "Account login", cell: (r) => r.login },
   { header: "Closed trades", cell: (r) => r.stats.count },
   { header: "Win rate", cell: (r) => formatPercent(r.stats.winRate) },
+  { header: "Profit retention", cell: (r) => formatPercent(r.stats.profitRetention) },
   {
     header: "Net P&L (USD)",
     numeric: true,

@@ -71,7 +71,27 @@ Metric definitions, data contracts and the integration map: `docs/analytics/`.
 | P1-P2K.10 | `039613d` | Typecheck, lint, 121 unit tests, 32 browser tests (reports, certificates, imports, overview, analytics), PDFs on A4 and Letter |
 | P1-P2K.11 | see log | Typecheck, lint, 121 unit tests, production build, all 105 browser tests, 248 views at four sizes in both themes, PDFs on A4 and Letter |
 | P1-P2K.12 | `feaa9e2` | Typecheck, lint, 133 unit tests, production build, 55 browser tests (calendar display, overview, monthly, analytics, strategies, journal, accounts) |
-| P1-P2K.13 | see log | Typecheck, lint, 136 unit tests, production build, all 116 browser tests (every page at ten sizes in both themes), timings below |
+| P1-P2K.13 | `e2fd70b` | Typecheck, lint, 136 unit tests, production build, all 116 browser tests (every page at ten sizes in both themes), timings below |
+
+| P1-P2K.14 | see log | Typecheck, lint, 139 unit tests, production build, 86 browser tests in the affected specs, 25 repeats of the chart click and bar tests without retries |
+
+### Metric closeout (P1-P2K.14)
+
+- Profit retention replaces "Profit Margin" on the Performance chart. It is in Monthly Analytics, account and strategy statistics, month details and
+  the trading reports. Financial profit margin is in Monthly Analytics and the financial and prop firm reports. Definitions: `docs/analytics/metric-definitions.md`.
+- A single prop account now has a financial profit margin from its own payouts. Before, only all and prop finances had one.
+- The monthly chart click had two defects. A mouse click counted as a tap where the main pointer is a touch screen. And Recharts replaces the
+  bars when it redraws, so a redraw while the button was down lost the click. Both have browser tests. The original miss did not recur in 38
+  tries on the old code, so the second cause is the likely one, not a proven one.
+- The monthly chart is drawn just after the rest of the page (`defer` on `ChartContainer`). Same warm navigation at 4x, medians in ms:
+
+| Page | Before (ready / longest task) | After |
+| --- | --- | --- |
+| Overview | 439 / 249 | 191 / 91 |
+| Analytics, code not changed | 392 / 234 | 278 / 171 |
+
+- Analytics shows how much the PC itself varied between the runs, so roughly 30% of the Overview gain is not from this change. Both Analytics
+  charts are above the fold on a desktop, so they are not deferred.
 
 ### Navigation performance (P1-P2K.13)
 
@@ -107,7 +127,7 @@ Before the change nothing was visible until the page was done. "4x" slows the pr
 - `charts/category-bar-chart.tsx` is the one category bar chart. Recharts draws tick labels in a layer of their own, so style
   `.recharts-xAxis-tick-labels`, not the axis.
 - Unavailable without a broker or an approved model: historical equity and margin, open positions, pending orders and exposure, MAE and MFE,
-  risk of ruin, profit margin. They read unavailable with their reason and are never estimated.
+  risk of ruin, financial profit margin of live trading. They read unavailable with their reason and are never estimated.
 
 ## Architecture
 

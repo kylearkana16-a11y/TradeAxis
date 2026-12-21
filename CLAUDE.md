@@ -148,6 +148,9 @@ V13 stays in docs/design for phases not yet modernized.
 11. Validate cache invalidation after every kind of record change.
 12. Preserve the archive and hard-delete contracts.
 13. No unauthorized database or production change.
+14. Profit retention is a trading metric: net P&L / gross winning-trade profit. Financial profit margin is a business metric:
+    net financial result / received payouts. Never swap, merge or clamp them. No denominator means N/A.
+15. Charts that start below the fold use `defer`. Tell a tap from a click by the event, never by the device.
 
 ## Security and Backend Boundaries
 

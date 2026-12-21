@@ -1,6 +1,6 @@
 "use client";
 
-import type { ComponentProps, CSSProperties, ReactNode } from "react";
+import { useDeferredValue, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import * as RechartsPrimitive from "recharts";
 import { cn } from "@/lib/utils";
 
@@ -12,11 +12,14 @@ const INITIAL_DIMENSION = { width: 320, height: 200 };
 
 interface ChartContainerProps extends ComponentProps<"div"> {
   config: ChartConfig;
+  /** Draws the chart just after the rest of the page, in its own reserved space. For charts that start below the fold. */
+  defer?: boolean;
   children: ComponentProps<typeof RechartsPrimitive.ResponsiveContainer>["children"];
 }
 
 /** shadcn/ui ChartContainer. Colours come from the theme tokens, so no per-theme style tag is needed. */
-export function ChartContainer({ config, className, style, children, ...props }: ChartContainerProps) {
+export function ChartContainer({ config, defer = false, className, style, children, ...props }: ChartContainerProps) {
+  const drawn = useDeferredValue(true, !defer);
   const colors = Object.fromEntries(Object.entries(config).map(([key, { color }]) => [`--color-${key}`, color]));
   return (
     <div
@@ -28,7 +31,7 @@ export function ChartContainer({ config, className, style, children, ...props }:
       style={{ ...colors, ...style } as CSSProperties}
       {...props}
     >
-      <RechartsPrimitive.ResponsiveContainer initialDimension={INITIAL_DIMENSION}>{children}</RechartsPrimitive.ResponsiveContainer>
+      {drawn && <RechartsPrimitive.ResponsiveContainer initialDimension={INITIAL_DIMENSION}>{children}</RechartsPrimitive.ResponsiveContainer>}
     </div>
   );
 }

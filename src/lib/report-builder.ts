@@ -201,14 +201,15 @@ const recurringTable = (expenses: readonly CashRecord[]): ReportTable => ({
 function monthlyCash(records: readonly CashRecord[], currency: string): ReportTable {
   const rows = monthsBetween(records).map((month): Cell[] => {
     const s = financialSummary(records.filter((r) => r.date.startsWith(month)), currency);
-    return [month, s.expenses, s.payouts, s.refunds, s.net];
+    return [month, s.expenses, s.payouts, s.refunds, s.net, s.margin];
   });
   const sum = (i: number) => sumBy(rows, (r) => r[i] as number);
   return {
     title: "Monthly result",
-    columns: [["Month", "text"], ["Paid expenses", "money"], ["Payouts", "money"], ["Refunds", "money"], ["Net result", "signed"]],
+    columns: [["Month", "text"], ["Paid expenses", "money"], ["Payouts", "money"], ["Refunds", "money"], ["Net result", "signed"], ["Financial profit margin", "percent"]],
     rows,
-    total: ["Total", sum(1), sum(2), sum(3), sum(4)],
+    // The margin of all months together, never a sum or an average of the monthly ones.
+    total: ["Total", sum(1), sum(2), sum(3), sum(4), financialSummary(records, currency).margin],
     empty: "No financial records in this selection.",
   };
 }
@@ -229,12 +230,13 @@ const ledger = (records: readonly CashRecord[], accounts: readonly Account[]): R
 });
 
 const GROUP_COLUMNS: ReportTable["columns"] = [
-  ["Trades", "count"], ["Win rate", "percent"], ["Net P&L", "signed"], ["Realized R", "r"], ["Profit factor", "ratio"], ["Expectancy", "signed"],
+  ["Trades", "count"], ["Win rate", "percent"], ["Net P&L", "signed"], ["Realized R", "r"], ["Profit factor", "ratio"], ["Profit retention", "percent"],
+  ["Expectancy", "signed"],
 ];
 const groupTable = (title: string, group: string, groups: readonly GroupStats[]): ReportTable => ({
   title,
   columns: [[group, "text"], ...GROUP_COLUMNS],
-  rows: groups.filter((g) => g.stats.count).map(({ name, stats: s }) => [name, s.count, s.winRate, s.net, s.r.total, s.profitFactor, s.expectancy]),
+  rows: groups.filter((g) => g.stats.count).map(({ name, stats: s }) => [name, s.count, s.winRate, s.net, s.r.total, s.profitFactor, s.profitRetention, s.expectancy]),
   empty: "No closed trades in this selection.",
 });
 
@@ -251,6 +253,7 @@ function tradeDetail(trades: readonly Trade[], { accounts, strategies }: ReportS
 }
 
 const SEPARATE = "Broker deposits and withdrawals, pending payouts and unpaid expenses are shown apart and never counted in the result.";
+const MARGIN = "Financial profit margin is the net result divided by received payouts, the only recognized income. It is N/A without one and is not a trading return.";
 const NOT_TAX = "Deductibility is your own review. It is not tax advice and not a tax statement.";
 
 function tradingReport(source: ReportSource, settings: ReportSettings): Omit<BuiltReport, "title" | "currency"> {
@@ -266,7 +269,10 @@ function tradingReport(source: ReportSource, settings: ReportSettings): Omit<Bui
     figure("Profit factor", stats.profitFactor, "ratio", "Gross profit / loss"),
     figure("Closed trades", stats.count, "count", "Includes break-even"),
   ];
-  const notes = ["Realized R counts only trades with an initial risk and is N/A without one."];
+  const notes = [
+    "Realized R counts only trades with an initial risk and is N/A without one.",
+    "Profit retention is net P&L divided by the profit of the winning trades, after costs. It is N/A without a winning trade.",
+  ];
   const detail = tradeDetail(trades, source);
   const byStrategy = groupTable("Performance by strategy", "Strategy", groupByStrategy(trades, source.strategies));
   const byInstrument = groupTable("Performance by instrument", "Instrument", groupByInstrument(trades));
@@ -309,12 +315,12 @@ function tradingReport(source: ReportSource, settings: ReportSettings): Omit<Bui
         title: "Performance by account",
         columns: [
           ["Account", "text"], ["Login", "text"], ["Type", "text"], ["Status", "text"], ["Trades", "count"], ["Win rate", "percent"], ["Net P&L", "signed"],
-          ["Profit factor", "ratio"], ["Gain", "gain"], ["Max drawdown", "percent"],
+          ["Profit factor", "ratio"], ["Profit retention", "percent"], ["Gain", "gain"], ["Max drawdown", "percent"],
         ],
         rows: accounts.map((a) => {
           const { stats: own, returns } = analyze(source, { scope: a.id, from, to, strategyId });
           const login = settings.maskLogins ? maskLogin(a.login) : a.login;
-          return [a.label, login, a.type, a.status, own.count, own.winRate, own.count ? own.net : null, own.profitFactor, returns?.gain ?? null, returns?.drawdown?.max ?? null];
+          return [a.label, login, a.type, a.status, own.count, own.winRate, own.count ? own.net : null, own.profitFactor, own.profitRetention, returns?.gain ?? null, returns?.drawdown?.max ?? null];
         }),
         empty: "No accounts for this selection.",
       },
@@ -421,7 +427,7 @@ function financeReport(source: ReportSource, settings: ReportSettings): Omit<Bui
           },
           monthlyCash(records, currency), categoryTable(expenses),
         ],
-        notes: [...notes, SEPARATE],
+        notes: [...notes, SEPARATE, MARGIN],
         detail,
       };
     case "liveFinance": {
@@ -480,7 +486,7 @@ function financeReport(source: ReportSource, settings: ReportSettings): Omit<Bui
           },
           monthlyCash(records, currency), categoryTable(expenses),
         ],
-        notes: [...notes, SEPARATE],
+        notes: [...notes, SEPARATE, MARGIN],
         detail,
       };
   }

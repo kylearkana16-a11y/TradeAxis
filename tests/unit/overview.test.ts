@@ -50,7 +50,7 @@ test("charts without a sound basis say so instead of drawing one", () => {
   const one = view({ accountId: "acg" });
   expect(one.chart("growth").value).toBeGreaterThan(0);
   expect(one.chart("balance")).toMatchObject({ value: 52040, fromZero: false });
-  expect(one.chart("profitMargin").unavailable).toMatch(/not broker margin/);
+  expect(one.chart("profitRetention").value).toBe(one.stats.profitRetention);
   expect(view({ type: "live" }).chart("cash")).toMatchObject({ signed: false, value: 500 });
 });
 

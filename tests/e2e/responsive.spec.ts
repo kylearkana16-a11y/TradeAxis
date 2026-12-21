@@ -109,7 +109,8 @@ test("monthly bars are wide, follow their container and round away from zero", a
   for (const [width, low, high] of [[1920, 36, 64], [1440, 36, 64], [1024, 36, 64], [768, 20, 40], [430, 12, 22], [390, 12, 20], [320, 11, 20]]) {
     await page.setViewportSize({ width, height: 900 });
     await settled(page);
-    const [november, december] = await card.locator(".recharts-bar-rectangle path").evaluateAll((all) => all.map((p) => { const b = (p as SVGGraphicsElement).getBBox(); return { width: b.width, top: b.y, bottom: b.y + b.height }; }));
+    // Found and measured in one step: a redraw replaces the bars, and a replaced bar measures zero.
+    const [november, december] = await card.evaluate((el) => [...el.querySelectorAll(".recharts-bar-rectangle path")].map((p) => { const b = (p as SVGGraphicsElement).getBBox(); return { width: b.width, top: b.y, bottom: b.y + b.height }; }));
     expect(december.width, String(width)).toBeGreaterThanOrEqual(low);
     expect(december.width, String(width)).toBeLessThanOrEqual(high);
     // Both meet at the zero line: one above, one below.
@@ -169,7 +170,7 @@ test("the account chart and its table show the same months", async ({ page }) =>
 test("a strategy has monthly results without capital or cash figures", async ({ page }) => {
   await open(page, "/strategies/snr");
   const options = page.getByTestId("monthly-analytics").getByLabel("Monthly metric").locator("option");
-  await expect(options).toHaveText(["Net P&L", "Realized R", "Win rate", "Closed trades", "Profit factor"]);
+  await expect(options).toHaveText(["Net P&L", "Realized R", "Win rate", "Closed trades", "Profit factor", "Profit retention"]);
 });
 
 test("navigation marks the pressed page at once and keeps the shell", async ({ page }) => {

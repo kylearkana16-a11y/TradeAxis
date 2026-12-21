@@ -28,13 +28,21 @@ interface CategoryBarChartProps {
   /** Names every category, in smaller type on phones. By default the axis skips names that do not fit. */
   allNames?: boolean;
   empty?: string;
-  /** Called with the category of a clicked column, with or without a bar. */
-  onSelect?: (id: string) => void;
+  /** Called with the category of a clicked column, with or without a bar, and whether a finger or pen tapped it. */
+  onSelect?: (id: string, touch: boolean) => void;
   selected?: string;
+  /** For a chart that starts below the fold: see `ChartContainer`. */
+  defer?: boolean;
   className?: string;
 }
 
 const HEIGHT = "h-[210px] min-[851px]:h-[240px]";
+
+/**
+ * Only the drawing surface takes the pointer in a clickable chart. Recharts replaces the bars when it redraws, and a browser drops the
+ * click when the pressed element is gone before the button is released.
+ */
+const CLICKABLE = "[&_.recharts-surface]:cursor-pointer [&_.recharts-surface_*]:pointer-events-none";
 
 const RADIUS = 4;
 
@@ -48,10 +56,19 @@ function RoundedBar({ x, y, width, height, fill, fillOpacity }: BarShapeProps) {
 }
 
 /**
+ * Whether a finger or pen made this click. The click itself says so: `(hover: none)` describes the device, so on a computer whose main
+ * pointer is a touch screen a mouse click counted as a tap. It is only the fallback for browsers whose clicks carry no pointer type.
+ */
+const isTap = (e: globalThis.MouseEvent) => {
+  const type = "pointerType" in e ? e.pointerType : "";
+  return type ? type !== "mouse" : window.matchMedia("(hover: none)").matches;
+};
+
+/**
  * One monochrome bar per category on a zero baseline. Values below zero run down in a lighter shade. A bar fills three quarters of its
  * column, so its width follows the container, up to 64px.
  */
-export function CategoryBarChart({ label, measure, items, format, formatTick, minRange, labels, allNames, empty = "No matching trades.", onSelect, selected, className }: CategoryBarChartProps) {
+export function CategoryBarChart({ label, measure, items, format, formatTick, minRange, labels, allNames, empty = "No matching trades.", onSelect, selected, defer, className }: CategoryBarChartProps) {
   const values = items.map((i) => i.value).filter((v) => v !== null);
   if (!values.length) return <div className={cn("grid place-items-center text-center text-xs text-muted-foreground", HEIGHT, className)}>{empty}</div>;
   const ticks = usdTicks(values, minRange);
@@ -59,11 +76,11 @@ export function CategoryBarChart({ label, measure, items, format, formatTick, mi
   const select = (e: MouseEvent<HTMLElement>) => {
     const plot = e.currentTarget.querySelector(".recharts-cartesian-grid")?.getBoundingClientRect();
     const item = plot && items[Math.floor(((e.clientX - plot.left) / plot.width) * items.length)];
-    if (item) onSelect?.(item.id);
+    if (item) onSelect?.(item.id, isTap(e.nativeEvent));
   };
   const config: ChartConfig = { value: { label: measure, color: "var(--chart-1)" } };
   return (
-    <ChartContainer config={config} role="group" aria-label={label} onClick={onSelect && select} className={cn(HEIGHT, allNames && "max-[600px]:[&_.recharts-xAxis-tick-labels]:text-[9.5px] max-[350px]:[&_.recharts-xAxis-tick-labels]:text-[8.5px]", onSelect && "[&_.recharts-surface]:cursor-pointer", className)}>
+    <ChartContainer defer={defer} config={config} role="group" aria-label={label} onClick={onSelect && select} className={cn(HEIGHT, allNames && "max-[600px]:[&_.recharts-xAxis-tick-labels]:text-[9.5px] max-[350px]:[&_.recharts-xAxis-tick-labels]:text-[8.5px]", onSelect && CLICKABLE, className)}>
       <BarChart
         data={[...items]}
         margin={{ top: labels ? 18 : 8, right: 12, bottom: labels && ticks[0] < 0 ? 14 : 0, left: 0 }}

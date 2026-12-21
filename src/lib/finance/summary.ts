@@ -31,7 +31,10 @@ export function financialSummary(records: readonly CashRecord[], currency = BASE
     net,
     /** Null when nothing was paid. */
     roi: expenses ? (net / expenses) * 100 : null,
-    /** Net result ÷ received payouts × 100. Payouts are the only recognized income; refunds lower the costs and transfers are capital. */
+    /**
+     * Financial profit margin: net result ÷ recognized income × 100. Received payouts are the only recognized income. Refunds lower the
+     * costs, transfers are capital, and pending payouts are not received. Null without income. Never a trading return.
+     */
     margin: prop.payouts ? (net / prop.payouts) * 100 : null,
     pending: prop.pending,
     unpaid: total("payable"),
@@ -41,15 +44,6 @@ export function financialSummary(records: readonly CashRecord[], currency = BASE
 }
 
 export type FinancialSummary = ReturnType<typeof financialSummary>;
-
-/** Profit margin to date after each settled day, from the first payout on. */
-export function marginCurve(records: readonly CashRecord[]): { date: string; value: number }[] {
-  const dates = [...new Set(records.map((r) => r.date))].sort();
-  return dates.flatMap((date) => {
-    const { margin } = financialSummary(records.filter((r) => r.date <= date));
-    return margin === null ? [] : [{ date, value: margin }];
-  });
-}
 
 /** Paid expenses per review status. An owner's review, never tax advice. */
 export function deductibilityTotals(records: readonly CashRecord[], currency = BASE_CURRENCY): Record<Deductibility, number> {

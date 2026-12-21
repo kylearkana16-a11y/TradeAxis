@@ -9,8 +9,8 @@ import { propCash } from "@/lib/finance/cash";
 import { sumBy } from "@/lib/finance/money";
 import { overviewData, type FinanceType } from "@/lib/finance/overview";
 import { realizedR } from "@/lib/finance/r-multiple";
-import { financialSummary, marginCurve } from "@/lib/finance/summary";
-import { tradeStats } from "@/lib/finance/trading";
+import { financialSummary } from "@/lib/finance/summary";
+import { retentionCurve, tradeStats } from "@/lib/finance/trading";
 import { fixtureAccounts as accounts } from "@/lib/fixtures/accounts";
 import { fixtureCash as cash } from "@/lib/fixtures/cash";
 import { fixtureTrades as trades } from "@/lib/fixtures/trades";
@@ -105,7 +105,7 @@ test("a strategy scope counts tagged trades and never splits capital or cash", (
   expect(d.trades.length).toBeGreaterThan(0);
   expect(d.trades.every((t) => t.strategyId === "snr")).toBe(true);
   expect(d.chart("profit").value).toBe(d.stats.net);
-  for (const metric of ["growth", "balance", "cash", "profitMargin"] as const) expect(d.chart(metric).unavailable, metric).toEqual(expect.any(String));
+  for (const metric of ["growth", "balance", "cash"] as const) expect(d.chart(metric).unavailable, metric).toEqual(expect.any(String));
   const input = { ...data, scope: "all", type: "all" as const, strategyId: "snr" };
   expect(monthlyValues("net", 2026, input)[11].value).toBe(d.stats.net);
   for (const metric of ["gain", "balance", "cash", "expenses", "margin"] as MonthlyMetric[]) {
@@ -114,20 +114,69 @@ test("a strategy scope counts tagged trades and never splits capital or cash", (
   }
 });
 
-test("profit margin is a business figure: net financial result over received payouts", () => {
-  const summary = financialSummary(cash);
-  expect(summary.margin).toBeCloseTo((summary.net / 2250) * 100, 10);
-  const all = overview("all", "all", "all", "all").chart("profitMargin");
-  expect(all.value).toBe(summary.margin);
-  expect(all.values.at(-1)).toBeCloseTo(summary.margin!, 10);
-  const own = propCash(cash);
-  expect(overview("prop", "all", "all", "all").chart("profitMargin").value).toBeCloseTo((own.net / own.payouts) * 100, 10);
-  expect(overview("prop", "acg").chart("profitMargin").unavailable).toMatch(/not one trading account/);
-  expect(overview("live").chart("profitMargin").unavailable).toMatch(/Deposits are capital/);
-  // A deposit is capital, and a peso expense is never added to dollars.
-  const extra = (group: CashRecord["group"], kind: string, currency?: string): CashRecord => ({ id: kind, date: "2026-12-09", account: "", kind, group, amount: 500, currency, status: "Paid", source: "Manual preview" });
-  expect(financialSummary([...cash, extra("transfer", "Deposit"), extra("overhead", "Rent", "PHP")]).margin).toBe(summary.margin);
-  expect(marginCurve(cash.filter((r) => r.group !== "payout"))).toEqual([]);
+test("financial profit margin is net financial result over received payouts, in every scope that has them", () => {
+  const margin = (type: FinanceType, scope: string, records: CashRecord[] = cash) => monthlyValues("margin", 2026, { ...data, cash: records, scope, type })[11].value;
+  const inDecember = (records: readonly CashRecord[]) => records.filter((r) => r.date >= DECEMBER.from);
+  const all = financialSummary(inDecember(cash));
+  expect(all.margin).toBeCloseTo((all.net / all.payouts) * 100, 10);
+  expect(margin("all", "all")).toBe(all.margin);
+  const own = propCash(inDecember(cash));
+  expect(margin("prop", "prop")).toBeCloseTo((own.net / own.payouts) * 100, 10);
+  const acg = propCash(inDecember(cash).filter((r) => r.account === "acg"));
+  expect(margin("prop", "acg")).toBeCloseTo((acg.net / acg.payouts) * 100, 10);
+  // No recognized income: a prop account without a payout, and live trading, whose withdrawals are capital.
+  const extra = (group: CashRecord["group"], kind: string, amount: number, patch: Partial<CashRecord> = {}): CashRecord => ({ id: kind, date: "2026-12-09", account: "", kind, group, amount, status: "Paid", source: "Manual preview", ...patch });
+  expect(margin("prop", "edge")).toBeNull();
+  expect(monthlyGap("margin", { ...data, scope: "edge", type: "prop" })).toMatch(/No payout received/);
+  const withdrawal = [...cash, extra("transfer", "Withdrawal", 900, { account: "personal" })];
+  for (const scope of ["live", "personal"]) {
+    expect(margin("live", scope, withdrawal), scope).toBeNull();
+    expect(monthlyGap("margin", { ...data, scope, type: "live" }), scope).toMatch(/no recognized business income/);
+  }
+  // Transfers, pending payouts and other currencies change nothing. A refund lowers the cost and is not income.
+  const noise = [extra("transfer", "Deposit", 500), extra("pending", "Pending payout", 500, { status: "Pending" }), extra("overhead", "Rent", 500, { currency: "PHP" })];
+  expect(financialSummary([...inDecember(cash), ...noise]).margin).toBe(all.margin);
+  const refunded = financialSummary([extra("payout", "Payout", 1000), extra("overhead", "Rent", 400), extra("overheadRefund", "Refund", 100)]);
+  expect(refunded.margin).toBeCloseTo(70, 10);
+  expect(financialSummary([extra("overheadRefund", "Refund", 100)]).margin).toBeNull();
+  // Costs above the income give a negative margin, not a floor.
+  expect(financialSummary([extra("payout", "Payout", 100), extra("overhead", "Rent", 400)]).margin).toBeCloseTo(-300, 10);
+});
+
+test("profit retention is net P&L over winning-trade profit, may be negative and needs a win", () => {
+  const of = (...nets: number[]) => tradeStats(nets.map((net, i) => trade("a", `2026-12-0${i + 1}`, net))).profitRetention;
+  expect(of(300, 100, -100)).toBeCloseTo(75, 10);
+  expect(of(100)).toBe(100);
+  expect(of(100, -100)).toBe(0);
+  expect(of(100, -350, 0)).toBeCloseTo(-250, 10);
+  for (const nets of [[], [-50], [0], [0, -50]]) expect(of(...nets), nets.join()).toBeNull();
+
+  // To date: days before the first win have no value, and the last point is the headline.
+  const days = [["01", -50], ["02", 100], ["02", -20], ["03", -230]].map(([d, net], i) => trade("a", `2026-12-${d}`, net as number, { id: String(i) }));
+  expect(retentionCurve(days)).toEqual([{ date: "2026-12-02", value: 30 }, { date: "2026-12-03", value: -200 }]);
+
+  const lossOnly = overviewData({ accounts, trades: [trade("acg", "2026-12-02", -50)], cash: [], period: "month", type: "all", accountId: "all" });
+  expect(lossOnly.chart("profitRetention")).toMatchObject({ value: null, values: [], unavailable: expect.stringMatching(/No winning trade/) });
+  expect(overviewData({ accounts, trades: [], cash: [], period: "month", type: "all", accountId: "all" }).chart("profitRetention").unavailable).toMatch(/No closed trades/);
+  const input = { accounts, trades: [trade("acg", "2026-12-02", -50)], cash: [], scope: "all", type: "all" as const };
+  expect(monthlyValues("retention", 2026, input)[11].value).toBeNull();
+  expect(monthlyGap("retention", input)).toMatch(/No winning trade/);
+});
+
+test("profit retention covers every scope and strategy and matches its own trades", () => {
+  const scopes: [FinanceType, string, string][] = [["all", "all", "all"], ["prop", "all", "all"], ["live", "all", "all"], ["prop", "acg", "all"], ["live", "personal", "all"], ["all", "all", "snr"], ["live", "all", "snr"]];
+  for (const [type, accountId, strategyId] of scopes) {
+    const d = overview(type, accountId, strategyId);
+    const label = `${type} ${accountId} ${strategyId}`;
+    const won = d.trades.filter((t) => t.net > 0).reduce((sum, t) => sum + t.net, 0);
+    const chart = d.chart("profitRetention");
+    if (!won) expect(chart.value, label).toBeNull();
+    else {
+      expect(chart.value, label).toBeCloseTo((d.trades.reduce((sum, t) => sum + t.net, 0) / won) * 100, 8);
+      expect(chart.values.at(-1), label).toBeCloseTo(chart.value!, 10);
+    }
+    expect(monthlyValues("retention", 2026, { ...data, scope: d.scope, type, strategyId })[11].value, label).toBe(chart.value);
+  }
 });
 
 test("monthly analytics reconcile with the Overview, the charts and the calendar in every scope", () => {
@@ -143,7 +192,8 @@ test("monthly analytics reconcile with the Overview, the charts and the calendar
     expect(december("gain"), label).toBeCloseTo(d.chart("growth").value!, 10);
     expect(december("balance"), label).toBe(d.chart("balance").value);
     expect(december("cash") ?? null, label).toBe(d.chart("cash").value);
-    expect(december("margin"), label).toBe(d.chart("profitMargin").value);
+    expect(december("retention"), label).toBe(d.chart("profitRetention").value);
+    expect(december("margin"), label).toBe(type === "live" ? null : d.summary.margin);
     const returns = portfolioDailyReturns(d.accounts, data);
     expect(monthTotals(d.trades, returns, DECEMBER).gain, label).toBeCloseTo(december("gain")!, 10);
   }

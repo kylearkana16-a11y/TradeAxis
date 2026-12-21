@@ -1,8 +1,8 @@
 import { DEMO_TODAY, isoDate, monthLayout, monthName } from "@/lib/dates";
-import type { Account, AccountScope, CashRecord, Trade } from "@/lib/domain/types";
+import { isLive, type Account, type AccountScope, type CashRecord, type Trade } from "@/lib/domain/types";
 import { currencyOf, BASE_CURRENCY, signedAmount } from "@/lib/finance/cash";
 import { sumBy } from "@/lib/finance/money";
-import { cashFlowOf, marginGap, type FinanceType } from "@/lib/finance/overview";
+import { cashFlowOf, type FinanceType } from "@/lib/finance/overview";
 import { accountsInScope, cashInScope } from "@/lib/finance/scope";
 import { financialSummary } from "@/lib/finance/summary";
 import { UNAVAILABLE } from "./availability";
@@ -17,10 +17,11 @@ export const MONTHLY_METRICS = {
   count: "Closed trades",
   winRate: "Win rate",
   profitFactor: "Profit factor",
+  retention: "Profit retention",
   balance: "Month-end balance",
   expenses: "Expenses",
   cash: "Cash flow",
-  margin: "Profit margin",
+  margin: "Financial profit margin",
 } as const;
 export type MonthlyMetric = keyof typeof MONTHLY_METRICS;
 
@@ -80,7 +81,7 @@ function monthlyReader(metric: MonthlyMetric, input: MonthlyInput, today: string
   const { accounts, scope, type, strategyId } = input;
   const split = splitsStrategy(input);
   if (CASH_METRICS.includes(metric)) {
-    if (split || (metric === "margin" && marginGap(type, scope))) return () => null;
+    if (split) return () => null;
     const scoped = cashInScope(input.cash, accounts, scope);
     return (range) => {
       const records = inRange(scoped, range);
@@ -104,7 +105,7 @@ function monthlyReader(metric: MonthlyMetric, input: MonthlyInput, today: string
   return (range) => {
     const stats = tradeStats(inRange(trades, range));
     if (!stats.count) return null;
-    return { net: stats.net, r: stats.r.total, count: stats.count, winRate: stats.winRate, profitFactor: stats.profitFactor }[metric as "net"];
+    return { net: stats.net, r: stats.r.total, count: stats.count, winRate: stats.winRate, profitFactor: stats.profitFactor, retention: stats.profitRetention }[metric as "net"];
   };
 }
 
@@ -115,12 +116,13 @@ export function monthlyGap(metric: MonthlyMetric, input: MonthlyInput): string {
     if (CASH_METRICS.includes(metric)) return UNAVAILABLE.cashSplit;
     if (metric === "gain" || metric === "balance") return UNAVAILABLE.tradeFilter;
   }
-  if (metric === "margin") return marginGap(type, scope) || "No payout received in this year.";
-  if (CASH_METRICS.includes(metric)) return "No settled records in this year.";
   const shown = accountsInScope(accounts, scope);
+  if (metric === "margin") return type === "live" || (shown.length && shown.every(isLive)) ? UNAVAILABLE.marginLive : "No payout received in this year.";
+  if (CASH_METRICS.includes(metric)) return "No settled records in this year.";
   if (metric === "gain" && shown.length && !portfolioDailyReturns(shown, input)) return UNAVAILABLE.noBase;
   if (metric === "balance") return portfolioBalance(shown, input) ? "No balance on record in this year." : UNAVAILABLE.noBalance;
   if (metric === "r") return UNAVAILABLE.risk;
   if (metric === "profitFactor") return "No closed trades in this year, or no losing trade to compare with.";
+  if (metric === "retention") return "No winning trade in this year, so there is no gross profit to measure retention on.";
   return "No closed trades in this year.";
 }

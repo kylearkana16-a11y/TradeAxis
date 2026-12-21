@@ -18,6 +18,8 @@ export interface TradeStats {
   winRate: number | null;
   /** Winning ÷ absolute losing P&L; null without losing trades. */
   profitFactor: number | null;
+  /** Net P&L ÷ winning P&L × 100, after costs. Negative after a net loss and never clamped; null without a winning trade. */
+  profitRetention: number | null;
   averageWin: number | null;
   averageLoss: number | null;
   /** Net P&L ÷ all closed trades; null without trades. */
@@ -59,6 +61,9 @@ const fullSum = (trades: readonly Trade[], pick: TradeValue) =>
 export const durationMinutes = ({ openedAt, closedAt }: Pick<Trade, "openedAt" | "closedAt">): number | null =>
   openedAt && closedAt && closedAt >= openedAt ? (Date.parse(closedAt) - Date.parse(openedAt)) / 60_000 : null;
 
+/** The one formula of profit retention, in percent. */
+const retentionOf = (net: number, won: number): number | null => (won > 0 ? (net / won) * 100 : null);
+
 export function tradeStats(trades: readonly Trade[]): TradeStats {
   const wins = trades.filter((t) => t.net > 0);
   const losses = trades.filter((t) => t.net < 0);
@@ -77,6 +82,7 @@ export function tradeStats(trades: readonly Trade[]): TradeStats {
     worst: trades.length ? Math.min(...trades.map((t) => t.net)) : null,
     winRate: trades.length ? (wins.length / trades.length) * 100 : null,
     profitFactor: losses.length ? won / -lost : null,
+    profitRetention: retentionOf(net, won),
     averageWin: wins.length ? won / wins.length : null,
     averageLoss: losses.length ? lost / losses.length : null,
     expectancy: trades.length ? net / trades.length : null,
@@ -109,6 +115,16 @@ export function cumulativeByDate<T extends { date: string }>(records: readonly T
   return dates.map((date) => {
     running = roundCents(running + sumBy(records.filter((r) => r.date === date), pick));
     return { date, value: running };
+  });
+}
+
+/** Profit retention to date after each trading day, from the first winning trade on. */
+export function retentionCurve(trades: readonly Trade[]): DailyPoint[] {
+  const net = cumulativeByDate(trades, (t) => t.net);
+  const won = cumulativeByDate(trades, (t) => Math.max(0, t.net));
+  return net.flatMap(({ date, value }, i) => {
+    const retention = retentionOf(value, won[i].value);
+    return retention === null ? [] : [{ date, value: retention }];
   });
 }
 

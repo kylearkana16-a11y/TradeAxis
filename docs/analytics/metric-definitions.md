@@ -12,6 +12,7 @@ All trade results are net realized P&L in USD, after execution costs, on the clo
 | Gross profit / gross loss | Sum of winning / losing net results |
 | Win rate | Wins ÷ all closed trades, break-even included |
 | Profit factor | Gross profit ÷ absolute gross loss; N/A without a loss |
+| Profit retention | Net P&L ÷ gross profit × 100, both after costs. Shows how much of the winning trades' profit is kept. Below zero after a net loss, never clamped; N/A without a winning trade. Works for every account scope and for a strategy. The chart shows it to date, from the first winning day |
 | Average win / loss | Gross profit ÷ wins; gross loss ÷ losses |
 | Expectancy | Net P&L ÷ closed trades |
 | Realized R | Net P&L ÷ initial risk, per trade, then added up. Trades without a positive risk are left out, never 0R, and the coverage is shown. $100 risk, 1:5 planned, $350 earned: +3.5R |
@@ -55,7 +56,7 @@ Returns and balances are not split by instrument or strategy, because capital is
 | All Finances expenses | Paid prop expenses + live account expenses + paid general expenses |
 | Net financial result | Received payouts + received refunds − all paid expenses |
 | Financial ROI | Net financial result ÷ all paid expenses; N/A when nothing was paid |
-| Profit margin | Net financial result ÷ received payouts. Payouts are the recognized income; refunds lower costs; transfers are capital. All and prop finances only: one account or live trading has none. The chart shows the margin to date |
+| Financial profit margin | Net financial result ÷ recognized financial income × 100. Received payouts are the only recognized income: pending payouts, refunds, deposits and withdrawals are not. Refunds lower costs. N/A without a received payout, so live trading has none; a prop account uses its own records. Monthly Analytics and financial reports only. Never a trading return: that is profit retention |
 | Net funding | Broker deposits − withdrawals. A capital transfer, neither income nor expense |
 
 Pending payouts and unpaid expenses are shown apart and never counted. Amounts in another currency are never added to USD totals.
@@ -95,7 +96,7 @@ A period runs to the reporting date and is compared with the same elapsed part o
 - Follows the finance scope, account and strategy of the page, as the Performance chart does. Net P&L is the net profit and the realized P&L of a
   month: both are the same figure here.
 - Month-end balance is the last known balance of the month; the current month shows the balance so far.
-- A strategy scope has no gain, balance, cash, expenses or margin.
+- A strategy scope has no gain, balance, cash, expenses or financial profit margin. It has profit retention.
 - Trading metrics use the closing month, expenses the payment month, cash flow the same records as the Overview card.
 - A future month, a month without records and an unsupported metric have no bar and read unavailable. They are never shown as zero.
 
@@ -127,5 +128,5 @@ to a percentage of the starting balance, or to a percentage of the running balan
 | Historical equity, equity drawdown, margin | Broker snapshots |
 | MAE / MFE | Intratrade price data |
 | Risk of ruin | An approved, validated model |
-| Margin of one account or of live trading | Recognized business income of that scope |
+| Financial profit margin of live trading | Recognized income. A withdrawal is capital until it is classified otherwise |
 | Pips | A recorded pip value per symbol |

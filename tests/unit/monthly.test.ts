@@ -51,8 +51,8 @@ test("unsupported metrics explain themselves", () => {
   const noBase = { accounts: [{ ...accounts[2], balance: null, openingBalance: null }], scope: "personal" };
   expect(december("gain", noBase)).toBeNull();
   expect(monthlyGap("gain", { ...input, ...noBase })).toContain("opening balance");
-  expect(december("margin", { scope: "acg" })).toBeNull();
-  expect(monthlyGap("margin", { ...input, scope: "acg" })).toContain("not one trading account");
+  expect(december("margin", { scope: "personal" })).toBeNull();
+  expect(monthlyGap("margin", { ...input, scope: "personal" })).toContain("no recognized business income");
   expect(monthlyGap("r", input)).toContain("initial risk");
 });
 

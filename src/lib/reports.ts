@@ -80,7 +80,7 @@ export function reportCsv(report: ReportData, { from, to }: ReportSettings): Par
       "data_status",
       ...strategy.map(() => "strategy"),
       ...["period_from", "period_to", "account", "account_login", "type", "status", "currency", "closed_trades", "wins", "losses"],
-      ...["break_even", "win_rate_pct", "profit_factor", "realized_net_pnl"],
+      ...["break_even", "win_rate_pct", "profit_factor", "realized_net_pnl", "profit_retention_pct"],
     ],
     ...report.accounts.map(({ account, login, stats }) => [
       status,
@@ -89,6 +89,7 @@ export function reportCsv(report: ReportData, { from, to }: ReportSettings): Par
       stats.winRate?.toFixed(2) ?? "N/A",
       stats.profitFactor?.toFixed(2) ?? "N/A",
       stats.count ? stats.net.toFixed(2) : "N/A",
+      stats.profitRetention?.toFixed(2) ?? "N/A",
     ]),
   ];
 }

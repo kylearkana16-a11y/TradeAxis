@@ -79,6 +79,7 @@ function Statistics({ data: { analysis, stats, streaks } }: { data: AccountData 
       <Row label="Wins / losses / BE" value={`${stats.wins} / ${stats.losses} / ${stats.breakEven}`} />
       <Row label="Win rate" value={formatPercent(stats.winRate)} />
       <Row label="Profit factor" value={formatRatio(stats.profitFactor)} />
+      <Row label="Profit retention" value={formatPercent(stats.profitRetention)} missing={stats.profitRetention === null && (stats.count ? UNAVAILABLE.noWins : UNAVAILABLE.noTrades)} />
       <Row label="Gross profit" value={usd(stats.grossProfit)} tone={toneOf(stats.grossProfit)} />
       <Row label="Gross loss" value={usd(stats.grossLoss)} tone={toneOf(stats.grossLoss)} />
       <Row label="Average win" value={usd(stats.averageWin)} tone={toneOf(stats.averageWin)} />

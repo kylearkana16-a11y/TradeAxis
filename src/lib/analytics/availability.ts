@@ -16,8 +16,7 @@ export const UNAVAILABLE = {
   exposure: "Needs open positions with their volume and price from a broker connection.",
   riskOfRuin: "Needs a validated model and a long trade history. None is approved.",
   excursion: "Needs intratrade price data (MAE/MFE).",
-  marginAccount: "Profit margin describes the business, not one trading account. It is not broker margin.",
-  marginLive: "Live trading has no recognized business income. Deposits are capital, so profit margin does not apply.",
-  noIncome: "No payout received in this period, so there is no income to measure a margin on.",
+  marginLive: "Live trading has no recognized business income. Deposits are capital, so financial profit margin does not apply.",
+  noWins: "No winning trade in this selection, so there is no gross profit to measure retention on.",
   cashSplit: "Cash records have no strategy, so they are not split by one.",
 } as const;

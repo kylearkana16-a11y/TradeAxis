@@ -1,21 +1,20 @@
 import type { CashRecord, Trade } from "@/lib/domain/types";
 import { BASE_CURRENCY, currencyOf, signedAmount } from "@/lib/finance/cash";
 import { sumBy } from "@/lib/finance/money";
-import { financialSummary, marginCurve } from "@/lib/finance/summary";
-import { cumulativeByDate, START } from "@/lib/finance/trading";
+import { cumulativeByDate, retentionCurve, START } from "@/lib/finance/trading";
 import { plural } from "@/lib/format";
 import { UNAVAILABLE } from "./availability";
 import type { Analysis } from "./query";
 import { inRange, portfolioBalance, type DateRange } from "./returns";
 
-export type ChartMetric = "growth" | "balance" | "equity" | "profit" | "profitMargin" | "pnl" | "cash" | "drawdown" | "margin";
+export type ChartMetric = "growth" | "balance" | "equity" | "profit" | "profitRetention" | "pnl" | "cash" | "drawdown" | "margin";
 
 export const CHART_LABELS: Record<ChartMetric, string> = {
   growth: "Growth",
   balance: "Balance",
   equity: "Equity",
   profit: "Profit",
-  profitMargin: "Profit Margin",
+  profitRetention: "Profit Retention",
   pnl: "Realized P&L",
   cash: "Cash Flow",
   drawdown: "Drawdown",
@@ -46,8 +45,6 @@ interface ChartInput {
   range: DateRange;
   /** Cash records in view, and what their running total means. */
   cash: { records: readonly CashRecord[]; description: string; signed: boolean };
-  /** Why the scope has no business profit margin. Absent: the margin of the cash records in view. */
-  noMargin?: string;
 }
 
 const led = (points: readonly { date: string; value: number }[]) => ({
@@ -56,7 +53,7 @@ const led = (points: readonly { date: string; value: number }[]) => ({
 });
 
 /** The one builder of performance charts. Every page asks it for a metric, so a figure looks the same everywhere. */
-export function chartSeries(metric: ChartMetric, { analysis, data, range, cash, noMargin = UNAVAILABLE.marginAccount }: ChartInput): ChartSeries {
+export function chartSeries(metric: ChartMetric, { analysis, data, range, cash }: ChartInput): ChartSeries {
   const { trades, returns, accounts, unavailable } = analysis;
   const split = unavailable === "tradeFilter";
   const combined = accounts.length > 1;
@@ -105,13 +102,12 @@ export function chartSeries(metric: ChartMetric, { analysis, data, range, cash, 
       return missing("Account equity over time", UNAVAILABLE.equity);
     case "margin":
       return missing("Broker margin in use over time", UNAVAILABLE.margin);
-    case "profitMargin": {
-      const description = "Business margin to date: net financial result ÷ received payouts. Not trading or broker margin";
-      if (split) return missing(description, UNAVAILABLE.cashSplit, "percent");
-      if (noMargin) return missing(description, noMargin, "percent");
-      const points = marginCurve(cash.records);
-      if (!points.length) return missing(description, UNAVAILABLE.noIncome, "percent");
-      return { ...base, description, unit: "percent", dates: points.map((p) => p.date), values: points.map((p) => p.value), value: financialSummary(cash.records).margin, signed: true };
+    case "profitRetention": {
+      const description = "Share of gross winning-trade profit kept after losses and costs, to date. Below zero after a net loss";
+      const value = analysis.stats.profitRetention;
+      if (value === null) return missing(description, trades.length ? UNAVAILABLE.noWins : UNAVAILABLE.noTrades, "percent");
+      const points = retentionCurve(trades);
+      return { ...base, description, unit: "percent", dates: points.map((p) => p.date), values: points.map((p) => p.value), value, signed: true };
     }
   }
 }
