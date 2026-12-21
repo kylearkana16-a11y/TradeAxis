@@ -3,6 +3,7 @@ import type { KeyboardEvent, ReactNode } from "react";
 import { StatusBadge, type BadgeTone } from "@/components/ui/badge";
 import { CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Toggle, type ToggleVariant } from "@/components/ui/toggle";
+import { PERSONAL } from "@/lib/mode";
 import { cn } from "@/lib/utils";
 
 interface PageHeaderProps {
@@ -92,8 +93,9 @@ export function Notice({ className, children }: { className?: string; children: 
   return <div className={cn("notice", className)}>{children}</div>;
 }
 
+/** The texts of the pages describe the demo, so a personal workspace has one of its own. */
 export function PageFooter({ children }: { children: ReactNode }) {
-  return <div className="footer">{children}</div>;
+  return <div className="footer">{PERSONAL ? "TradeAxis · Private workspace. Records are not saved yet and last until this page is closed." : children}</div>;
 }
 
 interface TabsProps<T extends string> {

@@ -206,6 +206,24 @@ Design: docs/backend/. These rules are permanent.
 18. `main` on GitHub is the only source of truth. The old Manus server workspace and its commit `db1b2f3` are superseded by the owner:
     never try to recover them.
 
+## Personal Authentication Rules
+
+Flows and reasons: docs/backend/security.md. These rules are permanent.
+
+1. Personal use only: one owner account on the one official project. Registration and anonymous sign-in stay off in Supabase itself
+   (`supabase/config.toml`), and the server accepts only `TRADEAXIS_OWNER_ID`. Never use `shouldCreateUser: true`.
+2. Built-in Supabase email, for limited personal testing: 2 messages an hour, only to members of the Supabase organization, and no custom
+   templates on this project. Do not send test messages without need.
+3. Google OAuth, Resend, custom SMTP, public registration and onboarding are deferred. No purchase or subscription without the owner.
+4. `NEXT_PUBLIC_APP_MODE=personal` is fixed at build time. Anything else is the demo. Run the browser suite on a demo build.
+5. The app connects only as `tradeaxis_app` with `sslmode=verify-full`. `DIRECT_URL` is for authorized migrations and `npm run db:app-role`.
+6. Every page, action and data function takes the user from `requireUser()` or `verifiedViewer()`, never from input and never from
+   `getSession()`. RLS stays the second check.
+7. A new password needs a recent emailed link or code. Answers never reveal whether an address has an account.
+8. A personal workspace starts empty. No synthetic record, no fixture and no private record in browser storage.
+9. Signing out loads the login page anew, so nothing private stays in memory. Never replace that with a client navigation.
+10. Sign-in tests (`npm run test:auth`) use a disposable local stack only, never the official project.
+
 ## Git and Release Rules
 
 - Verify repository and Git status before editing.

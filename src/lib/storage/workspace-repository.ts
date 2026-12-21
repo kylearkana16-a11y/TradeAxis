@@ -51,6 +51,15 @@ export interface WorkspaceRepository {
   save(records: Partial<WorkspaceRecords>): boolean;
 }
 
+/**
+ * Personal mode until records are saved on the server. Nothing private is written to the browser: records last for the visit, and
+ * the pages say so because nothing could be stored.
+ */
+export const memoryRepository: WorkspaceRepository = {
+  load: () => ({ records: {}, available: false }),
+  save: () => false,
+};
+
 const PREFIX = "tradeaxis.preview.";
 const LISTS = ["accounts", "deletedAccounts", "cash", "deletedCash", "trades", "strategies", "certificates", "goals"];
 const MAPS = ["accountEdits", "archived", "cashEdits", "settlements", "assignments", "attribution", "tradeRisks", "journal", "profile"];

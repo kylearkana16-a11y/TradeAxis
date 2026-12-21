@@ -10,8 +10,15 @@ export interface VerifiedClaims {
 
 // Kept on `globalThis` so a development reload reuses the pool instead of opening another.
 const shared = globalThis as { tradeAxisDb?: PrismaClient };
-const client = () =>
-  (shared.tradeAxisDb ??= new PrismaClient({ adapter: new PrismaPg({ connectionString: readServerEnv().databaseUrl, max: 5 }) }));
+function client() {
+  if (shared.tradeAxisDb) return shared.tradeAxisDb;
+  const { databaseUrl: connectionString, databaseTls: ssl } = readServerEnv();
+  return (shared.tradeAxisDb = new PrismaClient({
+    adapter: new PrismaPg({ connectionString, ssl, max: 5 }),
+    // A new encrypted connection to the pooler can take longer than Prisma's two seconds when the database is on another continent.
+    transactionOptions: { maxWait: 10_000, timeout: 15_000 },
+  }));
+}
 
 /**
  * The only way to the database. Runs `work` in one transaction that row level security limits to this user.

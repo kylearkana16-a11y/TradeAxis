@@ -1,9 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, type ReactNode } from "react";
-import { DEMO_TODAY } from "@/lib/dates";
-import { hydratePreferences, isDemoSignedOut, setUi } from "@/state/ui-store";
+import { useEffect, useState, type ReactNode } from "react";
+import type { TraderProfile } from "@/lib/domain/types";
+import { hydratePreferences, isDemoSignedOut, setUi, startClock } from "@/state/ui-store";
 import { NavigationProvider, usePendingHref, usePreparedRoutes } from "@/state/navigation";
 import { hydrateWorkspace } from "@/state/workspace-store";
 import { PageSkeleton } from "./page-skeleton";
@@ -11,7 +11,7 @@ import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
 
 /** One address of each detail route. The id does not matter: only the route is prepared. */
-const DETAIL_ROUTES = ["/accounts/any", "/strategies/any", "/journal/any", `/calendar/${DEMO_TODAY}`, `/calendar/month/${DEMO_TODAY.slice(0, 7)}`];
+const DETAIL_ROUTES = ["/accounts/any", "/strategies/any", "/journal/any", "/calendar/2026-12-19", "/calendar/month/2026-12"];
 
 /** The page, or the skeleton of the page being opened. The old page is out of sight and out of reach until then. */
 function Main({ children }: { children: ReactNode }) {
@@ -24,21 +24,35 @@ function Main({ children }: { children: ReactNode }) {
   );
 }
 
-export function AppShell({ children }: { children: ReactNode }) {
+/** What the server knows about the signed-in owner. Absent in the demo. */
+export interface PersonalStart {
+  today: string;
+  profile: Partial<TraderProfile>;
+}
+
+export function AppShell({ personal, children }: { personal?: PersonalStart; children: ReactNode }) {
+  useState(() => personal && startClock(personal.today));
   const router = useRouter();
   usePreparedRoutes(DETAIL_ROUTES);
   useEffect(() => {
-    if (isDemoSignedOut()) router.replace("/signed-out");
-  }, [router]);
+    if (!personal && isDemoSignedOut()) router.replace("/signed-out");
+  }, [router, personal]);
   useEffect(() => {
     hydratePreferences();
-    hydrateWorkspace();
+    hydrateWorkspace(personal?.profile);
+    if (personal) document.documentElement.dataset.workspace = "true";
     // Effects run once hydration has committed, so the page now responds to input. Browser tests wait for this.
     document.documentElement.dataset.hydrated = "true";
     const closeOnEscape = (e: KeyboardEvent) => e.key === "Escape" && setUi({ mobileNavOpen: false });
     document.addEventListener("keydown", closeOnEscape);
-    return () => document.removeEventListener("keydown", closeOnEscape);
-  }, []);
+    // The browser may bring a page back whole, even after signing out. The server then decides again.
+    const refresh = (e: PageTransitionEvent) => e.persisted && personal && window.location.reload();
+    window.addEventListener("pageshow", refresh);
+    return () => {
+      document.removeEventListener("keydown", closeOnEscape);
+      window.removeEventListener("pageshow", refresh);
+    };
+  }, [personal]);
   return (
     <NavigationProvider>
       <Sidebar />

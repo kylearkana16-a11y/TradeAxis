@@ -123,6 +123,66 @@ jobs:
           count=$(docker exec "$db" psql -U postgres -d restore_check -tAc "select count(*) from pg_tables where schemaname = 'app' and tablename <> '_prisma_migrations' and rowsecurity")
           test "$count" = 22
 
+  # A personal build with real sign-in, against Supabase's own Auth server and a mail catcher on the runner. No message leaves it.
+  auth:
+    name: Sign-in tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NEXT_PUBLIC_APP_MODE: personal
+      LOCAL_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+      DATABASE_URL: postgresql://tradeaxis_app:local-test-only@127.0.0.1:54322/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # The committed settings with the branded messages, and without the hourly limit of the hosted email service.
+      - name: Start Supabase
+        run: |
+          printf '\n[auth.rate_limit]\nemail_sent = 100\n\n' | cat - supabase/templates.toml >> supabase/config.toml
+          npx --yes supabase@2.109.1 start -x realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor,postgrest > /dev/null
+          npx --yes supabase@2.109.1 status -o env > "$RUNNER_TEMP/stack.env" 2> /dev/null
+          . "$RUNNER_TEMP/stack.env"
+          {
+            echo "NEXT_PUBLIC_SUPABASE_URL=$API_URL"
+            echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$PUBLISHABLE_KEY"
+            echo "SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
+          } >> "$GITHUB_ENV"
+      - name: Prepare the database and the owner
+        run: |
+          DIRECT_URL="$LOCAL_URL" npm run db:deploy
+          docker exec "$(docker ps --format '{{.Names}}' | grep '^supabase_db_')" psql -U postgres -c "ALTER ROLE tradeaxis_app LOGIN PASSWORD 'local-test-only'"
+          npm run owner:create -- owner@example.com
+          npm run owner:create -- owner@example.com
+          ! npm run owner:create -- second@example.com
+      - run: npm run build
+      - name: No demo record in a personal build, and no server setting in browser code
+        run: |
+          ! grep -rlE '87041026|15048291' .next/static .next/server --include='*.js' --include='*.html' --include='*.rsc'
+          ! grep -rlE 'tradeaxis_app|DATABASE_URL|DIRECT_URL|SERVICE_ROLE|OWNER_ID|sb_secret_' .next/static
+      - run: npm run test:auth -- --trace=retain-on-failure --reporter=list,html
+        env:
+          PLAYWRIGHT_HTML_OPEN: never
+      - name: One profile and one empty workspace
+        run: |
+          docker exec "$(docker ps --format '{{.Names}}' | grep '^supabase_db_')" psql -U postgres -tAc \
+            "select (select count(*) from app.user_profiles), (select count(*) from app.workspaces), (select count(*) from app.accounts), (select count(*) from auth.users)" | tee counts
+          grep -qx '1|1|0|1' counts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: sign-in-failures
+          path: |
+            test-results/
+            playwright-report/
+          retention-days: 7
+          if-no-files-found: ignore
+
   # The suite is split across machines. Each one keeps the single worker of playwright.config.ts.
   e2e:
     name: Browser tests (${{ matrix.shard }}/3)

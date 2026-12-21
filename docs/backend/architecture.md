@@ -1,6 +1,7 @@
 # Backend architecture
 
-Status: approved design (P2A). The database and `src/server/db.ts` are built (P2B.3); pages do not use them yet. Sequence, blockers and owner decisions: `implementation-plan.md`.
+Status: approved design (P2A). The database (P2B.3) and sign-in (P2C) are built. In personal mode the pages start empty and keep new records
+in memory only; saving them is P2D. Sequence, blockers and owner decisions: `implementation-plan.md`.
 
 ## Principles
 

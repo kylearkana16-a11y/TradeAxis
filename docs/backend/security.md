@@ -1,20 +1,32 @@
 # Authentication, authorization and private files
 
-The restricted role, grants, policies and isolation tests exist since P2B.3. Authentication (P2C) and file storage (P2E) are still plans.
+The restricted role, grants, policies and isolation tests exist since P2B.3, authentication since P2C. File storage (P2E) is still a plan.
 
 ## Authentication
 
-| Flow | Plan |
+| Flow | How it works |
 | --- | --- |
-| Register | Supabase Auth, email and password, confirmation required. Profile and workspace are created on first verified sign-in, in one transaction that can safely repeat |
-| Sign in, sign out | Server Actions through `@supabase/ssr`, cookie session. Sign-out replaces the demo flag in real mode |
-| Password recovery | Emailed link → callback route → new password; other sessions are ended. The answer never reveals whether an email exists |
+| Register | Closed in Supabase itself. `npm run owner:create` creates the one account, without a password. The first recovery link confirms its address and sets the password. Profile and workspace are created on the first verified visit, in one transaction that can safely repeat (`src/server/dal/workspace.ts`) |
+| Sign in, sign out | Server Actions through `@supabase/ssr`, with httpOnly cookies. By password, or by an emailed code or link. Sign-out then loads the login page anew, which clears memory. An emailed code replaces the password; it is not a second factor |
+| Password recovery | Emailed link → `/auth/recovery` → new password → every session ended → sign in. Works once, for an hour, in the browser that asked. Needs a recent emailed link or code (`amr` claim), so an open session alone cannot change the password. The answer never reveals whether an email exists |
 | Session | `src/proxy.ts` refreshes it and calls `getClaims()`. A new client per request, never a shared one |
-| Protected routes | The `(workspace)` layout and every data function call `requireUser()`. Redirects accept only local paths |
+| Protected routes | `src/proxy.ts` checks every request, prefetches included; the `(workspace)` layout and every data function call `requireUser()`. Only the owner's id, issuer and role are accepted. Redirects after sign-in are fixed |
 | User deletion and email change | Require a recent sign-in |
 
 `getClaims()` verifies the token. `getSession()` on the server does not, so it is never used for a decision. Permanent deletion checks the user
 again with `getUser()`, because a token stays valid for a short time after a user is disabled.
+
+A session ended elsewhere can still open pages until its access token expires, at most one hour, because `getClaims()` checks it without
+asking Supabase. The session cookies are httpOnly, so the browser client (`src/lib/supabase/browser.ts`) has no session.
+
+### Email
+
+- Settings are in `supabase/config.toml`; review the printed differences before a push.
+- The built-in service sends 2 messages an hour, and only to members of the Supabase organization that owns the project.
+- The project is on the free plan and was created after 2026-06-03, so Supabase refuses custom templates until custom SMTP is set. The branded
+  templates wait in `supabase/templates/`, and CI tests them. Until then Supabase's own texts are sent. They may hold only a link, without a
+  code; every flow works with the link.
+- With custom SMTP (Resend, for example): set it in the dashboard, append `supabase/templates.toml` to `config.toml`, review and push.
 
 ## Two authorization layers
 

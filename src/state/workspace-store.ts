@@ -8,15 +8,14 @@ import { DEMO_TODAY } from "@/lib/dates";
 import { attributeTrades, defaultAssignments } from "@/lib/finance/attribution";
 import { applyTradeRisks } from "@/lib/finance/r-multiple";
 import { applySettlements } from "@/lib/finance/settlement";
-import { fixtureAccounts } from "@/lib/fixtures/accounts";
-import { fixtureCash } from "@/lib/fixtures/cash";
-import { fixtureProfile } from "@/lib/fixtures/profile";
-import { fixtureStrategies } from "@/lib/fixtures/strategies";
-import { fixtureTrades } from "@/lib/fixtures/trades";
+import { fixtureAccounts, fixtureCash, fixtureProfile, fixtureStrategies, fixtureTrades } from "@/lib/fixtures";
 import { newTrades, type TradeDraft } from "@/lib/imports";
-import { browserRepository as repository, type WorkspaceRecords } from "@/lib/storage/workspace-repository";
+import { PERSONAL } from "@/lib/mode";
+import { browserRepository, memoryRepository, type WorkspaceRecords } from "@/lib/storage/workspace-repository";
 import { createStore } from "./create-store";
 import { forgetAccount } from "./ui-store";
+
+const repository = PERSONAL ? memoryRepository : browserRepository;
 
 interface WorkspaceState extends WorkspaceRecords {
   hydrated: boolean;
@@ -49,13 +48,14 @@ const store = createStore<WorkspaceState>({
   unsaved: [],
 });
 
-export function hydrateWorkspace() {
+/** `owner` holds the profile of the signed-in owner, in personal mode only. */
+export function hydrateWorkspace(owner?: Partial<TraderProfile>) {
   if (store.get().hydrated) return;
   const { records, available } = repository.load();
   if (!records.strategies?.length) delete records.strategies;
   store.set({
     ...records,
-    profile: { ...fixtureProfile, ...records.profile },
+    profile: { ...fixtureProfile, ...records.profile, ...owner },
     hydrated: true,
     storageAvailable: available,
   });

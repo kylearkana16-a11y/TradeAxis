@@ -1,6 +1,9 @@
+import { redirect } from "next/navigation";
+import { PERSONAL } from "@/lib/mode";
 import { ReturnToPreview } from "@/components/layout/return-to-preview";
 
 export default function SignedOutPage() {
+  if (PERSONAL) redirect("/login");
   return (
     <main className="main p-5">
       <div className="sidebar-signout">

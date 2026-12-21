@@ -1,4 +1,5 @@
 import { Badge } from "@/components/common/primitives";
+import { PERSONAL } from "@/lib/mode";
 
 export interface ReportHeadProps {
   title: string;
@@ -26,7 +27,7 @@ export function ReportHead({ title, trader, scopeName, from, to, currency, filte
         <Badge label="Illustrative report" tone="pending" />
       </div>
       <div className="report-caution">
-        DEMO / SYNTHETIC DATA — not a verified trading record, not proof of actual performance. Past performance does not guarantee future
+        {PERSONAL ? "OWNER-ENTERED DATA" : "DEMO / SYNTHETIC DATA"} — not a verified trading record, not proof of actual performance. Past performance does not guarantee future
         results. No broker sync or independent verification has been completed.
       </div>
     </>

@@ -1,0 +1,25 @@
+# Branded messages. Kept apart from config.toml because Supabase refuses custom templates on this project: it is on the free plan, was
+# created after 2026-06-03 and uses the built-in email service. Once custom SMTP is approved, append this file to config.toml and push.
+# CI already tests it that way.
+
+[auth.email.template.confirmation]
+subject = "Confirm your TradeAxis email address"
+content_path = "./supabase/templates/confirmation.html"
+
+[auth.email.template.magic_link]
+subject = "Your TradeAxis sign-in code"
+content_path = "./supabase/templates/magic_link.html"
+
+[auth.email.template.recovery]
+subject = "Reset your TradeAxis password"
+content_path = "./supabase/templates/recovery.html"
+
+[auth.email.template.email_change]
+subject = "Confirm your new TradeAxis email address"
+content_path = "./supabase/templates/email_change.html"
+
+# The CLI reads a notification from this folder, and a template from the project root.
+[auth.email.notification.password_changed]
+enabled = true
+subject = "Your TradeAxis password was changed"
+content_path = "./templates/password_changed.html"
