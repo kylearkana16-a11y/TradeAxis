@@ -511,3 +511,25 @@ body[data-scroll-locked] .auto-scrollbar:not([data-in-dialog=true]) {
     display: none;
   }
 }
+
+/* Loading state of a page being opened. It takes no room, so nothing moves when it comes and goes. */
+.page-skeleton {
+  position: sticky;
+  top: 80px;
+  z-index: 5;
+  height: 0;
+}
+.page-skeleton > div {
+  height: calc(100dvh - 80px);
+  overflow: hidden;
+}
+/* The page being left. A transparent layer or a fade would repaint all of it, which a slow processor shows. */
+.main > [inert],
+.main > [inert] .recharts-tooltip-wrapper {
+  visibility: hidden !important;
+}
+@media (max-width: 850px) {
+  .page-skeleton {
+    top: 76px;
+  }
+}

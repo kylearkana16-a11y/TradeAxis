@@ -2,27 +2,26 @@
 
 import { Card } from "@/components/ui/card";
 import { Glyph } from "@/components/ui/glyph";
-import { useRouter } from "next/navigation";
 import { DataTable } from "@/components/common/data-table";
 import { LedgerTable } from "@/components/common/ledger-table";
 import { Metric, MetricGrid } from "@/components/common/metrics";
 import { PageFooter, PageHeader, PanelHead, SectionTitle, StatLine } from "@/components/common/primitives";
 import { TradeTable } from "@/components/common/trade-table";
 import { Button, ButtonLink } from "@/components/ui/button";
-import { addDays, longDate } from "@/lib/dates";
+import { addDays, isValidIsoDate, longDate } from "@/lib/dates";
 import { activityFor, type Activity } from "@/lib/finance/activity";
 import { accountsInScope, scopeLabel } from "@/lib/finance/scope";
 import { tradeStats, winLossText } from "@/lib/finance/trading";
 import { formatPercent, formatRatio, formatUsd, toneOf } from "@/lib/format";
 import { safeReturnPath } from "@/state/use-open";
-import { useQueryState } from "@/state/use-query-state";
+import { usePathValue, useQueryState } from "@/state/use-query-state";
 import { useTaggedWorkspace, type Workspace } from "@/state/workspace-store";
 
 /** An amount, or an em dash when nothing of that kind was recorded. */
 const recorded = (has: boolean, value: number | null, signed = false) => (has ? formatUsd(value, signed) : "—");
 
-export function CalendarDayView({ date }: { date: string }) {
-  const router = useRouter();
+export function CalendarDayView({ date: requestedDate }: { date: string }) {
+  const [date, setDate] = usePathValue(requestedDate, isValidIsoDate);
   const [params, update] = useQueryState();
   const { workspace, strategy } = useTaggedWorkspace(params.get("strategy"));
   const { accounts, hydrated } = workspace;
@@ -36,7 +35,7 @@ export function CalendarDayView({ date }: { date: string }) {
   const ofType = (type: "prop" | "live") => activityFor(date, type, { ...workspace, trades: activity.trades });
 
   // Replaces the history entry, so the browser's Back button also returns to the calendar.
-  const moveDate = (delta: number) => router.replace(`/calendar/${addDays(date, delta)}${window.location.search}`, { scroll: false });
+  const moveDate = (delta: number) => setDate((current) => addDays(current, delta));
 
   return (
     <>

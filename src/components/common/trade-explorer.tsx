@@ -138,6 +138,7 @@ export function TradeExplorer({ id, title, description, trades, aside }: TradeEx
         rowKey={(t) => t.id}
         empty="No matching trades."
         onOpen={(t) => open.trade(t.id)}
+        intent={(t) => open.intent.trade(t.id)}
         sort={{ header: sorted.header, desc: view.desc }}
         onSort={(header) => update({ sort: header, desc: header === sorted.header ? !view.desc : true })}
       />

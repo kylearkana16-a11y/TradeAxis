@@ -58,7 +58,7 @@ function ConnectionCard({ account }: { account: Account }) {
         <Badge label="Not connected" tone="neutral" /> <span className="portfolio-sub">Last sync: —</span>
       </div>
       <div className="financial-actions">
-        <Button size="small" onClick={() => open.account(account.id)}>
+        <Button size="small" onClick={() => open.account(account.id)} {...open.intent.account(account.id)}>
           Overview <Glyph char="›" />
         </Button>
         <Button size="small" onClick={() => open.financeEntry(account.id)}>

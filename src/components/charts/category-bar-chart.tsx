@@ -1,6 +1,6 @@
 "use client";
 
-import type { MouseEvent } from "react";
+import { useRef, type MouseEvent } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, Rectangle, ReferenceLine, XAxis, YAxis, type BarShapeProps } from "recharts";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { cn } from "@/lib/utils";
@@ -32,6 +32,8 @@ interface CategoryBarChartProps {
   empty?: string;
   /** Called with the category of a clicked column, with or without a bar, and whether a finger or pen tapped it. */
   onSelect?: (id: string, touch: boolean) => void;
+  /** Called with the category under the pointer, when it changes, and with null when the pointer leaves. */
+  onPoint?: (id: string | null) => void;
   selected?: string;
   /** For a chart that starts below the fold: see `ChartContainer`. */
   defer?: boolean;
@@ -70,19 +72,28 @@ const isTap = (e: globalThis.MouseEvent) => {
  * One monochrome bar per category on a zero baseline. Values below zero run down in a lighter shade. A bar fills three quarters of its
  * column, so its width follows the container, up to 64px.
  */
-export function CategoryBarChart({ label, measure, items, format, formatTick, minRange, labels, allNames, empty = "No matching trades.", onSelect, selected, defer, className }: CategoryBarChartProps) {
+export function CategoryBarChart({ label, measure, items, format, formatTick, minRange, labels, allNames, empty = "No matching trades.", onSelect, onPoint, selected, defer, className }: CategoryBarChartProps) {
+  const pointed = useRef<string | null>(null);
   const values = items.map((i) => i.value).filter((v) => v !== null);
   if (!values.length) return <div className={cn("grid place-items-center text-center text-xs text-muted-foreground", HEIGHT, className)}>{empty}</div>;
   const ticks = usdTicks(values, minRange);
   // Found by position. Recharts knows the column only after a hover has been drawn, so it misses a tap.
-  const select = (e: MouseEvent<HTMLElement>) => {
+  const itemAt = (e: MouseEvent<HTMLElement>) => {
     const plot = e.currentTarget.querySelector(".recharts-cartesian-grid")?.getBoundingClientRect();
-    const item = plot && items[Math.floor(((e.clientX - plot.left) / plot.width) * items.length)];
+    return plot && items[Math.floor(((e.clientX - plot.left) / plot.width) * items.length)];
+  };
+  const select = (e: MouseEvent<HTMLElement>) => {
+    const item = itemAt(e);
     if (item) onSelect?.(item.id, isTap(e.nativeEvent));
+  };
+  const point = (id: string | null) => {
+    if (id === pointed.current) return;
+    pointed.current = id;
+    onPoint?.(id);
   };
   const config: ChartConfig = { value: { label: measure, color: "var(--chart-1)" } };
   return (
-    <ChartContainer defer={defer} config={config} role="group" aria-label={label} onClick={onSelect && select} className={cn(HEIGHT, allNames && "max-[600px]:[&_.recharts-xAxis-tick-labels]:text-[9.5px] max-[350px]:[&_.recharts-xAxis-tick-labels]:text-[8.5px]", onSelect && CLICKABLE, className)}>
+    <ChartContainer defer={defer} config={config} role="group" aria-label={label} onClick={onSelect && select} onPointerMove={onPoint && ((e) => point(itemAt(e)?.id ?? null))} onPointerLeave={onPoint && (() => point(null))} className={cn(HEIGHT, allNames && "max-[600px]:[&_.recharts-xAxis-tick-labels]:text-[9.5px] max-[350px]:[&_.recharts-xAxis-tick-labels]:text-[8.5px]", onSelect && CLICKABLE, className)}>
       <BarChart
         data={[...items]}
         margin={{ top: labels ? 18 : 8, right: 12, bottom: labels && ticks[0] < 0 ? 14 : 0, left: 0 }}

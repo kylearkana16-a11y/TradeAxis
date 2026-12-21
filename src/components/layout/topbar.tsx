@@ -1,8 +1,8 @@
 "use client";
 
 import { PanelLeft } from "lucide-react";
-import { usePathname } from "next/navigation";
 import { strategyName } from "@/lib/finance/attribution";
+import { useTargetPath } from "@/state/navigation";
 import { setUi, useUi } from "@/state/ui-store";
 import { useWorkspace } from "@/state/workspace-store";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,7 @@ import { activeItem } from "./nav-items";
 import { ThemeToggle } from "./theme-toggle";
 
 function useBreadcrumb() {
-  const pathname = usePathname();
+  const pathname = useTargetPath();
   const { accounts, strategies } = useWorkspace();
   const name = activeItem(pathname)?.name ?? "TradeAxis";
   const [, section, id, detail] = pathname.split("/");

@@ -1,18 +1,18 @@
 "use client";
 
 import { ChevronsUpDown, LogOut, Settings } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { TraderProfile } from "@/lib/domain/types";
+import { useNavigate } from "@/state/navigation";
 import { setDemoSignedOut, setUi } from "@/state/ui-store";
 import { ProfilePhoto } from "./sidebar";
 
 /** Account control anchored to the sidebar footer. The menu opens upward, or sideways when collapsed. */
 export function ProfileMenu({ profile, collapsed }: { profile: TraderProfile; collapsed: boolean }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const open = (href: string) => {
     setUi({ mobileNavOpen: false });
-    router.push(href);
+    navigate?.(href);
   };
   const signOut = () => {
     setDemoSignedOut(true);

@@ -134,6 +134,7 @@ export const ActivityCalendar = memo(function ActivityCalendar({ scope, type, sh
         return cell(activity, result, "no activity", true);
       }}
       onOpenDay={(date) => open.day(date, scope, strategyId)}
+      dayIntent={(date) => open.intent.day(date, scope, strategyId)}
       renderDay={(date) => {
         const activity = activityFor(date, scope, workspace);
         const day = cell(activity, spanResult(activity.trades, returns, { from: date, to: date }), "");

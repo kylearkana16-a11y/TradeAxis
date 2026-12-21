@@ -2,7 +2,6 @@
 
 import { Card } from "@/components/ui/card";
 import { Glyph } from "@/components/ui/glyph";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { PeriodSelect } from "@/components/common/filters";
 import { Notice, PageHeader } from "@/components/common/primitives";
@@ -12,6 +11,7 @@ import { isAssigned, taggedTrades } from "@/lib/finance/attribution";
 import { inPeriod } from "@/lib/finance/scope";
 import { tradeStats } from "@/lib/finance/trading";
 import { formatPercent, formatUsd, toneOf } from "@/lib/format";
+import { useNavigate } from "@/state/navigation";
 import { useUi } from "@/state/ui-store";
 import { useOpen } from "@/state/use-open";
 import { useWorkspace } from "@/state/workspace-store";
@@ -19,7 +19,7 @@ import { StrategyForm } from "./strategy-form";
 import { StrategyFooter, StrategyIcon } from "./strategy-parts";
 
 export function StrategyListView() {
-  const router = useRouter();
+  const navigate = useNavigate();
   const { strategies } = useWorkspace();
   /** The strategy being edited, "new" while creating, or null. */
   const [form, setForm] = useState<Strategy | "new" | null>(null);
@@ -39,7 +39,8 @@ export function StrategyListView() {
         <StrategyForm
           key={form === "new" ? form : form.id}
           strategy={form === "new" ? undefined : form}
-          onSaved={(id) => router.push(`/strategies/${id}`)}
+          // Not `open.strategy`, which clears the notice the form has just left for that page.
+          onSaved={(id) => navigate?.(`/strategies/${id}`)}
           onCancel={() => setForm(null)}
         />
       )}
@@ -91,7 +92,7 @@ function StrategyRow({ strategy, onEdit }: { strategy: Strategy; onEdit: () => v
         <Button size="small" aria-label={`Edit ${name}`} onClick={onEdit}>
           Edit
         </Button>
-        <Button size="small" variant="primary" aria-label={`Overview of ${name}`} onClick={() => open.strategy(id)}>
+        <Button size="small" variant="primary" aria-label={`Overview of ${name}`} onClick={() => open.strategy(id)} {...open.intent.strategy(id)}>
           Overview <Glyph char="›" />
         </Button>
       </div>

@@ -10,6 +10,7 @@ import { DEMO_TODAY, isoDate, monthLayout, monthTitle, shortDate, WEEKDAYS } fro
 import { isPartialR } from "@/lib/finance/r-multiple";
 import { formatGain, formatR, formatUsd, plural, toneOf } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import type { IntentProps } from "@/state/navigation";
 import { setResultDisplay, useUi, type ResultDisplay } from "@/state/ui-store";
 
 const DISPLAY_OPTIONS: SelectOption[] = [
@@ -175,13 +176,15 @@ interface TradingCalendarProps {
   /** Total of one row. It covers only the days of the visible month. */
   renderWeek: (week: CalendarWeek) => CalendarCell;
   onOpenDay: (date: string) => void;
+  /** Prefetches the page that a day opens. */
+  dayIntent: (date: string) => IntentProps;
 }
 
 const COLUMNS = "grid grid-cols-8 [&>*]:border-l [&>*]:border-border [&>*:nth-child(8n+1)]:border-l-0";
 const CELL = "flex min-h-[76px] min-w-0 flex-col items-start justify-start gap-0.5 border-t p-1.5 text-left min-[601px]:min-h-[88px] min-[1201px]:p-2";
 
 /** Month view shared by every trading calendar: one continuous Monday-first grid with a weekly total, then the month's summary boxes. */
-export function TradingCalendar({ year, month, onMoveMonth, controls, summary, note, renderDay, renderWeek, onOpenDay }: TradingCalendarProps) {
+export function TradingCalendar({ year, month, onMoveMonth, controls, summary, note, renderDay, renderWeek, onOpenDay, dayIntent }: TradingCalendarProps) {
   const { leadingBlanks, days } = monthLayout(year, month);
   const title = monthTitle(year, month);
   const dayCell = (day: number) => {
@@ -197,6 +200,7 @@ export function TradingCalendar({ year, month, onMoveMonth, controls, summary, n
         aria-label={label}
         aria-current={today ? "date" : undefined}
         onClick={() => onOpenDay(date)}
+        {...dayIntent(date)}
         className={cn(
           CELL,
           "calendar-day cursor-pointer rounded-none border-r-0 border-b-0 hover:shadow-[inset_0_0_0_1px_var(--muted)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring",

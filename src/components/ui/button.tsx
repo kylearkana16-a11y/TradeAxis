@@ -1,7 +1,10 @@
+"use client";
+
 import { cva, type VariantProps } from "class-variance-authority";
 import Link from "next/link";
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
+import { useNavigate } from "@/state/navigation";
 
 /** shadcn/ui Button. The `btn` class keeps the sidebar, menu and viewer rules that place buttons. */
 const buttonVariants = cva(
@@ -32,6 +35,13 @@ export function Button({ variant, size, className, type = "button", ...props }: 
   return <button data-slot="button" type={type} className={cn(buttonVariants({ variant, size }), className)} {...props} />;
 }
 
-export function ButtonLink({ variant, size, className, ...props }: ComponentProps<typeof Link> & Variants) {
-  return <Link data-slot="button" className={cn(buttonVariants({ variant, size }), className)} {...props} />;
+export function ButtonLink({ variant, size, className, ...props }: ComponentProps<typeof Link> & { href: string } & Variants) {
+  const navigate = useNavigate();
+  const onNavigate = navigate
+    ? (e: { preventDefault: () => void }) => {
+        e.preventDefault();
+        navigate(props.href);
+      }
+    : undefined;
+  return <Link onNavigate={onNavigate} data-slot="button" className={cn(buttonVariants({ variant, size }), className)} {...props} />;
 }

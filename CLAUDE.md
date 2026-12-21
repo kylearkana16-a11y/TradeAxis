@@ -156,6 +156,10 @@ V13 stays in docs/design for phases not yet modernized.
 18. Disclose incomplete R coverage once per calendar, in the R displays only, never in every cell.
 19. Every monthly chart draws itself without any action. Opening a month is optional.
 20. No optimization may keep valid content hidden: never tie its first draw to idle priority.
+21. Prefetch a detail page only when the reader is about to open it (`open.intent` in `src/state/use-open.ts`). Never prefetch a whole table or calendar.
+22. Open pages through `useOpen`, `useNavigate` or `ButtonLink`, never `router.push`: they show the destination's skeleton (`page-skeleton.tsx`) at once.
+    The shell stays. No minimum duration, no figures in a skeleton, and no old page in sight under a new heading.
+23. Measure navigation with a slow server and a slow processor too. A fast local server hides both the gain and the cost.
 
 ## Security and Backend Boundaries
 

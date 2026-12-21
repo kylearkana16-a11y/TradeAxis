@@ -3,9 +3,9 @@
 import { PanelLeft } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
 import { isImageData } from "@/lib/files";
 import { cn } from "@/lib/utils";
+import { useNavigate, usePendingSection } from "@/state/navigation";
 import { setUi, toggleSidebarCollapsed, useUi } from "@/state/ui-store";
 import { useWorkspace } from "@/state/workspace-store";
 import { DataImage } from "@/components/common/primitives";
@@ -25,12 +25,10 @@ export function Sidebar() {
   const { profile } = useWorkspace();
   const mobile = useIsMobile();
   const collapsed = sidebarCollapsed && !mobile;
-  // The new page is drawn after the click. The pressed item is marked at once, until the path changes.
-  const [pressed, setPressed] = useState<{ href: string; from: string } | null>(null);
-  // Forgotten once the path changes, so that Back does not mark it again.
-  if (pressed && pressed.from !== pathname) setPressed(null);
-  const opening = pressed?.from === pathname && pressed.href !== pathname ? pressed.href : null;
+  const navigate = useNavigate();
   const active = activeItem(pathname);
+  // The item of the page being opened is marked at once.
+  const opening = usePendingSection();
   const toggleLabel = mobile ? "Close navigation" : sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar";
 
   return (
@@ -66,10 +64,14 @@ export function Sidebar() {
                       className={cn("btn", (opening ?? active?.href) === href && "active")}
                       aria-label={name}
                       aria-current={active?.href === href ? "page" : undefined}
+                      onNavigate={(e) => {
+                        if (!navigate) return;
+                        e.preventDefault();
+                        navigate(href);
+                      }}
                       onClick={(e) => {
                         // Opening in a new tab leaves this page as it is.
                         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                        setPressed({ href, from: pathname });
                         setUi({ mobileNavOpen: false, ...(href === "/accounts" || href === "/prop-firms" ? { accountFilter: "all" } : {}) });
                       }}
                     >

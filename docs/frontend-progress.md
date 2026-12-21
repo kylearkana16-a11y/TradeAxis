@@ -74,7 +74,39 @@ Metric definitions, data contracts and the integration map: `docs/analytics/`.
 | P1-P2K.13 | `e2fd70b` | Typecheck, lint, 136 unit tests, production build, all 116 browser tests (every page at ten sizes in both themes), timings below |
 | P1-P2K.14 | `7231399` | Typecheck, lint, 139 unit tests, production build, 86 browser tests in the affected specs, 25 repeats of the chart click and bar tests without retries |
 | P1-P2K.15 | `3b7e5be` | Typecheck, lint, 146 unit tests, production build, browser suite 122 of 123 (the one failure, a slow Finances to Overview navigation under two workers, passed on rerun) plus one new test, 112 views at seven sizes in both themes |
-| P1-P2K.16 | see log | Typecheck, lint, 146 unit tests, production build, all 127 browser tests with one worker, 75 of 75 repeats of the three tests that had failed. With two workers two full runs had one failure each, see below |
+| P1-P2K.16 | `1871ac6` | Typecheck, lint, 146 unit tests, production build, all 127 browser tests with one worker, 75 of 75 repeats of the three tests that had failed. With two workers two full runs had one failure each, see below |
+| P1-P2K.17 | see log | Typecheck, lint, 146 unit tests, production build, browser suite 139 of 139 with one worker (12 new). An earlier run had 137: a lost "Strategy saved" notice, fixed, and a wrong new test |
+
+### Prefetching and loading states (P1-P2K.17)
+
+- `state/navigation.tsx`: `useNavigate` opens a page and names it as pending in the same event, with React's optimistic state. The value goes in
+  the commit that shows the new page. The breadcrumb and the sidebar follow it at once, and `layout/page-skeleton.tsx` shows the destination's
+  layout. The old page stays underneath, hidden and inert, so the browser still restores its scroll position on Back.
+- Prefetching: resting 80 ms on a row, day, month or button, or focusing it, fetches that page (about 2.5 KB and its scripts). One timer serves
+  the app, so crossing a table asks for nothing, and a fetched page is not asked for again. The answer holds an id and no records, so a changed
+  record cannot be stale.
+- Two seconds after loading, the shell asks once for the route of the five detail pages (10 requests, about 8 KB). Without it the first page of a
+  kind needs two answers in a row, and a click during a prefetch was slower than before (Strategy 878 against 624 ms).
+- Previous and next day or month change the address in place, without the server. Quick clicks add up.
+- Timings on the production build, median, pointer resting 250 ms before the click, before > after, in ms. "First" is one opening after loading:
+
+| Opening | First, 400 ms server | Repeated, 400 ms server | Repeated, local server | Repeated, local, 4x slower processor |
+| --- | --- | --- | --- | --- |
+| Account | 785 > 657 | 555 > 304 | 130 > 145 | 526 > 415 |
+| Strategy | 641 > 442 | 519 > 334 | 114 > 97 | 397 > 358 |
+| Trade | 493 > 297 | 450 > 235 | 34 > 53 | 102 > 129 |
+| Day | 489 > 341 | 450 > 271 | 51 > 43 | 98 > 101 |
+| Month | 503 > 332 | 484 > 282 | 71 > 106 | 234 > 335 |
+| Accounts (sidebar) | 106 > 110 | 49 > 51 | 50 > 64 | 136 > 202 |
+| Overview (sidebar) | 221 > 149 | 112 > 117 | 108 > 124 | 341 > 376 |
+
+- First sign of a detail page: before, only the finished page. Now 6 to 33 ms, and 29 to 107 ms with the 4x slower processor.
+- The cost: where nothing has to be fetched, drawing the skeleton takes one or two frames, more on a slow processor. Two choices keep it small. The old
+  page is hidden with `visibility`, not opacity, and the pulse starts after half a second: its frames had doubled the time of the new page.
+- Requests after loading the Overview: 21 before, 31 now. Heap there 12.3 MB in both; Journal 7.9 against 8.9 MB, Calendar 7.4 against 8.3 MB.
+- One calendar day took 7 s at 4x during development, before the route requests were added. Its cause was not found and it did not come back.
+- Journal once kept its skeleton for more than 5 s in a repeated test, with the PC at 100% CPU and 700 MB free. 61 further openings on
+  the new and the old build all finished: at most 0.6 s (old 1.1 s), and 3.2 s at 4x (old 1.8 s). Cause not proven.
 
 ### Navigation stability (P1-P2K.16)
 
@@ -285,9 +317,9 @@ them against V13 in the phase that first uses them.
 
 ## Known issues
 
-- A page that has not finished prefetching opens only when its data and scripts arrive. Until then only the sidebar marks it (P1-P2K.16).
-- Account, strategy, trade, day and month pages are not prefetched, so each opens after a server response, without a loading sign. Prefetching them
-  or adding a loading state is an owner decision.
+- A page opens only when its data and scripts have arrived; its skeleton shows until then (P1-P2K.17). A click without a rest on the link, such as
+  a tap, still waits for one server answer, and for two in the first seconds after loading.
+- Browser Back and Forward show no skeleton. Pages visited since loading come from memory; after a reload they can wait for the server.
 - Button clicks made before hydration commits (under half a second after load here) are still ignored, as on any server-rendered React page.
 - Calendar amounts are 10.5px on phones, so that they fit seven columns. Open lists of native selects keep the system scrollbar.
 - The CSS minifier moves a `font` shorthand after `font-variant-*` in the same rule, which resets it. `shell.css` restates

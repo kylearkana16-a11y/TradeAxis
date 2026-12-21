@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { GroupTable } from "@/components/analytics/group-report";
 import { AllFinanceMetrics, LiveTradingMetrics, PropCashMetrics, TradingMetrics } from "@/components/common/metrics";
 import { Missing, PageFooter, PageHeader, PanelHead, SectionTitle, StatLine } from "@/components/common/primitives";
@@ -21,15 +20,15 @@ import { cashInScope, scopeLabel } from "@/lib/finance/scope";
 import { financialSummary } from "@/lib/finance/summary";
 import { formatDuration, formatGain, formatPercent, formatUsd, plural, toneOf } from "@/lib/format";
 import { safeReturnPath } from "@/state/use-open";
-import { useQueryState } from "@/state/use-query-state";
+import { usePathValue, useQueryState } from "@/state/use-query-state";
 import { useTaggedWorkspace } from "@/state/workspace-store";
 import { ActivityCalendar, CalendarModeButtons } from "./activity-calendar";
 
 const longest = (streak: Streak | null, noun: string) => (streak ? plural(streak.length, noun) : "None");
 
 /** Everything recorded in one month for one account scope. */
-export function CalendarMonthView({ month: id }: { month: string }) {
-  const router = useRouter();
+export function CalendarMonthView({ month: requestedMonth }: { month: string }) {
+  const [id, setMonth] = usePathValue(requestedMonth, parseMonth);
   const [params] = useQueryState();
   const { workspace, strategy, strategyId } = useTaggedWorkspace(params.get("strategy"));
   const { accounts, strategies, hydrated } = workspace;
@@ -49,10 +48,12 @@ export function CalendarMonthView({ month: id }: { month: string }) {
   const gainGap = returns ? UNAVAILABLE.noTrades : UNAVAILABLE[unavailable ?? "noBase"];
 
   // Replaces the history entry, so the browser's Back button also returns to where the month was opened.
-  const move = (delta: number) => {
-    const next = shiftMonth(year, month, delta);
-    router.replace(`/calendar/month/${next.year}-${String(next.month + 1).padStart(2, "0")}${window.location.search}`, { scroll: false });
-  };
+  const move = (delta: number) =>
+    setMonth((current) => {
+      const from = parseMonth(current)!;
+      const next = shiftMonth(from.year, from.month, delta);
+      return `${next.year}-${String(next.month + 1).padStart(2, "0")}`;
+    });
 
   return (
     <>

@@ -38,6 +38,7 @@ reference; existing functionality and financial calculations stay authoritative.
 | P1-P2K.14 | Profit retention, financial profit margin, deferred monthly chart and reliable chart clicks | Complete, awaiting owner review |
 | P1-P2K.15 | Realized R audit, one display per calendar, self-drawing monthly charts | Complete, awaiting owner review |
 | P1-P2K.16 | Navigation stability and final regression | Complete, awaiting owner review |
+| P1-P2K.17 | Selective prefetching and skeletons for pages being opened | Complete, awaiting owner review |
 
 Each phase starts only when the owner authorizes it. Details: `docs/frontend-progress.md`.
 

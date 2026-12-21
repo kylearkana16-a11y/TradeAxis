@@ -48,6 +48,7 @@ export function AccountList({ accounts }: { accounts: readonly Account[] }) {
       rowLabel={(a) => `Open ${a.label}`}
       empty="No matching sample accounts."
       onOpen={(a) => open.account(a.id)}
+      intent={(a) => open.intent.account(a.id)}
     />
   );
 }

@@ -117,6 +117,11 @@ export const MonthlyChart = memo(function MonthlyChart({ title, scope, type, str
           defer
           empty={monthlyGap(metric, input)}
           onSelect={choose}
+          onPoint={(id) => {
+            const intent = open.intent.month(id ?? "", scope, strategyId);
+            if (started.some((m) => m.id === id)) intent.onPointerEnter();
+            else intent.onPointerLeave();
+          }}
           selected={picked ?? undefined}
           className="h-[230px] min-[851px]:h-[280px]"
         />
@@ -130,7 +135,7 @@ export const MonthlyChart = memo(function MonthlyChart({ title, scope, type, str
             options={started.map((m) => ({ value: m.id, label: `${m.name} ${year}: ${m.value === null ? "no value" : format(m.value)}` }))}
             onValueChange={setPicked}
           />
-          <Button size="small" onClick={() => openMonth(chosen.id)}>
+          <Button size="small" onClick={() => openMonth(chosen.id)} {...open.intent.month(chosen.id, scope, strategyId)}>
             Open month <Glyph char="›" />
           </Button>
         </div>

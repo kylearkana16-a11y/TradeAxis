@@ -48,5 +48,5 @@ export function useTradeColumns(): Column<Trade>[] {
 export function TradeTable({ trades }: { trades: readonly Trade[] }) {
   const columns = useTradeColumns();
   const open = useOpen();
-  return <DataTable columns={columns} rows={byDateDesc(trades)} rowKey={(t) => t.id} empty="No matching trades." onOpen={(t) => open.trade(t.id)} />;
+  return <DataTable columns={columns} rows={byDateDesc(trades)} rowKey={(t) => t.id} empty="No matching trades." onOpen={(t) => open.trade(t.id)} intent={(t) => open.intent.trade(t.id)} />;
 }

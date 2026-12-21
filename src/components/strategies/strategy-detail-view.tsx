@@ -2,7 +2,6 @@
 
 import { Card, CardContent } from "@/components/ui/card";
 import { Glyph } from "@/components/ui/glyph";
-import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { ChartPanel, LegendItem } from "@/components/charts/chart-panel";
 import { MonthlyChart, STRATEGY_MONTHLY } from "@/components/charts/monthly-chart";
@@ -23,6 +22,7 @@ import { isAssigned, relevantAccounts, taggedTrades } from "@/lib/finance/attrib
 import { accountsInScope, forAccounts, inPeriod } from "@/lib/finance/scope";
 import { byDateDesc, cumulativeByDate, tradeStats } from "@/lib/finance/trading";
 import { formatPercent, formatRatio, formatUsd, toneOf } from "@/lib/format";
+import { useIntent, useNavigate } from "@/state/navigation";
 import { setUi, useUi } from "@/state/ui-store";
 import { useOpen } from "@/state/use-open";
 import { oneOf, useQueryState } from "@/state/use-query-state";
@@ -47,7 +47,8 @@ function StrategyMetrics({ trades }: { trades: readonly Trade[] }) {
 
 /** Full-page strategy results. Account, scope, tab and day live in the URL. */
 export function StrategyDetailView({ strategyId }: { strategyId: string }) {
-  const router = useRouter();
+  const navigate = useNavigate();
+  const intent = useIntent();
   const open = useOpen();
   const { period, strategyNotice } = useUi("period", "strategyNotice");
   const workspace = useWorkspace();
@@ -88,7 +89,7 @@ export function StrategyDetailView({ strategyId }: { strategyId: string }) {
   }
 
   const setAccount = (id: string) => update({ account: id === "all" ? null : id });
-  const calendar = <StrategyCalendar trades={allTrades} onOpenDay={(day) => router.push(hrefForDay(day))} />;
+  const calendar = <StrategyCalendar trades={allTrades} onOpenDay={(day) => navigate?.(hrefForDay(day))} dayIntent={(day) => intent(() => hrefForDay(day))} />;
 
   return (
     <>

@@ -1,6 +1,7 @@
 import type { KeyboardEvent, ReactNode } from "react";
 import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
+import type { IntentProps } from "@/state/navigation";
 
 export interface Column<T> {
   header: string;
@@ -18,15 +19,18 @@ interface DataTableProps<T> {
   rowKey: (row: T) => string;
   empty: string;
   onOpen?: (row: T) => void;
+  /** Prefetches the page that a row opens. Covers the buttons inside the row. */
+  intent?: (row: T) => IntentProps;
   rowLabel?: (row: T) => string;
   className?: string;
   sort?: { header: string; desc: boolean };
   onSort?: (header: string) => void;
 }
 
-export function DataTable<T>({ columns, rows, rowKey, empty, onOpen, rowLabel, className, sort, onSort }: DataTableProps<T>) {
+export function DataTable<T>({ columns, rows, rowKey, empty, onOpen, intent, rowLabel, className, sort, onSort }: DataTableProps<T>) {
   const interactive = (row: T) =>
     onOpen && {
+      ...intent?.(row),
       className: "account-row",
       tabIndex: 0,
       "aria-label": rowLabel?.(row),

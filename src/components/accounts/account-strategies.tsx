@@ -55,7 +55,7 @@ export function AccountStrategies({ data }: { data: AccountData }) {
       </div>
       <div className="strategy-assigned-row">
         {assigned.map((s) => (
-          <Button key={s.id} size="small" onClick={() => show(s)}>
+          <Button key={s.id} size="small" onClick={() => show(s)} {...open.intent.strategy(s.id, id)}>
             {s.name} <Glyph char="›" />
           </Button>
         ))}
@@ -65,7 +65,7 @@ export function AccountStrategies({ data }: { data: AccountData }) {
         <div className="strategy-assigned-row">
           <span className="muted">Historical:</span>
           {historical.map((s) => (
-            <Button key={s.id} size="small" variant="ghost" onClick={() => show(s)}>
+            <Button key={s.id} size="small" variant="ghost" onClick={() => show(s)} {...open.intent.strategy(s.id, id)}>
               {s.name}
             </Button>
           ))}
@@ -92,6 +92,7 @@ export function AccountStrategies({ data }: { data: AccountData }) {
           rowLabel={(s) => `Open ${s.name}`}
           empty="No strategies to show."
           onOpen={show}
+          intent={(s) => open.intent.strategy(s.id, id)}
         />
       </div>
     </Card>
