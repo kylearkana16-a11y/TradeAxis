@@ -1,13 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-
-/** Interactions made before hydration are discarded, so wait until React has attached to the page. */
-async function open(page: Page, path: string) {
-  await page.goto(path);
-  await page.waitForFunction(() => {
-    const el = document.querySelector("main button, main a");
-    return el !== null && Object.keys(el).some((key) => key.startsWith("__reactProps"));
-  });
-}
+import { hydrated, open } from "./hydrated";
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 const trigger = (page: Page) => page.getByRole("button", { name: "Trader account menu" });
@@ -89,13 +81,15 @@ test("settings sections, dark mode and Account Connections navigation work", asy
   await open(page, "/settings");
   await page.getByRole("button", { name: "Workspace preferences" }).click();
   await expect(page).toHaveURL("/settings?tab=workspace");
-  await page.getByLabel("Enable dark mode").check();
-  await expect(page.getByRole("button", { name: "Switch to light mode" })).toBeVisible();
-  await page.reload();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.getByLabel("Enable dark mode")).toBeChecked();
-  await page.getByRole("button", { name: "Switch to light mode" }).click();
+  await page.getByLabel("Enable dark mode").uncheck();
+  await expect(page.getByRole("radio", { name: "Dark mode" })).toBeVisible();
+  await page.reload();
+  await hydrated(page);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await expect(page.getByLabel("Enable dark mode")).not.toBeChecked();
+  await page.getByRole("radio", { name: "Dark mode" }).click();
+  await expect(page.getByLabel("Enable dark mode")).toBeChecked();
 
   await page.getByRole("button", { name: "Account connections" }).click();
   await page.getByRole("link", { name: "Open account connections" }).click();

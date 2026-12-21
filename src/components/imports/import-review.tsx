@@ -1,5 +1,7 @@
 "use client";
 
+import { Checkbox } from "@/components/ui/input";
+import { Card } from "@/components/ui/card";
 import { useState } from "react";
 import { DataTable, type Column } from "@/components/common/data-table";
 import { Badge, PanelHead, Tabs } from "@/components/common/primitives";
@@ -47,7 +49,7 @@ export function ImportReview({ rows, account, onConfirm }: ImportReviewProps) {
     .flatMap((r) => r.draft ?? []);
 
   return (
-    <div className="panel page-panel">
+    <Card className="panel page-panel">
       <PanelHead title="Preview and review" description="Invalid and duplicate rows are never imported. Recorded trades are never changed." />
       <div className="import-tabs">
         <Tabs
@@ -68,8 +70,7 @@ export function ImportReview({ rows, account, onConfirm }: ImportReviewProps) {
         {shown.length > VISIBLE_ROWS && <p className="muted">{`Showing the first ${VISIBLE_ROWS} of ${shown.length} rows.`}</p>}
         {count("possible") > 0 && (
           <label className="switch">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={includePossible}
               onChange={(e) => {
                 setIncludePossible(e.target.checked);
@@ -80,7 +81,7 @@ export function ImportReview({ rows, account, onConfirm }: ImportReviewProps) {
           </label>
         )}
         <label className="switch">
-          <input type="checkbox" checked={confirmed} disabled={!drafts.length} onChange={(e) => setConfirmed(e.target.checked)} />
+          <Checkbox checked={confirmed} disabled={!drafts.length} onChange={(e) => setConfirmed(e.target.checked)} />
           {`I reviewed this preview and want to add ${plural(drafts.length, "trade")} to ${account.label}`}
         </label>
         <div className="report-actions">
@@ -90,6 +91,6 @@ export function ImportReview({ rows, account, onConfirm }: ImportReviewProps) {
         </div>
         <p className="muted">Imported trades stay Unassigned until you tag a strategy in the Journal.</p>
       </div>
-    </div>
+    </Card>
   );
 }

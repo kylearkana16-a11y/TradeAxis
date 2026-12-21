@@ -1,14 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Download, type Page } from "@playwright/test";
-
-/** Interactions made before hydration are discarded, so wait until React has attached to the page. */
-async function open(page: Page, path: string) {
-  await page.goto(path);
-  await page.waitForFunction(() => {
-    const el = document.querySelector("main button, main a, main select");
-    return el !== null && Object.keys(el).some((key) => key.startsWith("__reactProps"));
-  });
-}
+import { open } from "./hydrated";
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 const PDF = Buffer.from("%PDF-1.4\n%%EOF\n");

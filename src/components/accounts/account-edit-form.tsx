@@ -1,0 +1,102 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { Button } from "@/components/ui/button";
+import { Field, formText, TextField } from "@/components/ui/field";
+import { NativeSelect, toOptions } from "@/components/ui/native-select";
+import { ACCOUNT_STATUSES, buildAccountEdit, PROP_STAGES } from "@/lib/accounts/edit-account";
+import { isProp, type Account } from "@/lib/domain/types";
+import { setUi } from "@/state/ui-store";
+import { updateAccount, useWorkspace } from "@/state/workspace-store";
+
+const RESULT_TEXT = {
+  saved: "Account updated.",
+  session: "Account updated for this session only; browser storage is unavailable or full.",
+};
+
+export function AccountEditForm({ account, onClose }: { account: Account; onClose: () => void }) {
+  const { accounts } = useWorkspace();
+  const [error, setError] = useState("");
+  const prop = isProp(account);
+  const observed = account.balance !== null && account.observedAt !== null;
+
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const text = (name: string) => formText(form, name);
+    const result = buildAccountEdit(
+      {
+        provider: text("editProvider"),
+        label: text("editLabel"),
+        login: text("editLogin"),
+        server: text("editServer"),
+        status: text("editStatus"),
+        stage: text("editStage"),
+        size: text("editSize"),
+        openedOn: text("editOpenedOn"),
+        ...(!observed && { openingBalance: text("editOpening") }),
+      },
+      account,
+      accounts,
+    );
+    if ("error" in result) return setError(result.error);
+    const outcome = updateAccount(account.id, result.edit);
+    if (outcome === "missing") return setError("This account no longer exists. It may have been deleted in another tab.");
+    setUi({ accountNotice: RESULT_TEXT[outcome] });
+    onClose();
+  };
+
+  return (
+    <form onSubmit={submit} autoComplete="off" noValidate>
+      <p className="mt-0">Changes the account’s details only. Trades, financial records and balances stay as they are.</p>
+      <div className="grid gap-3.5">
+        <TextField id="editLabel" label="Account name / plan" defaultValue={account.label} required maxLength={80} />
+        <TextField id="editProvider" label="Prop firm or broker name" defaultValue={account.name} required maxLength={80} />
+        <div className="grid grid-cols-2 items-start gap-3">
+          <Field label="Status" htmlFor="editStatus">
+            <NativeSelect id="editStatus" name="editStatus" defaultValue={account.status} options={toOptions(ACCOUNT_STATUSES)} />
+          </Field>
+          {prop ? (
+            <Field label="Stage" htmlFor="editStage">
+              <NativeSelect id="editStage" name="editStage" defaultValue={account.type} options={toOptions(PROP_STAGES)} />
+            </Field>
+          ) : (
+            <TextField id="editType" label="Type" defaultValue={account.type} disabled />
+          )}
+        </div>
+        <TextField id="editLogin" label="MT5 account number" inputMode="numeric" defaultValue={account.login} required />
+        <TextField id="editServer" label="Exact broker server" defaultValue={account.server} required maxLength={120} />
+        {prop && (
+          <TextField
+            id="editSize"
+            label="Nominal account size (USD)"
+            inputMode="decimal"
+            defaultValue={account.size ?? ""}
+            required
+            help="Firm allocation, not personal cash."
+          />
+        )}
+        <div className="grid grid-cols-2 items-start gap-3">
+          <TextField id="editOpenedOn" label="Opened on (optional)" type="date" defaultValue={account.openedOn ?? ""} />
+          <TextField
+            id="editOpening"
+            label="Opening balance (USD)"
+            inputMode="decimal"
+            defaultValue={account.openingBalance?.toFixed(2) ?? ""}
+            disabled={observed}
+            help={observed ? "Follows from the balance snapshot." : "Before the first recorded trade or transfer."}
+          />
+        </div>
+      </div>
+      <div role="alert" className="mt-3 min-h-5 text-xs text-negative">
+        {error}
+      </div>
+      <div className="mt-2 flex justify-end gap-2">
+        <Button onClick={onClose}>Cancel</Button>
+        <Button variant="primary" type="submit">
+          Save changes
+        </Button>
+      </div>
+    </form>
+  );
+}

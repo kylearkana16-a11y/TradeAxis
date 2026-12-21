@@ -1,9 +1,10 @@
 import type { Account, CashRecord, Period, Strategy, Trade } from "@/lib/domain/types";
+import { queryAccounts, queryTrades, UNASSIGNED } from "@/lib/analytics/query";
 import { propCash } from "./cash";
-import { accountsInScope, forAccounts, inPeriod } from "./scope";
+import { forAccounts, inPeriod } from "./scope";
 import { monthsDesc, tradeStats, type TradeStats } from "./trading";
 
-export const UNASSIGNED = "unassigned";
+export { UNASSIGNED };
 
 export interface AnalyticsFilter {
   period: Period;
@@ -41,11 +42,10 @@ interface AnalyticsInput {
  * Cash has no instrument or strategy, so it follows the account and period only.
  */
 export function analyticsData(data: AnalyticsInput, { period, accountId, instrument, strategyId }: AnalyticsFilter) {
-  const shown = accountsInScope(data.accounts, accountId);
+  const query = { scope: accountId, instrument, strategyId };
+  const shown = queryAccounts(data.accounts, query);
   const keyOf = (t: Trade) => t.strategyId ?? UNASSIGNED;
-  const trades = forAccounts(inPeriod(data.trades, period), shown).filter(
-    (t) => (instrument === "all" || t.symbol === instrument) && (strategyId === "all" || keyOf(t) === strategyId),
-  );
+  const trades = queryTrades({ accounts: data.accounts, trades: inPeriod(data.trades, period) }, query);
   const cash = forAccounts(inPeriod(data.cash, period), shown);
   const groups = [...data.strategies, { id: UNASSIGNED, name: "Unassigned" }].filter(
     (s) => strategyId === "all" || s.id === strategyId,

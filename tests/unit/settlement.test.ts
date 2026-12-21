@@ -33,7 +33,7 @@ test("Overview and the account agree, and trading P&L does not change", () => {
   });
   const before = view(cash);
   const after = view(applySettlements(cash, settled));
-  expect(after.overview.prop!.net - before.overview.prop!.net).toBe(750);
+  expect(after.overview.summary.prop.net - before.overview.summary.prop.net).toBe(750);
   expect(after.account.prop!.net - before.account.prop!.net).toBe(750);
   expect(after.overview.stats).toEqual(before.overview.stats);
 });

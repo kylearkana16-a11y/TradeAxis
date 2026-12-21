@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { hydrated, open } from "./hydrated";
 
 const PAGES = [
   ["Accounts", "/accounts"], ["Prop Firms", "/prop-firms", "Prop firms"], ["Finances", "/finances"], ["Calendar", "/calendar"],
@@ -20,7 +21,7 @@ test.beforeEach(({ page }) => {
 test.afterEach(() => expect(problems).toEqual([]));
 
 test("sidebar navigation reaches every section", async ({ page }) => {
-  await page.goto("/");
+  await open(page, "/");
   for (const [name, path, title = name] of PAGES) {
     const link = page.locator("#sidebar").getByRole("link", { name, exact: true });
     await link.click();
@@ -31,22 +32,24 @@ test("sidebar navigation reaches every section", async ({ page }) => {
 });
 
 test("theme and sidebar collapse persist across reloads", async ({ page }) => {
-  await page.goto("/");
+  await open(page, "/");
   const expanded = await sidebarWidth(page);
-  await page.getByRole("button", { name: "Switch to dark mode" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.getByRole("radio", { name: "Light mode" }).click();
   await page.getByRole("button", { name: "Collapse sidebar" }).click();
   await expect.poll(() => sidebarWidth(page)).toBe(64);
   await page.reload();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect.poll(() => sidebarWidth(page)).toBe(64);
-  await page.getByRole("button", { name: "Switch to light mode" }).click();
-  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  await hydrated(page);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect.poll(() => sidebarWidth(page)).toBe(64);
+  await page.getByRole("radio", { name: "Dark mode" }).click();
+  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect.poll(() => sidebarWidth(page)).toBe(expanded);
 });
 
 test("profile menu sits at the sidebar bottom and opens upward", async ({ page }) => {
-  await page.goto("/");
+  await open(page, "/");
   const trigger = page.getByRole("button", { name: "Trader account menu" });
   await trigger.click();
   const menu = page.getByRole("menu");
@@ -66,7 +69,7 @@ test("profile menu sits at the sidebar bottom and opens upward", async ({ page }
 
 test("mobile navigation opens, navigates and closes without overflow", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await open(page, "/");
   await page.getByRole("button", { name: "Open navigation" }).click();
   await expect(page.locator("#sidebar")).toBeInViewport();
   await page.getByRole("link", { name: "Journal" }).click();

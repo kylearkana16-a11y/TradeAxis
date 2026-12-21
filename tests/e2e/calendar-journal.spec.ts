@@ -1,18 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
+import { open } from "./hydrated";
 
 /** Expected figures were read from docs/design/TradeAxis_UI_Preview_V13.html in the same state. */
 const metrics = (page: Page) => page.locator("main .metric-val");
 const rows = (page: Page) => page.locator("main .account-row");
 const title = (page: Page) => page.getByRole("heading", { level: 1 });
-
-/** Interactions made before hydration are discarded, so wait until React has attached to the page. */
-async function open(page: Page, path: string) {
-  await page.goto(path);
-  await page.waitForFunction(() => {
-    const el = document.querySelector("main button, main a");
-    return el !== null && Object.keys(el).some((key) => key.startsWith("__reactProps"));
-  });
-}
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 const image = (name: string, mimeType = "image/png") => ({ name, mimeType, buffer: PNG });
@@ -42,7 +34,7 @@ test("calendar filters by account, month and display mode", async ({ page }) => 
 
   await page.getByLabel("Calendar account scope").selectOption("acg");
   await expect(first).toContainText("P&L +$180");
-  await expect(page.locator(".v3-cal-legend").first()).toContainText("+$868.68");
+  await expect(page.locator(".calendar-summary")).toContainText("+$868.68");
   await page.getByRole("button", { name: "Previous month" }).click();
   await expect(page.getByText("November 2026")).toBeVisible();
   await expect(first).toHaveCount(0);
@@ -102,11 +94,38 @@ test("journal filters and search keep their state across a trade visit", async (
   await expect(rows(page)).toHaveCount(1);
   await rows(page).getByRole("button").click();
   await expect(title(page)).toHaveText("XAUUSD · T-1001");
-  await expect(metrics(page)).toHaveText(["+$180.00", "+$183.20", "$3.20", "N/A"]);
+  await expect(metrics(page)).toHaveText(["+$180.00", "+$183.20", "$3.20", "+2.16R"]);
   await page.getByRole("link", { name: "Back to trade history" }).click();
   await expect(page.getByLabel("Search trades")).toHaveValue("t-1001");
   await page.getByLabel("Has images").check();
   await expect(page.getByText("No matching trades.")).toBeVisible();
+});
+
+test("the trade explorer filters, sorts, pages and shows every execution field", async ({ page }) => {
+  await open(page, "/journal");
+  await page.getByLabel("Date range").selectOption("all");
+  await expect(rows(page)).toHaveCount(48);
+  await page.getByLabel("Trades per page").selectOption("25");
+  await expect(rows(page)).toHaveCount(25);
+  await page.getByRole("button", { name: "Next trades" }).click();
+  await expect(rows(page)).toHaveCount(23);
+  await expect(page.getByRole("button", { name: "Next trades" })).toBeDisabled();
+
+  await page.getByRole("button", { name: "Net P&L" }).click();
+  await expect(rows(page).first()).toContainText("+$412.00");
+  await page.getByRole("button", { name: "Net P&L" }).click();
+  await expect(page.getByRole("columnheader", { name: "Net P&L" })).toHaveAttribute("aria-sort", "ascending");
+  await expect(rows(page).first()).toContainText("−$83.33");
+
+  await page.getByLabel("Trade outcome").selectOption("win");
+  await page.getByLabel("Trade side").selectOption("Sell");
+  await page.getByLabel("Trade session").selectOption("newyork");
+  await expect(rows(page).first()).not.toContainText("−$");
+  await page.getByRole("button", { name: "All columns" }).click();
+  await expect(page.getByRole("columnheader")).toHaveCount(25);
+  await expect(rows(page).first()).toContainText("New York");
+  const width = page.viewportSize()!.width;
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
 });
 
 test("strategy attribution keeps typed notes, persists, and supports Unassigned", async ({ page }) => {

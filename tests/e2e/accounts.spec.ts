@@ -1,19 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
+import { open } from "./hydrated";
 
 /** Expected figures were read from docs/design/TradeAxis_UI_Preview_V13.html in the same state. */
 const main = (page: Page) => page.locator("main");
 const rows = (page: Page) => page.locator(".account-list .account-row");
 const summary = (page: Page) => page.locator(".account-summary .metric-val");
 const section = (page: Page, name: string) => page.getByRole("group", { name: "Account sections" }).getByRole("button", { name });
-
-/** Interactions made before hydration are discarded, so wait until React has attached to the page. */
-async function open(page: Page, path: string) {
-  await page.goto(path);
-  await page.waitForFunction(() => {
-    const el = document.querySelector("main button, main a");
-    return el !== null && Object.keys(el).some((key) => key.startsWith("__reactProps"));
-  });
-}
 
 let problems: string[];
 test.beforeEach(({ page }) => {
@@ -37,8 +29,8 @@ test("tabs filter the account list", async ({ page }) => {
   await expect(rows(page)).toContainText("Personal Live");
 });
 
-test("accounts open full-page details from Overview and the list", async ({ page }) => {
-  await open(page, "/");
+test("accounts open full-page details from Prop Firms and the list", async ({ page }) => {
+  await open(page, "/prop-firms");
   await page.locator(".account-row", { hasText: "Alpha Pro 50K" }).first().click();
   await expect(page).toHaveURL("/accounts/acg");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Alpha Pro 50K");
@@ -56,9 +48,11 @@ test("details show one account's metrics, charts, trades and finances", async ({
   await open(page, "/accounts/acg");
   await expect(summary(page)).toHaveText(["$52,040.00", "$51,840.00", "−$200.00", "+$868.68"]);
   const headline = page.locator(".chart-summary strong");
-  for (const [mode, value] of [["Stage return", "1.74%"], ["Balance & equity", "$52,040.00"], ["Profit", "+$868.68"]]) {
+  for (const [mode, value] of [["Growth", "+1.73%"], ["Balance", "$52,040.00"], ["Equity", "N/A"], ["Margin", "N/A"], ["Profit", "+$868.68"]]) {
     await page.getByRole("button", { name: mode, exact: true }).click();
     await expect(headline).toHaveText(value);
+    // Without broker snapshots the chart explains itself and draws nothing.
+    await expect(page.getByText(/^Needs recorded .* from a broker connection\.$/)).toHaveCount(value === "N/A" ? 1 : 0);
   }
   await page.getByLabel("Date range").selectOption("all");
   await expect(summary(page).last()).toHaveText("+$1,088.68");
@@ -72,8 +66,43 @@ test("details show one account's metrics, charts, trades and finances", async ({
 
   await section(page, "Trade history").click();
   await expect(main(page).locator("tbody tr")).toHaveCount(12);
+  for (const name of ["Open Positions", "Pending Orders", "Exposure"]) {
+    await page.getByRole("button", { name, exact: true }).click();
+    await expect(main(page)).toContainText("Unavailable. Needs ");
+  }
   await section(page, "Connection").click();
   await expect(main(page)).toContainText("Not connected");
+});
+
+test("account details switch between information, statistics and general facts", async ({ page }) => {
+  await open(page, "/accounts/acg");
+  const panel = page.getByTestId("account-information");
+  const tab = (name: string) => panel.getByRole("button", { name, exact: true }).click();
+  await expect(panel).toContainText("+1.73%");
+  await expect(panel).toContainText("2026-12-18 17:30 PHT");
+  await tab("Statistics");
+  await expect(panel.locator(".stat-line", { hasText: "Closed trades" })).toContainText("12");
+  await expect(panel.locator(".stat-line", { hasText: "Sharpe" })).toContainText("N/A. Needs at least 20 trading days.");
+  await tab("General");
+  await expect(panel.locator(".stat-line", { hasText: "Sync status" })).toContainText("Not connected");
+  await expect(panel.locator(".stat-line", { hasText: "Leverage" })).toContainText("Not recorded");
+  await expect(panel.locator(".stat-line", { hasText: "Trading since" })).toContainText("November 23, 2026");
+});
+
+test("periods compare matched spans, and a custom range can be added", async ({ page }) => {
+  await open(page, "/accounts/acg");
+  const table = page.getByTestId("period-performance");
+  const row = (name: string) => table.getByRole("row").filter({ hasText: name });
+  await expect(table.locator("tbody tr")).toHaveCount(6);
+  await expect(row("This month")).toContainText("+$868.68");
+  await expect(row("This month")).toContainText("Last month to the same date");
+  await expect(row("All time")).toContainText("+$1,088.68");
+  await table.getByLabel("Custom period start").fill("2026-12-10");
+  await table.getByLabel("Custom period end").fill("2026-12-01");
+  await expect(table.getByRole("alert")).toBeVisible();
+  await table.getByLabel("Custom period start").fill("2026-12-01");
+  await table.getByLabel("Custom period end").fill("2026-12-04");
+  await expect(row("Custom range")).toContainText("The same number of days before");
 });
 
 test("several strategies can be assigned and the choice persists", async ({ page }) => {

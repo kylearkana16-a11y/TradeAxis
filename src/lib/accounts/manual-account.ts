@@ -1,4 +1,4 @@
-import { isValidIsoDate } from "@/lib/dates";
+import { DEMO_TODAY, isValidIsoDate } from "@/lib/dates";
 import type { Account, CashGroup, CashRecord, CashStatus } from "@/lib/domain/types";
 import { parseCents } from "@/lib/finance/money";
 
@@ -17,13 +17,15 @@ export interface ManualAccountInput {
   size: string;
   /** Initial broker deposit; live accounts only. */
   deposit: string;
+  /** Balance before the first recorded trade or transfer. Optional; live accounts only. */
+  openingBalance?: string;
   feeType: string;
   fee: string;
 }
 
 type Result = { error: string } | { account: Account; records: CashRecord[] };
 
-const initials = (name: string) =>
+export const initials = (name: string) =>
   name
     .split(/\s+/)
     .map((word) => word[0])
@@ -38,9 +40,11 @@ export function buildManualAccount(input: ManualAccountInput, existing: readonly
   const fee = parseCents(input.fee, true);
   const deposit = prop ? 0 : parseCents(input.deposit, true);
   const size = prop ? parseCents(input.size) : null;
+  const opening = prop || !input.openingBalance?.trim() ? null : parseCents(input.openingBalance);
+  const openingValid = prop || !input.openingBalance?.trim() || opening !== null;
   const identified = provider && name && /^\d+$/.test(login) && server && isValidIsoDate(date);
   const feeTypeKnown = (prop ? PROP_FEES : LIVE_FEES).includes(input.feeType);
-  if (!identified || !feeTypeKnown || fee === null || deposit === null || (prop && !size)) {
+  if (!identified || !feeTypeKnown || fee === null || deposit === null || !openingValid || (prop && !size)) {
     return { error: "Complete account details and enter valid non-negative amounts (two decimals maximum)." };
   }
   if (existing.some((a) => a.login === login && a.server.toLowerCase() === server.toLowerCase())) {
@@ -74,6 +78,9 @@ export function buildManualAccount(input: ManualAccountInput, existing: readonly
       server,
       platform: "MT5",
       observedAt: null,
+      addedAt: DEMO_TODAY,
+      openedOn: date,
+      ...(opening !== null && { openingBalance: opening / 100 }),
     },
     records: [
       ...(fee > 0 ? [record(input.feeType, prop ? "expense" : "liveExpense", fee, "Paid")] : []),

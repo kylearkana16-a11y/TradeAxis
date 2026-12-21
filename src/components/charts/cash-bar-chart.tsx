@@ -1,13 +1,12 @@
 "use client";
 
+import { Bar, BarChart, CartesianGrid, ReferenceLine, XAxis, YAxis } from "recharts";
+import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { DEMO_MONTH_START } from "@/lib/dates";
 import type { CashRecord, Period } from "@/lib/domain/types";
 import { propCash } from "@/lib/finance/cash";
-import { roundCents } from "@/lib/finance/money";
-import { formatUsd } from "@/lib/format";
-import { DEFAULT_FRAME, drawAxes } from "./axes";
-import { ChartCanvas, type ChartContext } from "./chart-canvas";
-import { useStableDraw } from "./line-chart";
+import { formatUsd, formatUsdAxis } from "@/lib/format";
+import { AXIS, usdTicks } from "./axes";
 
 const BUCKETS: Record<Period, string[]> = {
   all: ["Nov 23–30", "Dec 1–6", "Dec 7–13", "Dec 14–19"],
@@ -23,39 +22,43 @@ function bucketOf(date: string, period: Period): number {
   return date < DEMO_MONTH_START ? 0 : week + 1;
 }
 
-const COLORS = ["positive", "negative", "warn"] as const;
+const CONFIG: ChartConfig = {
+  payouts: { label: "Payouts", color: "var(--chart-1)" },
+  expenses: { label: "Expenses", color: "var(--chart-2)" },
+  refunds: { label: "Refunds", color: "var(--chart-3)" },
+};
+const SERIES = ["payouts", "expenses", "refunds"] as const;
 
-/** Settled payouts, expenses and refunds per sub-period. */
+/** Settled payouts, expenses and refunds per sub-period. Expenses run below zero. */
 export function CashBarChart({ records, period }: { records: readonly CashRecord[]; period: Period }) {
-  const buckets = BUCKETS[period];
-  const data = buckets.map((_, i) => {
-    const { payouts, expenses, refunds } = propCash(records.filter((r) => bucketOf(r.date, period) === i));
-    return [payouts, -expenses, refunds];
+  const data = BUCKETS[period].map((name, i) => {
+    const { payouts, expenses, refunds, net } = propCash(records.filter((r) => bucketOf(r.date, period) === i));
+    return { name, payouts, expenses: -expenses, refunds, net };
   });
-  const max = Math.ceil(Math.max(250, ...data.flat()) / 250) * 250;
-  const min = Math.floor(Math.min(-250, ...data.flat()) / 250) * 250;
+  const ticks = usdTicks(data.flatMap((d) => [d.payouts, d.expenses, d.refunds]));
 
-  const draw = (chart: ChartContext) => {
-    const { ctx, height, colors } = chart;
-    const { y, plotWidth, frame } = drawAxes(chart, { domain: [min, max], labels: buckets, hideLabels: true });
-    const space = plotWidth / buckets.length;
-    const barWidth = Math.min(24, space / 4);
-    buckets.forEach((text, i) => {
-      const center = frame.left + space * (i + 0.5);
-      ctx.fillStyle = colors.muted;
-      ctx.fillText(text, center, height - frame.bottom + 6);
-      data[i].forEach((value, j) => {
-        ctx.fillStyle = colors[COLORS[j]];
-        ctx.fillRect(center + (j - 1) * barWidth - barWidth / 2, Math.min(y(0), y(value)), barWidth - 3, Math.abs(y(value) - y(0)));
-      });
-    });
-  };
-
-  const tooltipAt = (px: number, width: number) => {
-    const space = (width - DEFAULT_FRAME.left - DEFAULT_FRAME.right) / buckets.length;
-    const i = Math.max(0, Math.min(buckets.length - 1, Math.floor((px - DEFAULT_FRAME.left) / space)));
-    return `${buckets[i]} · Net ${formatUsd(roundCents(data[i].reduce((a, b) => a + b, 0)), true)}`;
-  };
-
-  return <ChartCanvas label="Settled cash receipts and costs chart" draw={useStableDraw(draw, JSON.stringify([data, buckets]))} tooltipAt={tooltipAt} />;
+  return (
+    <ChartContainer config={CONFIG} role="group" aria-label="Settled cash receipts and costs chart" className="h-[210px] min-[851px]:h-[240px]">
+      <BarChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }} barGap={2} barCategoryGap="28%">
+        <CartesianGrid vertical={false} strokeOpacity={0.7} />
+        <XAxis dataKey="name" tickMargin={8} interval={0} {...AXIS} />
+        <YAxis domain={[ticks[0], ticks[ticks.length - 1]]} ticks={ticks} tickFormatter={formatUsdAxis} width={56} {...AXIS} />
+        <ReferenceLine y={0} stroke="var(--muted)" strokeOpacity={0.45} />
+        <ChartTooltip
+          cursor={{ fill: "var(--subtle)", fillOpacity: 0.6, stroke: "none" }}
+          isAnimationActive={false}
+          content={
+            <ChartTooltipContent
+              config={CONFIG}
+              formatLabel={(name) => `${name} · Net ${formatUsd(data.find((d) => d.name === name)?.net, true)}`}
+              formatValue={(value) => formatUsd(value, true)}
+            />
+          }
+        />
+        {SERIES.map((key) => (
+          <Bar key={key} dataKey={key} fill={`var(--color-${key})`} maxBarSize={22} radius={[3, 3, 0, 0]} isAnimationActive={false} />
+        ))}
+      </BarChart>
+    </ChartContainer>
+  );
 }

@@ -1,0 +1,22 @@
+/** Why a metric has no value. Pages print these instead of a zero or an estimate. */
+export const UNAVAILABLE = {
+  noBase: "Needs a balance snapshot or opening balance (live), or a nominal allocation (prop).",
+  noBalance: "Needs a balance snapshot or an opening balance.",
+  noTrades: "No closed trades in this selection.",
+  tradeFilter: "Account returns are not split by instrument, strategy or other trade filters.",
+  equity: "Needs recorded equity snapshots from a broker connection.",
+  margin: "Needs recorded margin snapshots from a broker connection.",
+  risk: "Needs an initial risk on the trades.",
+  lots: "Lot sizes are not recorded.",
+  pips: "Pip values are not recorded.",
+  times: "Open and close times are not recorded.",
+  days: "Needs at least 20 trading days.",
+  positions: "Needs a broker connection that reports open positions.",
+  orders: "Needs a broker connection that reports pending orders.",
+  exposure: "Needs open positions with their volume and price from a broker connection.",
+  riskOfRuin: "Needs a validated model and a long trade history. None is approved.",
+  excursion: "Needs intratrade price data (MAE/MFE).",
+  marginLive: "Live trading has no recognized business income. Deposits are capital, so financial profit margin does not apply.",
+  noWins: "No winning trade in this selection, so there is no gross profit to measure retention on.",
+  cashSplit: "Cash records have no strategy, so they are not split by one.",
+} as const;

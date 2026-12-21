@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { hydrated, open } from "./hydrated";
 
 /** Expected figures were read from docs/design/TradeAxis_UI_Preview_V13.html in the same state. */
 const metrics = (page: Page) => page.locator("main .metric-val");
@@ -7,15 +8,6 @@ const panel = (page: Page, title: string) =>
 const row = (page: Page, title: string, name: string) => panel(page, title).getByRole("row").filter({ hasText: name });
 const card = (page: Page, name: string) =>
   page.locator(".strategy-list-row").filter({ has: page.getByRole("heading", { name, exact: true }) });
-
-/** Interactions made before hydration are discarded, so wait until React has attached to the page. */
-async function open(page: Page, path: string) {
-  await page.goto(path);
-  await page.waitForFunction(() => {
-    const el = document.querySelector("main button, main a");
-    return el !== null && Object.keys(el).some((key) => key.startsWith("__reactProps"));
-  });
-}
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
@@ -45,7 +37,7 @@ test("analytics filters by account, period, instrument and strategy", async ({ p
   await expect(metrics(page).nth(3)).toHaveText("12");
   const advanced = panel(page, "Advanced statistics");
   await expect(advanced).toContainText("Expectancy per trade+$72.39");
-  await expect(advanced).toContainText("Realized RN/A — initial risk not supplied");
+  await expect(advanced).toContainText("Realized R+10.42R");
 
   await page.getByLabel("Account filter").selectOption("edge");
   await page.getByLabel("Instrument filter").selectOption("EURUSD");
@@ -58,6 +50,59 @@ test("analytics filters by account, period, instrument and strategy", async ({ p
   await page.getByLabel("Strategy filter").selectOption("crt");
   await expect(metrics(page).nth(3)).toHaveText("2");
   await expect(panel(page, "Strategy comparison").locator("tbody tr")).toHaveCount(1);
+});
+
+test("advanced analytics sections reconcile with the summary", async ({ page }) => {
+  await open(page, "/analytics");
+  const tab = (name: string) => page.getByRole("group", { name: "Analytics sections" }).getByRole("button", { name, exact: true }).click();
+  const tables = page.locator("main table");
+  const tradesIn = async (n = 0) =>
+    (await tables.nth(n).locator("tbody tr td:nth-child(2)").allTextContents()).reduce((sum, text) => sum + Number(text), 0);
+  for (const name of ["Instruments", "Strategies", "Long vs Short", "Hourly", "Daily", "Sessions", "Trade Duration", "Monthly"]) {
+    await tab(name);
+    await expect(page.locator(".recharts-bar-rectangle").first(), name).toBeVisible();
+    expect(await tradesIn(), name).toBe(42);
+  }
+  await expect(page).toHaveURL("/analytics?tab=monthly");
+  await page.getByLabel("Monthly results measure").selectOption("r");
+  await expect(page.locator(".recharts-bar-rectangle").first()).toBeVisible();
+  await tab("MAE / MFE");
+  await expect(page.getByText("Unavailable. Needs intratrade price data (MAE/MFE).")).toBeVisible();
+});
+
+test("session and streak filters narrow their tables", async ({ page }) => {
+  await open(page, "/analytics?tab=sessions");
+  const newYork = row(page, "Trading sessions", "New York").getByRole("cell").nth(1);
+  const count = Number(await newYork.textContent());
+  await page.getByLabel("Session filter").selectOption("newyork");
+  const cells = await panel(page, "Session breakdown").locator("table").first().locator("tbody tr td:nth-child(2)").allTextContents();
+  expect(cells.reduce((sum, text) => sum + Number(text), 0)).toBe(count);
+  await expect(page.getByText(/opened in an overlap|No trade opened in an overlap/)).toBeVisible();
+
+  await open(page, "/analytics?tab=streaks");
+  const history = page.getByTestId("streak-history").locator("tbody tr");
+  const all = await history.count();
+  await page.getByLabel("Streak type").selectOption("loss");
+  const losing = await history.count();
+  await expect(history.filter({ hasText: "Winning" })).toHaveCount(0);
+  await page.getByLabel("Streak type").selectOption("win");
+  expect((await history.count()) + losing).toBe(all);
+  await page.getByRole("button", { name: "Days", exact: true }).click();
+  // Every December trading day of the portfolio closed positive: one streak.
+  await expect(history).toHaveCount(1);
+  await expect(history).toContainText("13 days");
+});
+
+test("risk percentages cover the portfolio and one account", async ({ page }) => {
+  await open(page, "/analytics?tab=risk");
+  const risk = page.getByTestId("risk-metrics");
+  await expect(risk.locator(".stat-line", { hasText: "Max drawdown" })).toContainText(/\d\.\d\d%/);
+  await page.getByLabel("Strategy filter").selectOption("snr");
+  await expect(risk.locator(".stat-line", { hasText: "Max drawdown" })).toContainText("N/A. Account returns are not split");
+  await page.getByLabel("Strategy filter").selectOption("all");
+  await page.getByLabel("Account filter").selectOption("acg");
+  await expect(risk.locator(".stat-line", { hasText: "Max drawdown" })).toContainText("0.50%");
+  await expect(risk.locator(".stat-line", { hasText: "Risk of ruin" })).toContainText("N/A. Needs a validated model");
 });
 
 test("creating a strategy assigns accounts without claiming their trades", async ({ page }) => {
@@ -85,6 +130,7 @@ test("creating a strategy assigns accounts without claiming their trades", async
   await expect(row(page, "Performance by account", "Assigned")).toHaveCount(2);
 
   await page.reload();
+  await hydrated(page);
   await page.getByRole("button", { name: "Strategy rules" }).click();
   await expect(page.getByText("Break and retest")).toBeVisible();
   await expect(page.getByRole("img", { name: "setup.png" })).toBeVisible();
@@ -206,7 +252,7 @@ test("unknown strategies and mobile layouts", async ({ page }) => {
   await open(page, "/strategies/missing");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Strategy not found");
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const path of ["/analytics", "/strategies", "/strategies/snr"]) {
+  for (const path of ["/analytics", "/analytics?tab=sessions", "/analytics?tab=streaks", "/analytics?tab=risk", "/strategies", "/strategies/snr"]) {
     await open(page, path);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   }

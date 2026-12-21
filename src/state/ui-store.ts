@@ -1,11 +1,18 @@
 import { DEMO_ALL_TIME_START, DEMO_MONTH_START, DEMO_TODAY, DEMO_WEEK_START, shiftMonth } from "@/lib/dates";
 import type { AccountScope, Period } from "@/lib/domain/types";
-import type { FinanceTab } from "@/lib/finance/records";
+import type { ExplorerView } from "@/lib/analytics/explorer";
+import type { BreakdownKind } from "@/lib/analytics/breakdown";
+import type { ChartMetric } from "@/lib/analytics/series";
+import type { FinanceType } from "@/lib/finance/overview";
+import type { FinanceScope, FinanceTab } from "@/lib/finance/records";
 import type { ReportSettings } from "@/lib/reports";
 import { createStore } from "./create-store";
 
 export type Theme = "light" | "dark";
 export type CalendarMode = "trading" | "cash" | "both";
+/** How calendars show trading results. Cash flow is always in dollars. */
+export const RESULT_DISPLAYS = ["usd", "r", "both", "gain"] as const;
+export type ResultDisplay = (typeof RESULT_DISPLAYS)[number];
 
 export interface UiState {
   theme: Theme;
@@ -20,23 +27,31 @@ export interface UiState {
   month: number;
   year: number;
   calendarMode: CalendarMode;
+  resultDisplay: ResultDisplay;
   calendarScope: AccountScope;
-  journalQuery: string;
-  journalHasImages: boolean;
-  overviewType: "prop" | "live";
+  /** Filters of each trade list, by list id. */
+  explorers: Record<string, ExplorerView>;
+  overviewType: FinanceType;
   overviewAccount: string;
-  accountTab: "all" | "prop" | "live";
+  /** "all", "unassigned" or a strategy id. */
+  overviewStrategy: string;
+  overviewChart: ChartMetric;
+  overviewBreakdown: BreakdownKind;
+  accountTab: "all" | "prop" | "live" | "archived";
+  financeScope: FinanceScope;
   financeTab: FinanceTab;
   financeEntry: { open: boolean; accountId: string };
   /** Visible strategy calendar month, independent of the main calendar. */
   strategyMonth: { year: number; month: number };
   strategyNotice: { strategyId: string; text: string } | null;
+  /** Result of the last account edit or deletion. */
+  accountNotice: string;
   report: ReportSettings;
 }
 
 /** View state that survives navigation between pages. Contains no financial records. */
 const store = createStore<UiState>({
-  theme: "light",
+  theme: "dark",
   sidebarCollapsed: false,
   mobileNavOpen: false,
   period: "month",
@@ -46,31 +61,47 @@ const store = createStore<UiState>({
   month: 11,
   year: 2026,
   calendarMode: "trading",
+  resultDisplay: "usd",
   calendarScope: "all",
-  journalQuery: "",
-  journalHasImages: false,
-  overviewType: "prop",
+  explorers: {},
+  overviewType: "all",
   overviewAccount: "all",
+  overviewStrategy: "all",
+  overviewChart: "profit",
+  overviewBreakdown: "profit",
   accountTab: "all",
-  financeTab: "prop",
+  financeScope: "all",
+  financeTab: "all",
   financeEntry: { open: false, accountId: "" },
   strategyMonth: { year: 2026, month: 11 },
   strategyNotice: null,
+  accountNotice: "",
   report: {
+    type: "portfolio",
     scope: "all",
     from: DEMO_MONTH_START,
     to: DEMO_TODAY,
     strategyId: "all",
+    firm: "all",
+    accountType: "all",
+    category: "all",
+    group: "all",
+    status: "all",
+    deductibility: "all",
+    currency: "USD",
     maskLogins: true,
     includeTrades: false,
     includeCertificates: false,
   },
 });
 
-export const useUi = store.use;
+/** Names the view state a component shows; changes to anything else do not render it. */
+export const useUi = store.usePick;
 export const setUi = store.set;
 
 const THEME_KEY = "tradeaxis.theme";
+const RESULT_DISPLAY_KEY = "tradeaxis.calendar-result";
+const FINANCE_TYPE_KEY = "tradeaxis.finance-type";
 const SIDEBAR_KEY = "tradeaxis.sidebar-collapsed";
 const SIGNED_OUT_KEY = "tradeaxis.demo-signed-out";
 
@@ -92,8 +123,12 @@ function applyPreferences(patch: Partial<Pick<UiState, "theme" | "sidebarCollaps
 
 export function hydratePreferences() {
   try {
+    const display = RESULT_DISPLAYS.find((d) => d === localStorage.getItem(RESULT_DISPLAY_KEY));
+    if (display) setUi({ resultDisplay: display });
+    const financeType = localStorage.getItem(FINANCE_TYPE_KEY);
+    if (financeType === "prop" || financeType === "live") setUi({ overviewType: financeType });
     applyPreferences({
-      theme: localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light",
+      theme: localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark",
       sidebarCollapsed: localStorage.getItem(SIDEBAR_KEY) === "true",
     });
   } catch {
@@ -101,10 +136,22 @@ export function hydratePreferences() {
   }
 }
 
-export function toggleTheme() {
-  const theme = store.get().theme === "dark" ? "light" : "dark";
+export function setTheme(theme: Theme) {
   remember(THEME_KEY, theme);
   applyPreferences({ theme });
+}
+
+export const toggleTheme = () => setTheme(store.get().theme === "dark" ? "light" : "dark");
+
+export function setResultDisplay(resultDisplay: ResultDisplay) {
+  remember(RESULT_DISPLAY_KEY, resultDisplay);
+  setUi({ resultDisplay });
+}
+
+/** Saved choice of the Overview finance section. Accounts follow the type, so their filter starts over. */
+export function setFinanceType(overviewType: FinanceType) {
+  remember(FINANCE_TYPE_KEY, overviewType);
+  setUi({ overviewType, overviewAccount: "all", accountFilter: "all" });
 }
 
 export function toggleSidebarCollapsed() {
@@ -132,8 +179,18 @@ export const moveStrategyMonth = (delta: number) =>
 
 export const updateReport = (patch: Partial<ReportSettings>) => setUi((s) => ({ report: { ...s.report, ...patch } }));
 
+/** Resets every view that still points at a deleted account. */
+export const forgetAccount = (id: string) =>
+  setUi((s) => ({
+    accountFilter: s.accountFilter === id ? "all" : s.accountFilter,
+    overviewAccount: s.overviewAccount === id ? "all" : s.overviewAccount,
+    calendarScope: s.calendarScope === id ? "all" : s.calendarScope,
+    financeEntry: s.financeEntry.accountId === id ? { open: false, accountId: "" } : s.financeEntry,
+    report: { ...s.report, firm: "all", scope: s.report.scope === id ? "all" : s.report.scope },
+  }));
+
 /** Points the report builder at the scope and period the owner is currently viewing. */
 export function prepareReport(scope: AccountScope, strategyId = "all") {
   const starts: Record<Period, string> = { month: DEMO_MONTH_START, week: DEMO_WEEK_START, all: DEMO_ALL_TIME_START };
-  updateReport({ scope, strategyId, from: starts[store.get().period], to: DEMO_TODAY });
+  updateReport({ type: "portfolio", firm: "all", accountType: "all", scope, strategyId, from: starts[store.get().period], to: DEMO_TODAY });
 }

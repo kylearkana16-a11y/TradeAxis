@@ -1,3 +1,4 @@
+import { Card } from "@/components/ui/card";
 import { DataImage, StatLine } from "@/components/common/primitives";
 import type { Strategy } from "@/lib/domain/types";
 import { isImageData } from "@/lib/files";
@@ -18,22 +19,22 @@ export function StrategyRules({ strategy }: { strategy: Strategy }) {
   return (
     <>
       <div className="strategy-rules-grid">
-        <div className="panel info-card">
+        <Card className="panel info-card">
           <h2>Trading plan</h2>
           {PLAN.map(([label, key]) => (
             <StatLine key={key} label={label} value={strategy[key] || "Not set"} />
           ))}
-        </div>
-        <div className="panel info-card">
+        </Card>
+        <Card className="panel info-card">
           <h2>Description & criteria</h2>
           <p className="strategy-rule-text">{description || "No description"}</p>
           <h3>Entry criteria</h3>
           <p className="strategy-rule-text">{entry || "Not set"}</p>
           <h3>Exit criteria</h3>
           <p className="strategy-rule-text">{exit || "Not set"}</p>
-        </div>
+        </Card>
       </div>
-      <div className="panel info-card page-panel">
+      <Card className="panel info-card page-panel">
         <h2>Reference images</h2>
         <div className="strategy-images">
           {images
@@ -48,7 +49,7 @@ export function StrategyRules({ strategy }: { strategy: Strategy }) {
             ))}
         </div>
         {!images.length && <p>No reference images uploaded.</p>}
-      </div>
+      </Card>
     </>
   );
 }

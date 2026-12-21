@@ -1,7 +1,10 @@
 "use client";
 
+import { Input, Label } from "@/components/ui/input";
+import { Card } from "@/components/ui/card";
 import { useState } from "react";
 import { DataImage } from "@/components/common/primitives";
+import { Glyph } from "@/components/ui/glyph";
 import { Button } from "@/components/ui/button";
 import { ImageDialog } from "@/components/ui/dialog";
 import { NativeSelect, toOptions } from "@/components/ui/native-select";
@@ -32,17 +35,17 @@ export function TradeScreenshots({ images, onAttach, onRemove, status }: TradeSc
   }
 
   return (
-    <div className="panel info-card">
+    <Card className="panel info-card">
       <h2>Trade screenshots</h2>
       <p>Upload entry, exit, analysis or annotated chart images to this specific trade.</p>
       <div className="upload-zone">
         <h3>Attach chart images</h3>
         <p>{`PNG, JPG, WEBP or GIF · up to 3 MB each · ${MAX_IMAGES} images per trade`}</p>
-        <label htmlFor="imageCategory" style={{ fontSize: 12 }}>
-          Screenshot type
-        </label>{" "}
-        <NativeSelect id="imageCategory" value={category} onValueChange={setCategory} options={toOptions(IMAGE_CATEGORIES)} />
-        <input
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <Label htmlFor="imageCategory">Screenshot type</Label>
+          <NativeSelect id="imageCategory" value={category} onValueChange={setCategory} options={toOptions(IMAGE_CATEGORIES)} />
+        </div>
+        <Input
           type="file"
           aria-label="Upload trade screenshots"
           accept={IMAGE_ACCEPT}
@@ -61,7 +64,7 @@ export function TradeScreenshots({ images, onAttach, onRemove, status }: TradeSc
                 <small>{`${image.source} · ${image.category}`}</small>
               </div>
               <Button size="small" variant="ghost" aria-label={`Remove ${image.name}`} onClick={() => onRemove(image.id)}>
-                ✕
+                <Glyph char="✕" />
               </Button>
             </div>
           </div>
@@ -74,6 +77,6 @@ export function TradeScreenshots({ images, onAttach, onRemove, status }: TradeSc
       <ImageDialog open={Boolean(viewed)} onClose={() => setViewedId(null)} title={viewed?.name ?? "Trade chart"}>
         {viewed && <DataImage src={viewed.data} alt={viewed.name} />}
       </ImageDialog>
-    </div>
+    </Card>
   );
 }

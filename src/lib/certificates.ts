@@ -1,5 +1,5 @@
 import { isValidIsoDate } from "@/lib/dates";
-import type { Account, Certificate } from "@/lib/domain/types";
+import type { Account, Certificate, EvidenceFile } from "@/lib/domain/types";
 import { IMAGE_TYPES, matchesType, MEGABYTE, readAsDataUrl } from "@/lib/files";
 
 export const CERTIFICATE_TYPES = [
@@ -23,6 +23,20 @@ export interface CertificateInput {
 
 type Result = { error: string } | { certificate: Certificate };
 
+/** Reads one image or PDF and checks that its content matches its type. */
+export async function readEvidence(file: File, read: (file: File) => Promise<string> = readAsDataUrl): Promise<{ error: string } | { file: EvidenceFile }> {
+  if (![...IMAGE_TYPES, "application/pdf"].includes(file.type) || file.size > MAX_CERTIFICATE_MB * MEGABYTE) {
+    return { error: `Choose a valid image or PDF up to ${MAX_CERTIFICATE_MB} MB.` };
+  }
+  try {
+    const data = await read(file);
+    if (!matchesType(data, file.type)) return { error: "The file content is not a valid image or PDF." };
+    return { file: { name: file.name, mime: file.type, data } };
+  } catch {
+    return { error: "Could not read certificate file." };
+  }
+}
+
 export async function buildCertificate(
   { file, ...input }: CertificateInput,
   accounts: readonly Account[],
@@ -32,18 +46,10 @@ export async function buildCertificate(
   const complete =
     input.title && isValidIsoDate(input.date) && CERTIFICATE_TYPES.includes(input.type) && accounts.some((a) => a.id === input.account);
   if (!file?.name || !complete) return { error: "Complete the required fields." };
-  if (![...IMAGE_TYPES, "application/pdf"].includes(file.type) || file.size > MAX_CERTIFICATE_MB * MEGABYTE) {
-    return { error: `Choose a valid image or PDF up to ${MAX_CERTIFICATE_MB} MB.` };
-  }
-  try {
-    const data = await read(file);
-    if (!matchesType(data, file.type)) {
-      return { error: "The file content is not a valid image or PDF." };
-    }
-    return { certificate: { id: newId("C"), ...input, filename: file.name, mime: file.type, data } };
-  } catch {
-    return { error: "Could not read certificate file." };
-  }
+  const evidence = await readEvidence(file, read);
+  if ("error" in evidence) return evidence;
+  const { name, mime, data } = evidence.file;
+  return { certificate: { id: newId("C"), ...input, filename: name, mime, data } };
 }
 
 /** `account` and `type` are "all" or an exact value. */

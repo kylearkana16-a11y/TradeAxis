@@ -1,19 +1,34 @@
 "use client";
 
-import { LegendItem } from "@/components/charts/chart-panel";
+import { memo, useMemo } from "react";
 import { accountOptions } from "@/components/common/filters";
-import { Button } from "@/components/ui/button";
+import { Tabs } from "@/components/common/primitives";
 import { NativeSelect } from "@/components/ui/native-select";
-import { isoDate } from "@/lib/dates";
-import type { AccountScope } from "@/lib/domain/types";
+import { UNAVAILABLE } from "@/lib/analytics/availability";
+import { monthTotals, monthWeeks, spanResult, type SpanResult } from "@/lib/analytics/calendar";
+import { UNASSIGNED } from "@/lib/analytics/query";
+import { portfolioDailyReturns } from "@/lib/analytics/returns";
+import { isLive, type AccountScope } from "@/lib/domain/types";
 import { activityFor, type Activity } from "@/lib/finance/activity";
-import { scopeLabel } from "@/lib/finance/scope";
-import { formatUsd, formatUsdCompact, plural, toneOf } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { cashFlowNet, type FinanceType } from "@/lib/finance/overview";
+import { accountsInScope, scopeLabel } from "@/lib/finance/scope";
+import { formatUsd, toneOf } from "@/lib/format";
 import { moveMonth, setUi, useUi, type CalendarMode } from "@/state/ui-store";
 import { useOpen } from "@/state/use-open";
 import { useWorkspace } from "@/state/workspace-store";
-import { dayTone, MonthGrid, MonthSwitcher } from "./month-grid";
+import {
+  CellAmount,
+  cellTone,
+  displayNote,
+  ResultDisplaySelect,
+  shownValues,
+  SummaryItem,
+  TradingCalendar,
+  TradingResult,
+  TradingSummary,
+  tradingText,
+  type CalendarCell,
+} from "./trading-calendar";
 
 const MODES: [CalendarMode, string][] = [
   ["trading", "Trading P&L"],
@@ -22,100 +37,71 @@ const MODES: [CalendarMode, string][] = [
 ];
 
 export function CalendarModeButtons() {
-  const { calendarMode } = useUi();
-  return (
-    <div className="pillnav" role="group" aria-label="Calendar mode">
-      {MODES.map(([mode, name]) => (
-        <Button
-          key={mode}
-          size="small"
-          variant={calendarMode === mode ? "primary" : "default"}
-          aria-pressed={calendarMode === mode}
-          onClick={() => setUi({ calendarMode: mode })}
-        >
-          {name}
-        </Button>
-      ))}
-    </div>
-  );
-}
-
-function DayContent({ activity, mode }: { activity: Activity; mode: CalendarMode }) {
-  const { net, trades, prop, live, overhead, has } = activity;
-  const both = mode === "both";
-  return (
-    <>
-      {mode !== "cash" && trades.length > 0 && (
-        <>
-          <span className={cn("cal-amount", toneOf(net))}>{(both ? "P&L " : "") + formatUsdCompact(net, true)}</span>
-          <span className="cal-distinct">{plural(trades.length, "trade")}</span>
-        </>
-      )}
-      {mode !== "trading" && (
-        <>
-          {has.prop && (
-            <>
-              <span className={cn("cal-amount", toneOf(prop.net))}>{(both ? "Cash " : "") + formatUsdCompact(prop.net, true)}</span>
-              <span className="cal-distinct">Prop cash</span>
-            </>
-          )}
-          {has.transfers && <span className="cal-distinct">{`Transfer ${formatUsdCompact(live.net, true)}`}</span>}
-          {has.overhead && <span className="cal-distinct">{`Overhead −${formatUsdCompact(overhead)}`}</span>}
-          {has.liveExpenses && <span className="cal-distinct">{`Live costs −${formatUsdCompact(live.expenses)}`}</span>}
-          {prop.pending > 0 && <span className="cal-distinct text-warn">{`Pending ${formatUsdCompact(prop.pending)}`}</span>}
-        </>
-      )}
-    </>
-  );
-}
-
-function MonthSummary({ activity, mode }: { activity: Activity; mode: CalendarMode }) {
-  const { net, trades, prop, live, overhead } = activity;
-  return (
-    <div className="v3-cal-legend">
-      {mode !== "cash" && (
-        <span>
-          <b>Realized P&L: </b>
-          <strong className={toneOf(net)}>{trades.length ? formatUsd(net, true) : "—"}</strong>
-          {` · ${trades.length} trades`}
-        </span>
-      )}
-      {mode !== "trading" && (
-        <>
-          <span>
-            <b>Settled prop cash: </b>
-            <strong className={toneOf(prop.net)}>{formatUsd(prop.net, true)}</strong>
-          </span>
-          <span>{`Personal transfers: ${formatUsd(live.net, true)}`}</span>
-          <span>{`Overhead: ${formatUsd(overhead)}`}</span>
-          <span>{`Live account costs: ${formatUsd(live.expenses)}`}</span>
-          <span>{`Pending payouts: ${formatUsd(prop.pending)} (excluded)`}</span>
-        </>
-      )}
-    </div>
-  );
+  const { calendarMode } = useUi("calendarMode");
+  return <Tabs label="Calendar mode" items={MODES} value={calendarMode} onChange={(mode) => setUi({ calendarMode: mode })} />;
 }
 
 interface ActivityCalendarProps {
   scope: AccountScope;
-  compact?: boolean;
+  /** Decides what "cash flow" means, as on the Overview cards. By default it follows the scope. */
+  type?: FinanceType;
   showScopeFilter?: boolean;
+  /** "all", "unassigned" or a strategy id. Trades count by their own tag; cash has no strategy and keeps the account scope. */
+  strategyId?: string;
+  /** Month chosen by the page. Without it the calendars share one visible month. */
+  visible?: { year: number; month: number; onMove: (delta: number) => void };
 }
 
-export function ActivityCalendar({ scope, compact, showScopeFilter }: ActivityCalendarProps) {
-  const { year, month, calendarMode: mode } = useUi();
-  const workspace = useWorkspace();
+/** Trading and cash activity of the accounts in scope. */
+export const ActivityCalendar = memo(function ActivityCalendar({ scope, type, showScopeFilter, strategyId = "all", visible }: ActivityCalendarProps) {
+  const { calendarMode: mode, resultDisplay: display, ...shared } = useUi("calendarMode", "resultDisplay", "year", "month");
+  const { year, month } = visible ?? shared;
+  const records = useWorkspace();
+  const split = strategyId !== "all";
+  const workspace = useMemo(
+    () => (split ? { ...records, trades: records.trades.filter((t) => (t.strategyId ?? UNASSIGNED) === strategyId) } : records),
+    [records, split, strategyId],
+  );
   const open = useOpen();
   const scopeName = scopeLabel(workspace.accounts, scope);
+  const weeks = monthWeeks(year, month);
+  const range = { from: weeks[0].from, to: weeks[weeks.length - 1].to };
+  const monthActivity = activityFor(range, scope, workspace);
+  const { accounts, trades, cash: ledger } = workspace;
+  const returns = useMemo(() => (split ? null : portfolioDailyReturns(accountsInScope(accounts, scope), { trades, cash: ledger })), [split, accounts, trades, ledger, scope]);
+  const totals = monthTotals(monthActivity.trades, returns, range);
+  const noGain = returns ? null : UNAVAILABLE[split ? "tradeFilter" : "noBase"];
+  const trading = mode !== "cash";
+  const cash = mode !== "trading";
+  const shown = accounts.filter((a) => a.id === scope);
+  const cashType = type ?? (scope === "all" || scope === "prop" || scope === "live" ? scope : shown.some(isLive) ? "live" : "prop");
+  const flowOf = (activity: Activity) => (cash ? cashFlowNet(cashType, activity.cash) : null);
+  const monthFlow = flowOf(monthActivity);
+  const cell = (activity: Activity, result: SpanResult, empty: string, week = false): CalendarCell => {
+    const flow = flowOf(activity);
+    return {
+      tone: cellTone(...(trading ? shownValues(result, display) : flow === null ? [] : [flow])),
+      label: [trading && tradingText(result, display, week), flow !== null && `${formatUsd(flow, true)} cash flow`].filter(Boolean).join("; ") || empty,
+      content: (
+        <>
+          {trading && <TradingResult result={result} display={display} prefix={cash ? "P&L" : undefined} week={week} />}
+          {flow !== null && <CellAmount value={flow} prefix={trading ? "Cash" : undefined} />}
+        </>
+      ),
+    };
+  };
 
   return (
-    <div className={compact ? "cal-compact" : undefined}>
-      <div className="v3-cal-header">
-        <MonthSwitcher year={year} month={month} onMove={moveMonth} />
-        <div className="v3-cal-controls">
+    <TradingCalendar
+      year={year}
+      month={month}
+      onMoveMonth={visible?.onMove ?? moveMonth}
+      controls={
+        <>
           {showScopeFilter ? (
             <NativeSelect
               aria-label="Calendar account scope"
+              className="h-8 text-xs"
               value={scope}
               onValueChange={(v) => setUi({ calendarScope: v })}
               options={[
@@ -126,32 +112,34 @@ export function ActivityCalendar({ scope, compact, showScopeFilter }: ActivityCa
               ]}
             />
           ) : (
-            <span className="portfolio-sub">{scopeName}</span>
+            <span className="text-xs text-muted-foreground">{scopeName}</span>
           )}
-        </div>
-      </div>
-      <MonthSummary activity={activityFor(isoDate(year, month, 1).slice(0, 7), scope, workspace)} mode={mode} />
-      <MonthGrid
-        year={year}
-        month={month}
-        renderDay={(date, day) => {
-          const activity = activityFor(date, scope, workspace);
-          const tone =
-            mode === "cash" ? dayTone(activity.has.prop, activity.prop.net) : dayTone(activity.trades.length > 0, activity.net);
-          return (
-            <button type="button" className={cn("v3-cal-day", tone)} aria-label={`View ${date} details for ${scopeName}`} onClick={() => open.day(date, scope)}>
-              <span className="date">{day}</span>
-              <DayContent activity={activity} mode={mode} />
-            </button>
-          );
-        }}
-      />
-      <div className="v3-cal-legend">
-        <LegendItem color="green"> Positive</LegendItem>
-        <LegendItem color="red"> Negative</LegendItem>
-        <span>Blank = no recorded activity</span>
-        <span>Asia/Manila · USD</span>
-      </div>
-    </div>
+          <ResultDisplaySelect disabled={!trading} />
+        </>
+      }
+      summary={
+        <>
+          {trading && <TradingSummary totals={totals} display={display} />}
+          {cash && (
+            <SummaryItem label="Monthly net cash flow" tone={toneOf(monthFlow)}>
+              {monthFlow === null ? "—" : formatUsd(monthFlow, true)}
+            </SummaryItem>
+          )}
+        </>
+      }
+      note={trading ? displayNote(totals, display, noGain) : null}
+      renderWeek={(week) => {
+        const activity = activityFor(week, scope, workspace);
+        const result = spanResult(activity.trades, returns, week);
+        return cell(activity, result, "no activity", true);
+      }}
+      onOpenDay={(date) => open.day(date, scope, strategyId)}
+      dayIntent={(date) => open.intent.day(date, scope, strategyId)}
+      renderDay={(date) => {
+        const activity = activityFor(date, scope, workspace);
+        const day = cell(activity, spanResult(activity.trades, returns, { from: date, to: date }), "");
+        return { ...day, label: `View ${date} details for ${scopeName}${day.label && `: ${day.label}`}` };
+      }}
+    />
   );
-}
+});

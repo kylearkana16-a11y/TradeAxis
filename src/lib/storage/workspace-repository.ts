@@ -1,28 +1,43 @@
+import type { AccountEdit } from "@/lib/accounts/edit-account";
 import type {
   Account,
   CashRecord,
   Certificate,
+  Goal,
   JournalEntry,
   Settlements,
   Strategy,
   StrategyAssignments,
   Trade,
   TradeAttribution,
+  TradeRisks,
   TraderProfile,
 } from "@/lib/domain/types";
 
 /** Owner-entered data layered on top of the synthetic fixtures. */
 export interface WorkspaceRecords {
   accounts: Account[];
+  /** Owner corrections to the sample accounts, by account id. Owner-added accounts are edited in place. */
+  accountEdits: Record<string, AccountEdit>;
+  /** Account id -> date it was archived. */
+  archived: Record<string, string>;
+  /** Sample accounts the owner deleted permanently. */
+  deletedAccounts: string[];
   cash: CashRecord[];
+  /** Owner corrections to the sample records, by record id. Owner-entered records are edited in place. */
+  cashEdits: Record<string, CashRecord>;
+  /** Sample records the owner deleted permanently. */
+  deletedCash: string[];
   settlements: Settlements;
   /** CSV-imported trades only. */
   trades: Trade[];
   strategies: Strategy[];
   assignments: StrategyAssignments;
   attribution: TradeAttribution;
+  tradeRisks: TradeRisks;
   journal: Record<string, JournalEntry>;
   certificates: Certificate[];
+  goals: Goal[];
   profile: TraderProfile;
 }
 
@@ -37,8 +52,8 @@ export interface WorkspaceRepository {
 }
 
 const PREFIX = "tradeaxis.preview.";
-const LISTS = ["accounts", "cash", "trades", "strategies", "certificates"];
-const MAPS = ["settlements", "assignments", "attribution", "journal", "profile"];
+const LISTS = ["accounts", "deletedAccounts", "cash", "deletedCash", "trades", "strategies", "certificates", "goals"];
+const MAPS = ["accountEdits", "archived", "cashEdits", "settlements", "assignments", "attribution", "tradeRisks", "journal", "profile"];
 
 export const browserRepository: WorkspaceRepository = {
   load() {

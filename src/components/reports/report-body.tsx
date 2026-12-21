@@ -1,17 +1,19 @@
 import { DataTable, type Column } from "@/components/common/data-table";
 import { TradingMetrics } from "@/components/common/metrics";
-import { Badge, DataImage } from "@/components/common/primitives";
+import { DataImage } from "@/components/common/primitives";
 import { isImageCertificate } from "@/lib/certificates";
 import type { Account, Certificate, Trade } from "@/lib/domain/types";
 import type { GroupStats } from "@/lib/finance/analytics";
 import { formatPercent, formatUsd, plural, toneOf } from "@/lib/format";
 import type { ReportData, ReportSettings } from "@/lib/reports";
+import { ReportHead } from "./report-head";
 
 interface ReportBodyProps {
   report: ReportData;
   settings: ReportSettings;
   trader: string;
   scopeName: string;
+  filters: string | null;
   accounts: readonly Account[];
 }
 
@@ -32,6 +34,7 @@ const accountColumns: Column<AccountRow>[] = [
   { header: "Account login", cell: (r) => r.login },
   { header: "Closed trades", cell: (r) => r.stats.count },
   { header: "Win rate", cell: (r) => formatPercent(r.stats.winRate) },
+  { header: "Profit retention", cell: (r) => formatPercent(r.stats.profitRetention) },
   {
     header: "Net P&L (USD)",
     numeric: true,
@@ -54,7 +57,7 @@ function MonthBar({ net, max }: { net: number; max: number }) {
 }
 
 /** The report itself. Its markup is also the HTML and PDF export, so it must not hold controls. */
-export function ReportBody({ report, settings, trader, scopeName, accounts }: ReportBodyProps) {
+export function ReportBody({ report, settings, trader, scopeName, filters, accounts }: ReportBodyProps) {
   const accountOf = (id: string) => accounts.find((a) => a.id === id);
   const max = Math.max(1, ...report.months.map((m) => Math.abs(m.stats.net)));
   const monthColumns: Column<GroupStats>[] = [
@@ -76,20 +79,7 @@ export function ReportBody({ report, settings, trader, scopeName, accounts }: Re
 
   return (
     <>
-      <div className="report-head">
-        <div>
-          <div className="report-brand">AXIS</div>
-          <h2>Trading Portfolio Report</h2>
-          {report.strategyName !== null && <p className="report-meta">{`Strategy: ${report.strategyName} · Only primary-tagged trades`}</p>}
-          <p className="report-meta">{`${trader} · ${scopeName}`}</p>
-          <p className="report-meta">{`Reporting period: ${settings.from} to ${settings.to} · USD · Asia/Manila`}</p>
-        </div>
-        <Badge label="Illustrative report" tone="pending" />
-      </div>
-      <div className="report-caution">
-        DEMO / SYNTHETIC DATA — not a verified trading record, not proof of actual performance. Past performance does not guarantee future
-        results. No broker sync or independent verification has been completed.
-      </div>
+      <ReportHead title="Trading Portfolio Report" trader={trader} scopeName={scopeName} from={settings.from} to={settings.to} currency="USD" filters={filters} />
       <TradingMetrics stats={report.stats} />
       <div className="report-section">
         <h3>Performance by account</h3>

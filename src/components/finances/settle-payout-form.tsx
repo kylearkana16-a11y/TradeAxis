@@ -1,5 +1,6 @@
 "use client";
 
+import { Card } from "@/components/ui/card";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, formText, TextField } from "@/components/ui/field";
@@ -31,7 +32,7 @@ export function SettlePayoutForm({ payout, onSaved, onCancel }: SettlePayoutForm
     if ("error" in result) return setError(result.error);
     const stored = settlePayout(payout.id, result.settlement);
     // Clear the filters so the received payout is always visible.
-    setUi({ period: "all", accountFilter: "all", financeTab: "prop" });
+    setUi({ period: "all", accountFilter: "all", financeScope: "prop", financeTab: "prop" });
     onSaved(
       stored
         ? "Payout marked received. Overview and account totals updated."
@@ -40,7 +41,7 @@ export function SettlePayoutForm({ payout, onSaved, onCancel }: SettlePayoutForm
   };
 
   return (
-    <div className="panel form-block page-panel">
+    <Card className="panel form-block page-panel">
       <h2>Mark payout received</h2>
       <p>
         {`${accounts.find((a) => a.id === payout.account)?.label ?? "Unknown"} · ${formatUsd(payout.amount)} · pending since ${payout.date}`}
@@ -86,6 +87,6 @@ export function SettlePayoutForm({ payout, onSaved, onCancel }: SettlePayoutForm
           </span>
         </div>
       </form>
-    </div>
+    </Card>
   );
 }

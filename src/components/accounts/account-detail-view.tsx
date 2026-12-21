@@ -1,13 +1,19 @@
 "use client";
 
+import { Card } from "@/components/ui/card";
+import { Glyph } from "@/components/ui/glyph";
 import type { ReactNode } from "react";
 import { ActivityCalendar, CalendarModeButtons } from "@/components/calendar/activity-calendar";
+import { ACCOUNT_MONTHLY, MonthlyChart } from "@/components/charts/monthly-chart";
+import { GoalsSection } from "@/components/analytics/goals-section";
 import { DataTable } from "@/components/common/data-table";
 import { PageFilters } from "@/components/common/filters";
 import { FirmIcon } from "@/components/common/firm-icon";
 import { LedgerTable } from "@/components/common/ledger-table";
-import { LiveFundingMetrics, Metric } from "@/components/common/metrics";
+import { LiveFundingMetrics, Metric, MetricGrid } from "@/components/common/metrics";
 import { Badge, DetailPair, Notice, PageFooter, PageHeader, PanelHead, Tabs } from "@/components/common/primitives";
+import { PeriodPerformance } from "@/components/common/period-performance";
+import { TradeActivity } from "@/components/common/trade-explorer";
 import { TradeTable } from "@/components/common/trade-table";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { isProp, type Account, type Trade } from "@/lib/domain/types";
@@ -24,16 +30,16 @@ import { AccountStrategies } from "./account-strategies";
 const TABS = [
   ["overview", "Overview"],
   ["history", "Trade history"],
-  ["positions", "Open positions"],
   ["monthly", "Monthly analysis"],
   ["cash", "Account cash & costs"],
+  ["goals", "Goals"],
   ["connection", "Connection"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 const TAB_IDS = TABS.map(([id]) => id);
 
 export function AccountDetailView({ accountId }: { accountId: string }) {
-  const { period } = useUi();
+  const { period } = useUi("period");
   const { accounts, trades, cash, hydrated } = useWorkspace();
   const [params, update] = useQueryState();
   const account = accounts.find((a) => a.id === accountId);
@@ -58,7 +64,7 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
   return (
     <>
       <ButtonLink size="small" className="back-button" href="/accounts">
-        ‹ All accounts
+        <Glyph char="‹" /> All accounts
       </ButtonLink>
       <div className="heading">
         <div className="acct-overview-top">
@@ -70,6 +76,7 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
               <span>{`${account.platform} · #${account.login}`}</span>
               <span>USD</span>
               <Badge label={account.status} />
+              {account.archivedAt && <Badge label="Archived" tone="neutral" />}
             </div>
           </div>
         </div>
@@ -80,33 +87,25 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
         {account.observedAt ? `As of ${account.observedAt} · not live.` : "No current snapshot available."}
       </Notice>
       {tab !== "cash" && actions}
-      <div className="account-summary">
-        <Metric label="Balance" value={formatUsd(account.balance)} hint="Latest account balance" />
-        <Metric label="Equity" value={formatUsd(account.equity)} hint="Latest account equity" />
-        <Metric label="Floating P&L" value={formatUsd(data.floating, true)} hint="Equity minus balance" tone={toneOf(data.floating)} />
-        <Metric label="Realized net P&L" value={formatUsd(data.stats.net, true)} hint="Selected period · net costs" tone={toneOf(data.stats.net)} />
-      </div>
+      <MetricGrid className="account-summary">
+        <Metric label="Balance" value={formatUsd(account.balance)} hint="Latest account balance" context="Latest snapshot" />
+        <Metric label="Equity" value={formatUsd(account.equity)} hint="Latest account equity" context="Latest snapshot" />
+        <Metric label="Floating P&L" value={formatUsd(data.floating, true)} hint="Equity minus balance" context="Equity minus balance" tone={toneOf(data.floating)} />
+        <Metric label="Realized net P&L" value={formatUsd(data.stats.net, true)} hint="Selected period · net costs" context="Selected period, after costs" tone={toneOf(data.stats.net)} />
+      </MetricGrid>
       <Tabs label="Account sections" variant="underline" items={TABS} value={tab} onChange={setTab} />
       {tab === "overview" && <OverviewTab data={data} onShowHistory={() => setTab("history")} />}
       {tab === "history" && (
-        <div className="panel">
-          <PanelHead title="Closed trade history">
-            <Badge label={`${data.stats.count} sample trades`} tone="neutral" />
-          </PanelHead>
-          <TradeTable trades={data.trades} />
-        </div>
+        <TradeActivity
+          id={`account-${account.id}`}
+          title="Closed trade history"
+          trades={data.trades}
+          aside={<Badge label={`${data.stats.count} sample trades`} tone="neutral" />}
+        />
       )}
-      {tab === "positions" && (
-        <div className="panel info-card">
-          <h2>Open positions</h2>
-          <p>
-            Position data has not been supplied for this preview. Live positions, volume, entry price, stop loss, take profit and floating P&L
-            will require a connected read-only account.
-          </p>
-        </div>
-      )}
-      {tab === "monthly" && <MonthlyPerformance trades={data.allTrades} />}
+      {tab === "monthly" && <MonthlyPerformance account={account} trades={data.allTrades} />}
       {tab === "cash" && <CashTab data={data} actions={actions} />}
+      {tab === "goals" && <GoalsSection accountId={account.id} />}
       {tab === "connection" && <ConnectionTab account={account} />}
       <PageFooter>TradeAxis · All account data is synthetic. No live integration.</PageFooter>
     </>
@@ -117,9 +116,11 @@ function FinancialActions({ account, onShowFinances }: { account: Account; onSho
   const open = useOpen();
   return (
     <div className="financial-actions" style={{ margin: "0 0 14px" }}>
-      <Button variant="primary" onClick={() => open.financeEntry(account.id)}>
-        + Financial record
-      </Button>
+      {!account.archivedAt && (
+        <Button variant="primary" onClick={() => open.financeEntry(account.id)}>
+          <Glyph char="+" /> Financial record
+        </Button>
+      )}
       <Button onClick={onShowFinances}>Account finances</Button>
     </div>
   );
@@ -129,32 +130,32 @@ function OverviewTab({ data, onShowHistory }: { data: AccountData; onShowHistory
   return (
     <>
       <AccountPerformance data={data} />
-      <MonthlyPerformance trades={data.allTrades} />
+      <PeriodPerformance query={{ scope: data.account.id }} />
+      <MonthlyPerformance account={data.account} trades={data.allTrades} />
       <AccountStrategies data={data} />
-      <div className="panel page-panel">
+      <Card className="panel page-panel">
         <PanelHead title="Account calendar" description="Only this account’s recorded trades and cash activity. Select any date for its daily overview.">
           <CalendarModeButtons />
         </PanelHead>
         <ActivityCalendar scope={data.account.id} />
-      </div>
-      <div className="panel page-panel">
+      </Card>
+      <Card className="panel page-panel">
         <PanelHead title="Recent closed trades" description="Click a trade to inspect its recorded result.">
           <Button size="small" onClick={onShowHistory}>
-            Full history ›
+            Full history <Glyph char="›" />
           </Button>
         </PanelHead>
         <TradeTable trades={byDateDesc(data.trades).slice(0, 6)} />
-      </div>
+      </Card>
     </>
   );
 }
 
-/** Always covers every month, whatever period is selected. */
-function MonthlyPerformance({ trades }: { trades: readonly Trade[] }) {
+/** Always covers every month, whatever period is selected. The chart and the table count the same trades. */
+function MonthlyPerformance({ account, trades }: { account: Account; trades: readonly Trade[] }) {
   const rows = monthsDesc(trades).map((month) => ({ month, stats: tradeStats(trades.filter((t) => t.date.startsWith(month))) }));
   return (
-    <div className="panel page-panel">
-      <PanelHead title="Monthly performance" description="All sample months · realized USD" />
+    <MonthlyChart title="Monthly performance" className="panel page-panel" scope={account.id} type={isProp(account) ? "prop" : "live"} metrics={ACCOUNT_MONTHLY}>
       <DataTable
         rows={rows}
         rowKey={(r) => r.month}
@@ -167,7 +168,7 @@ function MonthlyPerformance({ trades }: { trades: readonly Trade[] }) {
           { header: "Net P&L", numeric: true, tone: (r) => toneOf(r.stats.net), cell: (r) => formatUsd(r.stats.net, true) },
         ]}
       />
-    </div>
+    </MonthlyChart>
   );
 }
 
@@ -176,26 +177,26 @@ function CashTab({ data: { account, cash, prop, live }, actions }: { data: Accou
     <>
       {actions}
       {isProp(account) ? (
-        <div className="v7-metrics">
-          <Metric label="Paid prop expenses" value={formatUsd(prop.expenses)} hint="Actual paid fees" />
-          <Metric label="Received payouts" value={formatUsd(prop.payouts)} hint="Settled cash" />
-          <Metric label="Net prop cash" value={formatUsd(prop.net, true)} hint={`${formatUsd(prop.refunds)} refunds`} />
-          <Metric label="Prop ROI" value={formatPercent(prop.roi)} hint={`${formatUsd(prop.pending)} pending, excluded`} />
-        </div>
+        <MetricGrid className="v7-metrics">
+          <Metric label="Paid prop expenses" value={formatUsd(prop.expenses)} hint="Actual paid fees" context="Settled costs" />
+          <Metric label="Received payouts" value={formatUsd(prop.payouts)} hint="Settled cash" tone={toneOf(prop.payouts)} context={`${formatUsd(prop.pending)} pending, excluded`} />
+          <Metric label="Net prop cash" value={formatUsd(prop.net, true)} hint={`${formatUsd(prop.refunds)} refunds`} tone={toneOf(prop.net)} context={`${formatUsd(prop.refunds)} in refunds`} />
+          <Metric label="Prop ROI" value={formatPercent(prop.roi)} hint={`${formatUsd(prop.pending)} pending, excluded`} tone={toneOf(prop.roi)} context="Return on paid expenses" />
+        </MetricGrid>
       ) : (
         <LiveFundingMetrics funding={live} className="v7-metrics" broker />
       )}
-      <div className="panel page-panel">
+      <Card className="panel page-panel">
         <PanelHead title="Account financial records" />
         <LedgerTable records={cash} showAccount={false} />
-      </div>
+      </Card>
     </>
   );
 }
 
 function ConnectionTab({ account }: { account: Account }) {
   return (
-    <div className="panel info-card">
+    <Card className="panel info-card">
       <h2>MT5 connection</h2>
       <p>This sample account is not connected. Connection identity and broker/server support must be verified before sync.</p>
       <DetailPair label="Provider" value={account.broker} />
@@ -205,8 +206,8 @@ function ConnectionTab({ account }: { account: Account }) {
       <DetailPair label="Permission model" value="Read-only" />
       <DetailPair label="Sync state" value={<Badge label="Not connected" tone="neutral" />} />
       <ButtonLink variant="primary" style={{ marginTop: 15 }} href="/accounts/connections">
-        Manage connections ›
+        Manage connections <Glyph char="›" />
       </ButtonLink>
-    </div>
+    </Card>
   );
 }

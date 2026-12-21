@@ -1,6 +1,12 @@
 import { useMemo } from "react";
-import type { Account, CashRecord, Certificate, JournalEntry, Settlement, Strategy, Trade, TraderProfile } from "@/lib/domain/types";
+import type { Account, CashRecord, Certificate, Goal, JournalEntry, Settlement, Strategy, Trade, TradeRisk, TraderProfile } from "@/lib/domain/types";
+import { accountLinks, sameLinks, type AccountLinks } from "@/lib/accounts/account-links";
+import { cascadeDelete, dropDeleted, sampleCash } from "@/lib/accounts/delete-account";
+import type { AccountEdit } from "@/lib/accounts/edit-account";
+import { UNASSIGNED } from "@/lib/analytics/query";
+import { DEMO_TODAY } from "@/lib/dates";
 import { attributeTrades, defaultAssignments } from "@/lib/finance/attribution";
+import { applyTradeRisks } from "@/lib/finance/r-multiple";
 import { applySettlements } from "@/lib/finance/settlement";
 import { fixtureAccounts } from "@/lib/fixtures/accounts";
 import { fixtureCash } from "@/lib/fixtures/cash";
@@ -10,6 +16,7 @@ import { fixtureTrades } from "@/lib/fixtures/trades";
 import { newTrades, type TradeDraft } from "@/lib/imports";
 import { browserRepository as repository, type WorkspaceRecords } from "@/lib/storage/workspace-repository";
 import { createStore } from "./create-store";
+import { forgetAccount } from "./ui-store";
 
 interface WorkspaceState extends WorkspaceRecords {
   hydrated: boolean;
@@ -21,14 +28,21 @@ interface WorkspaceState extends WorkspaceRecords {
 /** `accounts`, `cash` and `trades` here hold only owner-entered records; fixtures are merged in useWorkspace. */
 const store = createStore<WorkspaceState>({
   accounts: [],
+  accountEdits: {},
+  archived: {},
+  deletedAccounts: [],
   cash: [],
+  cashEdits: {},
+  deletedCash: [],
   settlements: {},
   trades: [],
   strategies: fixtureStrategies,
   assignments: {},
   attribution: {},
+  tradeRisks: {},
   journal: {},
   certificates: [],
+  goals: [],
   profile: fixtureProfile,
   hydrated: false,
   storageAvailable: true,
@@ -47,21 +61,68 @@ export function hydrateWorkspace() {
   });
 }
 
-export function useWorkspace() {
-  const state = store.use();
-  return useMemo(() => {
-    const accounts = [...fixtureAccounts, ...state.accounts];
-    return {
-      ...state,
-      accounts,
-      cash: applySettlements([...fixtureCash, ...state.cash], state.settlements),
-      trades: attributeTrades([...fixtureTrades, ...state.trades], state.attribution, state.strategies),
-      assignments: { ...defaultAssignments(accounts, fixtureTrades), ...state.assignments },
-    };
-  }, [state]);
+/** Returns the last result while every input is the same object. Records are replaced, never changed in place. */
+function remember<A extends unknown[], R>(compute: (...inputs: A) => R): (...inputs: A) => R {
+  let last: { inputs: A; result: R } | undefined;
+  return (...inputs) => {
+    if (!last || inputs.some((input, i) => !Object.is(input, last!.inputs[i]))) last = { inputs, result: compute(...inputs) };
+    return last.result;
+  };
 }
 
-export type Workspace = ReturnType<typeof useWorkspace>;
+type Part<K extends keyof WorkspaceState> = WorkspaceState[K];
+
+const mergeAccounts = remember((deleted: string[], edits: Part<"accountEdits">, added: Account[], archived: Part<"archived">) => {
+  const samples = fixtureAccounts.filter((a) => !deleted.includes(a.id)).map((a) => ({ ...a, ...edits[a.id] }));
+  return [...samples, ...added].map((a) => (archived[a.id] ? { ...a, archivedAt: archived[a.id] } : a));
+});
+const mergeTrades = remember(
+  (deleted: string[], imported: Trade[], attribution: Part<"attribution">, strategies: Strategy[], risks: Part<"tradeRisks">) =>
+    applyTradeRisks(attributeTrades([...dropDeleted(fixtureTrades, deleted), ...imported], attribution, strategies), risks),
+);
+const mergeCash = remember(
+  (deleted: string[], cashEdits: Part<"cashEdits">, deletedCash: string[], own: CashRecord[], settlements: Part<"settlements">) =>
+    applySettlements([...dropDeleted(sampleCash(fixtureCash, { cashEdits, deletedCash }), deleted), ...own], settlements),
+);
+
+/** Merges the sample records with the owner's. A journal note or an attachment leaves accounts, trades and cash as they are. */
+function merge(state: WorkspaceState) {
+  const { deletedAccounts: deleted } = state;
+  const accounts = mergeAccounts(deleted, state.accountEdits, state.accounts, state.archived);
+  return {
+    ...state,
+    accounts,
+    cash: mergeCash(deleted, state.cashEdits, state.deletedCash, state.cash, state.settlements),
+    trades: mergeTrades(deleted, state.trades, state.attribution, state.strategies, state.tradeRisks),
+    assignments: { ...defaultAssignments(accounts, fixtureTrades), ...state.assignments },
+  };
+}
+
+export type Workspace = ReturnType<typeof merge>;
+
+let merged: { state: WorkspaceState; workspace: Workspace } | undefined;
+
+/** Every record change replaces the store's state, so the merged result is valid for exactly one state. All components share it. */
+function workspaceOf(state: WorkspaceState): Workspace {
+  if (merged?.state !== state) merged = { state, workspace: merge(state) };
+  return merged.workspace;
+}
+
+export const useWorkspace = (): Workspace => workspaceOf(store.use());
+
+/** The current workspace outside React. */
+export const getWorkspace = (): Workspace => workspaceOf(store.get());
+
+/** The workspace with the trades of one strategy, for pages opened from a strategy scope. An unknown strategy shows everything. */
+export function useTaggedWorkspace(requested: string | null) {
+  const workspace = useWorkspace();
+  return useMemo(() => {
+    const strategy = requested === UNASSIGNED ? "Unassigned" : workspace.strategies.find((s) => s.id === requested)?.name;
+    if (!strategy || !requested) return { workspace, strategy: "", strategyId: "all" };
+    const trades = workspace.trades.filter((t) => (t.strategyId ?? UNASSIGNED) === requested);
+    return { workspace: { ...workspace, trades }, strategy, strategyId: requested };
+  }, [workspace, requested]);
+}
 
 export const emptyJournal: JournalEntry = { notes: "", lesson: "", images: [] };
 
@@ -85,7 +146,106 @@ export function addAccount(account: Account, records: CashRecord[], strategyIds:
   });
 }
 
-export const addCashRecord = (record: CashRecord) => commit({ cash: [...store.get().cash, record] });
+/**
+ * Newest version of one record kind. Another tab may have changed it, so storage is read again, except when this tab holds a
+ * change that could not be stored.
+ */
+function latest<K extends keyof WorkspaceRecords>(kind: K): WorkspaceRecords[K] {
+  const state = store.get();
+  return state.unsaved.includes(kind) ? state[kind] : (repository.load().records[kind] ?? state[kind]);
+}
+
+type ChangeOutcome = "saved" | "session" | "missing";
+
+/** Changes an account's details. Its records refer to the account by id, so none of them change. */
+export function updateAccount(id: string, edit: AccountEdit): ChangeOutcome {
+  const accounts = latest("accounts");
+  const added = accounts.some((a) => a.id === id);
+  if (!added && !fixtureAccounts.some((a) => a.id === id)) return "missing";
+  const stored = added
+    ? commit({ accounts: accounts.map((a) => (a.id === id ? { ...a, ...edit } : a)) })
+    : commit({ accountEdits: { ...latest("accountEdits"), [id]: edit } });
+  return stored ? "saved" : "session";
+}
+
+/** Archiving only sets a date. Trades, financial records and every historical total stay as they are. */
+export function setArchived(id: string, archive: boolean): boolean {
+  const archived = { ...latest("archived") };
+  if (archive) archived[id] = DEMO_TODAY;
+  else delete archived[id];
+  return commit({ archived });
+}
+
+/**
+ * Permanently deletes an account and everything only it owns. The records are counted again here, from the newest data. When they
+ * differ from the counts the owner confirmed, nothing is deleted and the new counts are shown.
+ */
+export function deleteAccount(id: string, confirmed: AccountLinks): ChangeOutcome | "changed" {
+  const stored = {
+    accounts: latest("accounts"),
+    accountEdits: latest("accountEdits"),
+    archived: latest("archived"),
+    deletedAccounts: latest("deletedAccounts"),
+    cash: latest("cash"),
+    cashEdits: latest("cashEdits"),
+    deletedCash: latest("deletedCash"),
+    settlements: latest("settlements"),
+    trades: latest("trades"),
+    assignments: latest("assignments"),
+    attribution: latest("attribution"),
+    tradeRisks: latest("tradeRisks"),
+    journal: latest("journal"),
+    certificates: latest("certificates"),
+    goals: latest("goals"),
+  };
+  const sample = fixtureAccounts.some((a) => a.id === id) && !stored.deletedAccounts.includes(id);
+  if (!sample && !stored.accounts.some((a) => a.id === id)) return "missing";
+  const links = accountLinks(id, {
+    trades: [...fixtureTrades, ...stored.trades],
+    cash: applySettlements([...sampleCash(fixtureCash, stored), ...stored.cash], stored.settlements),
+    certificates: stored.certificates,
+    journal: stored.journal,
+    goals: stored.goals,
+  });
+  if (!sameLinks(links, confirmed)) {
+    store.set(stored);
+    return "changed";
+  }
+  forgetAccount(id);
+  return commit(cascadeDelete(id, stored, { accounts: fixtureAccounts, trades: fixtureTrades, cash: fixtureCash })) ? "saved" : "session";
+}
+
+export const addCashRecord = (record: CashRecord) => commit({ cash: [...latest("cash"), record] });
+
+/**
+ * Saves a corrected record. For a payout settled from a pending entry, the entry keeps its original date and the settlement gets the
+ * corrected receipt date, so it still counts once.
+ */
+export function updateCashRecord({ pendingSince, ...record }: CashRecord): boolean {
+  const cash = latest("cash");
+  const settlements = latest("settlements");
+  const settled = pendingSince !== undefined && settlements[record.id] !== undefined;
+  const base: CashRecord = settled ? { ...record, group: "pending", status: "Pending", date: pendingSince } : record;
+  return commit({
+    ...(cash.some((r) => r.id === record.id)
+      ? { cash: cash.map((r) => (r.id === record.id ? base : r)) }
+      : { cashEdits: { ...latest("cashEdits"), [record.id]: base } }),
+    ...(settled && { settlements: { ...settlements, [record.id]: { receivedDate: record.date } } }),
+  });
+}
+
+/** Permanently deletes one record and every settlement that refers to it. A payout it had settled becomes pending again. */
+export function deleteCashRecord(id: string): ChangeOutcome {
+  const cash = latest("cash");
+  const deletedCash = latest("deletedCash");
+  const own = cash.some((r) => r.id === id);
+  if (!own && (deletedCash.includes(id) || !fixtureCash.some((r) => r.id === id))) return "missing";
+  const cashEdits = { ...latest("cashEdits") };
+  delete cashEdits[id];
+  const settlements = Object.fromEntries(Object.entries(latest("settlements")).filter(([key, s]) => key !== id && s.recordId !== id));
+  const stored = commit({ cash: cash.filter((r) => r.id !== id), cashEdits, settlements, ...(!own && { deletedCash: [...deletedCash, id] }) });
+  return stored ? "saved" : "session";
+}
 
 /** Records when a pending payout was received. One settled in another tab is read back first and keeps its receipt. */
 export function settlePayout(pendingId: string, settlement: Settlement): boolean {
@@ -128,6 +288,9 @@ export function saveStrategy(strategy: Strategy, accountIds: string[], workspace
 export const attributeTrade = (tradeId: string, strategyId: string | null) =>
   commit({ attribution: { ...store.get().attribution, [tradeId]: strategyId } });
 
+export const saveTradeRisk = (tradeId: string, risk: TradeRisk) =>
+  commit({ tradeRisks: { ...store.get().tradeRisks, [tradeId]: risk } });
+
 export function updateJournal(tradeId: string, change: (entry: JournalEntry) => JournalEntry): boolean {
   const { journal } = store.get();
   return commit({ journal: { ...journal, [tradeId]: change(journal[tradeId] ?? emptyJournal) } });
@@ -140,3 +303,10 @@ export const addCertificate = (certificate: Certificate) =>
 
 export const removeCertificate = (id: string) =>
   commit({ certificates: store.get().certificates.filter((c) => c.id !== id) });
+
+export function saveGoal(goal: Goal): boolean {
+  const goals = latest("goals");
+  return commit({ goals: goals.some((g) => g.id === goal.id) ? goals.map((g) => (g.id === goal.id ? goal : g)) : [...goals, goal] });
+}
+
+export const deleteGoal = (id: string) => commit({ goals: latest("goals").filter((g) => g.id !== id) });

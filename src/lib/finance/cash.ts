@@ -7,11 +7,18 @@ const amountOf = (r: CashRecord) => r.amount;
 export const inGroup = (records: readonly CashRecord[], ...groups: CashGroup[]) =>
   records.filter((r) => groups.includes(r.group));
 
+/** Operating costs belong to the business. A linked account is optional context, never a requirement. */
+export const isGeneral = (record: CashRecord) => ["overhead", "overheadRefund", "payable"].includes(record.group);
+
+/** Every trading account reports in this currency. Nothing is converted. */
+export const BASE_CURRENCY = "USD";
+export const currencyOf = (record: CashRecord) => record.currency ?? BASE_CURRENCY;
+
 /** Settled prop business cash. Pending payouts and personal transfers are never included. */
 export const settledPropCash = (records: readonly CashRecord[]) => inGroup(records, "expense", "payout", "refund");
 
 export function signedAmount(record: CashRecord): number {
-  const outflow = ["expense", "overhead", "liveExpense"].includes(record.group) || isWithdrawal(record);
+  const outflow = ["expense", "overhead", "liveExpense", "payable"].includes(record.group) || isWithdrawal(record);
   return outflow ? -record.amount : record.amount;
 }
 
@@ -27,7 +34,10 @@ export interface PropCash {
   pending: number;
 }
 
-export function propCash(records: readonly CashRecord[]): PropCash {
+const inCurrency = (records: readonly CashRecord[], currency: string) => records.filter((r) => currencyOf(r) === currency);
+
+export function propCash(all: readonly CashRecord[], currency = BASE_CURRENCY): PropCash {
+  const records = inCurrency(all, currency);
   const expenses = sumBy(inGroup(records, "expense"), amountOf);
   const payouts = sumBy(inGroup(records, "payout"), amountOf);
   const refunds = sumBy(inGroup(records, "refund"), amountOf);
@@ -50,7 +60,8 @@ export interface LiveFunding {
   net: number;
 }
 
-export function liveFunding(records: readonly CashRecord[]): LiveFunding {
+export function liveFunding(all: readonly CashRecord[], currency = BASE_CURRENCY): LiveFunding {
+  const records = inCurrency(all, currency);
   const transfers = inGroup(records, "transfer");
   const deposits = sumBy(transfers.filter((r) => !isWithdrawal(r)), amountOf);
   const withdrawals = sumBy(transfers.filter(isWithdrawal), amountOf);

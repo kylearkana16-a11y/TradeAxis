@@ -1,18 +1,23 @@
 "use client";
 
+import { Label, Textarea } from "@/components/ui/input";
+import { Card } from "@/components/ui/card";
+import { Glyph } from "@/components/ui/glyph";
 import { useState } from "react";
-import { Metric } from "@/components/common/metrics";
+import { Metric, MetricGrid } from "@/components/common/metrics";
 import { Badge, PageFooter, PageHeader, StatLine } from "@/components/common/primitives";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { Account, Trade } from "@/lib/domain/types";
 import { isAssigned, strategyName } from "@/lib/finance/attribution";
 import { roundCents } from "@/lib/finance/money";
-import { formatUsd, toneOf } from "@/lib/format";
+import { realizedR } from "@/lib/finance/r-multiple";
+import { formatNumber, formatPrice, formatR, formatUsd, toneOf } from "@/lib/format";
 import { MAX_IMAGES, readTradeImages } from "@/lib/journal";
 import { safeReturnPath } from "@/state/use-open";
 import { useQueryState } from "@/state/use-query-state";
 import { attributeTrade, emptyJournal, newId, updateJournal, useWorkspace } from "@/state/workspace-store";
+import { TradeRiskForm } from "./trade-risk-form";
 import { TradeScreenshots } from "./trade-screenshots";
 
 const UNASSIGNED = "unassigned";
@@ -42,18 +47,25 @@ export function TradeDetailView({ tradeId }: { tradeId: string }) {
 
   const back = safeReturnPath(params.get("from"), "/journal");
   const gross = trade.fees === null ? null : roundCents(trade.net + trade.fees);
+  const r = realizedR(trade);
   return (
     <>
       <ButtonLink size="small" className="back-button" href={back}>
-        ‹ Back to {returnLabel(back)}
+        <Glyph char="‹" /> Back to {returnLabel(back)}
       </ButtonLink>
       <PageHeader title={`${trade.symbol} · ${trade.id}`} description={`Trade journal · ${account.label} · ${account.platform} #${account.login}`} />
-      <div className="day-stat-grid">
+      <MetricGrid className="day-stat-grid">
         <Metric label="Net realized P&L" value={formatUsd(trade.net, true)} hint="USD · after costs" tone={toneOf(trade.net)} />
         <Metric label="Gross realized P&L" value={formatUsd(gross, true)} hint="Before fees" tone={toneOf(gross)} />
         <Metric label="Execution costs" value={formatUsd(trade.fees)} hint="Recorded fees" />
-        <Metric label="Realized R" value="N/A" hint="Initial risk not provided" />
-      </div>
+        <Metric
+          label="Realized R"
+          value={formatR(r)}
+          hint="Net P&L ÷ initial risk"
+          tone={toneOf(r)}
+          context={r === null ? "Initial risk not provided" : `${formatUsd(trade.initialRisk)} initial risk`}
+        />
+      </MetricGrid>
       <TradeReview trade={trade} account={account} />
       <PageFooter>TradeAxis · Browser-only journal demo.</PageFooter>
     </>
@@ -108,23 +120,23 @@ function TradeReview({ trade, account }: { trade: Trade; account: Account }) {
                 : "Local storage is unavailable; this session only.")
             }
           />
-          <div className="panel info-card page-panel">
+          <Card className="panel info-card page-panel">
             <h2>Journal notes</h2>
             <p>Document your setup, entry rationale, execution and lessons.</p>
-            <label htmlFor="tradeNotes">Trade notes</label>
-            <textarea
+            <Label htmlFor="tradeNotes" className="block">Trade notes</Label>
+            <Textarea
               id="tradeNotes"
-              className="journal-note"
+              className="mt-1.5 min-h-32"
               placeholder="What was your setup and trade rationale?"
               value={notes}
               onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
             />
-            <label htmlFor="tradeLesson" style={{ display: "block", marginTop: 12 }}>
+            <Label htmlFor="tradeLesson" className="mt-4 block">
               Lessons & improvements
-            </label>
-            <textarea
+            </Label>
+            <Textarea
               id="tradeLesson"
-              className="journal-note"
+              className="mt-1.5 min-h-32"
               placeholder="What went well? What should change next time?"
               value={lesson}
               onChange={(e) => setDraft({ ...draft, lesson: e.target.value })}
@@ -137,11 +149,12 @@ function TradeReview({ trade, account }: { trade: Trade; account: Account }) {
                 Save journal
               </Button>
             </div>
-          </div>
+          </Card>
         </div>
         <div>
+          <TradeRiskForm key={trade.id} trade={trade} saveNotes={saveNotes} />
           <ExecutionDetails trade={trade} account={account} />
-          <div className="panel info-card page-panel">
+          <Card className="panel info-card page-panel">
             <h2>Automatic screenshots</h2>
             <p>
               Future optional capture on qualifying MT5 entry/exit execution events. Requires terminal-side capture and secure upload; not a
@@ -154,7 +167,7 @@ function TradeReview({ trade, account }: { trade: Trade; account: Account }) {
                 <p>Not captured</p>
               </div>
             ))}
-          </div>
+          </Card>
         </div>
       </div>
     </>
@@ -178,8 +191,8 @@ function StrategyEditor({ trade, account, saveNotes }: { trade: Trade; account: 
   }
 
   return (
-    <div className="panel strategy-tag-editor">
-      <label htmlFor="tradeStrategySelect">Primary trade strategy</label>
+    <Card className="panel strategy-tag-editor">
+      <Label htmlFor="tradeStrategySelect">Primary trade strategy</Label>
       <div className="strat-actions">
         <NativeSelect
           id="tradeStrategySelect"
@@ -200,14 +213,18 @@ function StrategyEditor({ trade, account, saveNotes }: { trade: Trade; account: 
       <div className="status-message" role="status">
         {status}
       </div>
-    </div>
+    </Card>
   );
 }
+
+/** Two prices, or "Not supplied" when the source has neither. */
+const pair = (a: number | undefined, b: number | undefined) =>
+  a === undefined && b === undefined ? "Not supplied" : [a, b].map((v) => (v === undefined ? "—" : formatPrice(v))).join(" / ");
 
 function ExecutionDetails({ trade, account }: { trade: Trade; account: Account }) {
   const { strategies } = useWorkspace();
   return (
-    <div className="panel info-card">
+    <Card className="panel info-card page-panel">
       <h2>Execution details</h2>
       <StatLine label="Trade date" value={trade.date} />
       <StatLine label="Account" value={account.label} />
@@ -215,9 +232,10 @@ function ExecutionDetails({ trade, account }: { trade: Trade; account: Account }
       <StatLine label="Direction" value={trade.direction} />
       <StatLine label="Strategy" value={strategyName(strategies, trade.strategyId)} />
       <StatLine label="Symbol" value={trade.symbol} />
-      <StatLine label="Entry / exit price" value="Not supplied" />
-      <StatLine label="Lot size" value="Not supplied" />
+      <StatLine label="Entry / exit price" value={pair(trade.entryPrice, trade.exitPrice)} />
+      <StatLine label="Stop loss / take profit" value={pair(trade.stopLoss, trade.takeProfit)} />
+      <StatLine label="Lot size" value={trade.lots === undefined ? "Not supplied" : formatNumber(trade.lots)} />
       <StatLine label="Source" value={trade.ticket ? "CSV import · not verified" : "Synthetic data"} />
-    </div>
+    </Card>
   );
 }

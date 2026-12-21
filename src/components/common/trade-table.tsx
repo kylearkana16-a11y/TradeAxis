@@ -1,5 +1,6 @@
 "use client";
 
+import { Glyph } from "@/components/ui/glyph";
 import { Button } from "@/components/ui/button";
 import type { Trade } from "@/lib/domain/types";
 import { formatUsd, plural, toneOf } from "@/lib/format";
@@ -10,15 +11,16 @@ import { emptyJournal, useWorkspace } from "@/state/workspace-store";
 import { DataTable, type Column } from "./data-table";
 import { Badge } from "./primitives";
 
-export function TradeTable({ trades }: { trades: readonly Trade[] }) {
+/** Columns of every trade list. */
+export function useTradeColumns(): Column<Trade>[] {
   const { accounts, strategies, journal } = useWorkspace();
   const open = useOpen();
-  const columns: Column<Trade>[] = [
-    { header: "Date / Trade ID", cell: (t) => <>{t.date}<span className="subcell">{t.id}</span></> },
-    { header: "Symbol", cell: (t) => <strong>{t.symbol}</strong> },
-    { header: "Side", cell: (t) => <Badge label={t.direction} tone={t.direction === "Buy" ? "info" : "neutral"} /> },
-    { header: "Strategy", cell: (t) => strategyName(strategies, t.strategyId) },
-    { header: "Account", cell: (t) => accounts.find((a) => a.id === t.account)?.label },
+  return [
+    { header: "Date / Trade ID", sortBy: (t) => `${t.date} ${t.closedAt ?? ""}`, cell: (t) => <>{t.date}<span className="subcell">{t.id}</span></> },
+    { header: "Symbol", sortBy: (t) => t.symbol, cell: (t) => <strong>{t.symbol}</strong> },
+    { header: "Side", sortBy: (t) => t.direction, cell: (t) => <Badge label={t.direction} tone={t.direction === "Buy" ? "info" : "neutral"} /> },
+    { header: "Strategy", sortBy: (t) => strategyName(strategies, t.strategyId), cell: (t) => strategyName(strategies, t.strategyId) },
+    { header: "Account", sortBy: (t) => accounts.find((a) => a.id === t.account)?.label, cell: (t) => accounts.find((a) => a.id === t.account)?.label },
     {
       header: "Journal",
       cell: (t) => {
@@ -31,15 +33,20 @@ export function TradeTable({ trades }: { trades: readonly Trade[] }) {
         );
       },
     },
-    { header: "Net P&L", numeric: true, tone: (t) => toneOf(t.net), cell: (t) => formatUsd(t.net, true) },
+    { header: "Net P&L", numeric: true, sortBy: (t) => t.net, tone: (t) => toneOf(t.net), cell: (t) => formatUsd(t.net, true) },
     {
       header: "",
       cell: (t) => (
         <Button size="small" variant="ghost" aria-label={`Open journal for ${t.id}`} onClick={(e) => { e.stopPropagation(); open.trade(t.id); }}>
-          Journal ›
+          Journal <Glyph char="›" />
         </Button>
       ),
     },
   ];
-  return <DataTable columns={columns} rows={byDateDesc(trades)} rowKey={(t) => t.id} empty="No matching trades." onOpen={(t) => open.trade(t.id)} />;
+}
+
+export function TradeTable({ trades }: { trades: readonly Trade[] }) {
+  const columns = useTradeColumns();
+  const open = useOpen();
+  return <DataTable columns={columns} rows={byDateDesc(trades)} rowKey={(t) => t.id} empty="No matching trades." onOpen={(t) => open.trade(t.id)} intent={(t) => open.intent.trade(t.id)} />;
 }

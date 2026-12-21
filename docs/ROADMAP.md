@@ -1,6 +1,7 @@
 # TradeAxis Roadmap
 
-The owner approved V13 (`docs/design/TradeAxis_UI_Preview_V13.html`) as the final design and a frontend-first sequence.
+The owner approved a frontend-first sequence. V16 (`docs/design/TradeAxis_UI_Preview_V16.html`) supersedes V13 as the visual
+reference; existing functionality and financial calculations stay authoritative.
 
 ## Frontend phases
 
@@ -15,8 +16,33 @@ The owner approved V13 (`docs/design/TradeAxis_UI_Preview_V13.html`) as the fina
 | P1-P2G | Certificates, Reports and Imports | Complete, approved with deferred issues |
 | P1-P2H | Profile and Settings | Complete, approved |
 | P1-P2I | Final frontend closeout and verification | Complete, awaiting owner review |
+| P1-P2J.1 | shadcn/ui modernization: design tokens, app shell, sidebar, Overview | Complete, awaiting owner review |
+| P1-P2J.2 | shadcn/ui refinement of all pages: shared components, Recharts charts, spacing and type scale | Complete, awaiting owner review |
+| P1-P2J.3 | Final UI/UX closeout: dark default, early-selection fix, small-screen refinements, full verification | Complete, awaiting owner review |
+| P1-P2J.4 | Owner corrections A to E: Overview layout, shared trading calendar, realized R, theme control, scrollbars | Complete, awaiting owner review |
+| P1-P2J.5 | Owner corrections F and G: account actions, account editing, guarded permanent deletion | Complete, awaiting owner review |
+| P1-P2J.6 | Separate Archive and permanent deletion with an exact-text cascade | Complete, awaiting owner review |
+| P1-P2K.1 | Shared analytics foundation | Complete |
+| P1-P2K.2 | General financial records | Complete |
+| P1-P2K.3 | Overview restructuring and radial breakdown | Complete |
+| P1-P2K.4 | Calendar grid, weekly and monthly summaries | Complete |
+| P1-P2K.5 | Account information and charts | Complete |
+| P1-P2K.6 | Periods and trade explorer | Complete |
+| P1-P2K.7 | Advanced analytics, sessions and streaks | Complete |
+| P1-P2K.8 | Goals and forecast | Complete |
+| P1-P2K.9 | Monthly analytics | Complete |
+| P1-P2K.10 | Financial reports and expense analytics | Complete |
+| P1-P2K.11 | Final integration and regression closeout | Complete |
+| P1-P2K.12 | Analytics completeness, portfolio scopes, realized R and planned RR corrections | Complete, awaiting owner review |
+| P1-P2K.13 | Monthly charts, responsive corrections and navigation performance | Complete, awaiting owner review |
+| P1-P2K.14 | Profit retention, financial profit margin, deferred monthly chart and reliable chart clicks | Complete, awaiting owner review |
+| P1-P2K.15 | Realized R audit, one display per calendar, self-drawing monthly charts | Complete, awaiting owner review |
+| P1-P2K.16 | Navigation stability and final regression | Complete, awaiting owner review |
+| P1-P2K.17 | Selective prefetching and skeletons for pages being opened | Complete, awaiting owner review |
+| P1-FR | Final frontend release: checkpoint `ddba645` merged into `main` through pull request #1 | Complete |
 
 Each phase starts only when the owner authorizes it. Details: `docs/frontend-progress.md`.
+
 
 ## Deferred from P1-P2D
 

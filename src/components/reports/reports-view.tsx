@@ -1,24 +1,24 @@
 "use client";
 
+import { Glyph } from "@/components/ui/glyph";
+import { Checkbox } from "@/components/ui/input";
+import { Card } from "@/components/ui/card";
 import { useRef, useState } from "react";
 import { Notice, PageFooter, PageHeader, PanelHead } from "@/components/common/primitives";
 import { Button } from "@/components/ui/button";
-import { Field } from "@/components/ui/field";
-import { NativeSelect } from "@/components/ui/native-select";
 import { downloadText, toCsv } from "@/lib/files";
 import { scopeLabel } from "@/lib/finance/scope";
+import { plural } from "@/lib/format";
 import { printReport, reportDocument } from "@/lib/report-document";
-import { reportCsv, reportData, type ReportData } from "@/lib/reports";
+import { buildReport, detailCsv, isTradingReport, REPORT_TYPES, summaryCsv } from "@/lib/report-builder";
+import { reportCsv, reportData } from "@/lib/reports";
 import { updateReport, useUi } from "@/state/ui-store";
 import { useWorkspace } from "@/state/workspace-store";
+import { BuiltReportBody } from "./built-report-body";
 import { ReportBody } from "./report-body";
+import { filterText, ReportFilters } from "./report-filters";
 
 const INVALID_RANGE = "Choose a valid date range.";
-const SCOPES = [
-  { value: "all", label: "All accounts" },
-  { value: "prop", label: "Prop firm accounts" },
-  { value: "live", label: "Live trading accounts" },
-];
 const SWITCHES = [
   ["maskLogins", "Mask account login numbers (recommended)"],
   ["includeTrades", "Include individual closed trades"],
@@ -26,108 +26,103 @@ const SWITCHES = [
 ] as const;
 
 export function ReportsView() {
-  const { report: settings } = useUi();
+  const { report: settings } = useUi("report");
   const workspace = useWorkspace();
   const [status, setStatus] = useState("The report below is the exact content included in the HTML/print export.");
   const preview = useRef<HTMLDivElement>(null);
-  const report = reportData(workspace, settings);
+  const { type } = settings;
+  const portfolio = type === "portfolio" ? reportData(workspace, settings) : null;
+  const report = buildReport(workspace, settings);
+  const name = type === "portfolio" ? "Portfolio" : REPORT_TYPES[type].replaceAll(" ", "_");
+  const switches = SWITCHES.filter(([key]) => (key === "maskLogins" ? isTradingReport(type) : key !== "includeCertificates" || type === "portfolio"));
 
   /** Runs an export once the range is valid and the owner accepts any private content. */
-  const exportReport = (run: (data: ReportData, body: string) => string) => {
+  const exportReport = (run: (body: string) => string) => {
     if (!report) return setStatus(INVALID_RANGE);
-    const sensitive = !settings.maskLogins || settings.includeCertificates;
+    const sensitive = switches.some(([key]) => (key === "maskLogins" ? !settings.maskLogins : key === "includeCertificates" && settings.includeCertificates));
     const accepted =
       !sensitive ||
       window.confirm(
         "This report may include account identifiers or private certificate contents. Review the preview carefully. Continue with export?",
       );
-    if (accepted) setStatus(run(report, preview.current?.innerHTML ?? ""));
+    if (accepted) setStatus(run(preview.current?.innerHTML ?? ""));
   };
+  const saveCsv = (rows: Parameters<typeof toCsv>[0], fileName: string) => downloadText(toCsv(rows), "text/csv;charset=utf-8", fileName);
+  const title = type === "portfolio" ? "Trading Portfolio" : REPORT_TYPES[type];
   const exportHtml = () =>
-    exportReport((_, body) => {
-      downloadText(reportDocument(body), "text/html", `TradeAxis_Portfolio_DEMO_${settings.from}_${settings.to}.html`);
+    exportReport((body) => {
+      downloadText(reportDocument(body, title), "text/html", `TradeAxis_${name}_DEMO_${settings.from}_${settings.to}.html`);
       return "HTML report export generated.";
     });
   const print = () =>
-    exportReport((_, body) =>
-      printReport(body)
+    exportReport((body) =>
+      printReport(body, title)
         ? "Print view opened. Choose “Save as PDF” as the destination."
         : "Print window blocked. Download the HTML report and print it from your browser.",
     );
   const exportCsv = () =>
-    exportReport((data) => {
-      const all = data.strategyName === null;
-      const fileName = all ? "TradeAxis_Portfolio_DEMO.csv" : "TradeAxis_Strategy_DEMO.csv";
-      downloadText(toCsv(reportCsv(data, settings)), "text/csv;charset=utf-8", fileName);
+    exportReport(() => {
+      if (!portfolio) {
+        if (report) saveCsv(summaryCsv(report, settings), `TradeAxis_${name}_DEMO_summary.csv`);
+        return "Summary CSV generated: every figure and table of this report.";
+      }
+      const all = portfolio.strategyName === null;
+      saveCsv(reportCsv(portfolio, settings), all ? "TradeAxis_Portfolio_DEMO.csv" : "TradeAxis_Strategy_DEMO.csv");
       return all
         ? "Account performance CSV generated; certificate files are not embedded in CSV."
         : "Strategy-specific portfolio CSV generated.";
     });
+  const exportDetail = () =>
+    exportReport(() => {
+      if (report) saveCsv(detailCsv(report), `TradeAxis_${name}_DEMO_detail.csv`);
+      return `Detail CSV generated: ${plural(report?.detail.rows.length ?? 0, "record")}.`;
+    });
+  const head = {
+    trader: workspace.profile.name || "Trader",
+    scopeName: scopeLabel(workspace.accounts, settings.scope),
+    filters: filterText(settings, workspace.strategies),
+  };
 
   return (
     <>
-      <PageHeader title="Reports" description="Generate a portfolio performance report for review and sharing." />
+      <PageHeader title="Reports" description="Trading, strategy and financial reports for review and sharing." />
       <Notice>
-        <b>Portfolio export</b> Choose accounts, reporting period, privacy and supporting evidence before sharing. No login credentials or
+        <b>Report export</b> Choose the report type, accounts, reporting period, privacy and supporting evidence before sharing. No login credentials or
         profile contact email are included.
       </Notice>
-      <div className="panel">
-        <PanelHead title="Report configuration" description="Export printable HTML, PDF via your browser, or account performance CSV." />
+      <Card className="panel">
+        <PanelHead title="Report configuration" description="Export printable HTML, PDF via your browser, or CSV." />
         <div className="portfolio-report-options">
-          <Field label="Accounts" htmlFor="reportScope">
-            <NativeSelect
-              id="reportScope"
-              value={settings.scope}
-              options={[...SCOPES, ...workspace.accounts.map((a) => ({ value: a.id, label: a.label }))]}
-              onValueChange={(scope) => updateReport({ scope })}
-            />
-          </Field>
-          <Field label="From" htmlFor="reportFrom">
-            <input id="reportFrom" type="date" value={settings.from} onChange={(e) => updateReport({ from: e.target.value })} />
-          </Field>
-          <Field label="To" htmlFor="reportTo">
-            <input id="reportTo" type="date" value={settings.to} onChange={(e) => updateReport({ to: e.target.value })} />
-          </Field>
-          <Field label="Strategy filter" htmlFor="reportStrategy">
-            <NativeSelect
-              id="reportStrategy"
-              value={settings.strategyId}
-              options={[{ value: "all", label: "All strategies" }, ...workspace.strategies.map((s) => ({ value: s.id, label: s.name }))]}
-              onValueChange={(strategyId) => updateReport({ strategyId })}
-            />
-          </Field>
+          <ReportFilters settings={settings} data={workspace} />
           <div className="profile-field full">
-            {SWITCHES.map(([key, label]) => (
+            {switches.map(([key, label]) => (
               <label key={key} className="switch">
-                <input type="checkbox" checked={settings[key]} onChange={(e) => updateReport({ [key]: e.target.checked })} /> {label}
+                <Checkbox checked={settings[key]} onChange={(e) => updateReport({ [key]: e.target.checked })} /> {key === "includeTrades" && !isTradingReport(type) ? "Include individual financial records" : label}
               </label>
             ))}
             <div className="report-actions">
               <Button variant="primary" onClick={exportHtml}>
-                ↓ Export HTML
+                <Glyph char="↓" /> Export HTML
               </Button>
               <Button onClick={print}>Print / Save PDF</Button>
-              <Button onClick={exportCsv}>↓ Export CSV</Button>
+              <Button onClick={exportCsv}><Glyph char="↓" /> Export CSV</Button>
+              <Button onClick={exportDetail}><Glyph char="↓" /> Export detail CSV</Button>
             </div>
             <span className="report-status" role="status">
               {status}
             </span>
           </div>
         </div>
-      </div>
-      <div className="panel report-preview page-panel" ref={preview}>
-        {report ? (
-          <ReportBody
-            report={report}
-            settings={settings}
-            trader={workspace.profile.name || "Trader"}
-            scopeName={scopeLabel(workspace.accounts, settings.scope)}
-            accounts={workspace.accounts}
-          />
+      </Card>
+      <Card className="panel report-preview page-panel" ref={preview}>
+        {portfolio ? (
+          <ReportBody report={portfolio} settings={settings} accounts={workspace.accounts} {...head} />
+        ) : report ? (
+          <BuiltReportBody report={report} includeRecords={settings.includeTrades} from={settings.from} to={settings.to} {...head} />
         ) : (
           <div className="report-caution">{INVALID_RANGE}</div>
         )}
-      </div>
+      </Card>
       <PageFooter>TradeAxis · Export design preview; synthetic performance only.</PageFooter>
     </>
   );

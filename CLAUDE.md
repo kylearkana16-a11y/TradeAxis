@@ -45,20 +45,32 @@ These rules apply to every future task in this repository.
 
 ## Design Authority
 
-TradeAxis_UI_Preview_V13.html is the final approved
-visual and interactive reference.
+docs/design/TradeAxis_UI_Preview_V16.html is the approved
+visual reference. It supersedes V13 for visual design only.
+Existing functionality, routes, filters, state and financial
+calculations in this repository remain authoritative.
+V13 stays in docs/design for phases not yet modernized.
 
-- Reproduce the V13 layout faithfully.
+- Reproduce the V16 visual design faithfully.
+- Premium monochromatic dark and light themes. Color is
+  reserved for gains, losses and status.
+- Compact cards with subtle borders and gradients. No forced
+  square aspect ratio or excessive whitespace.
+- Bold financial numbers with tabular numerals.
+- Recharts area charts: gray gradient fill, thin line,
+  crosshair and tooltip. Plot only real data points.
+- Inter is served locally. Icons come from Lucide.
 - Do not redesign or reinterpret the approved UI.
 - Read only the relevant reference sections.
 - Preserve typography, colors, spacing and alignment.
 - Preserve navigation and component placement.
 - Preserve light and dark modes.
 - Preserve responsive behavior.
-- Use shadcn/ui with V13-specific styling.
+- Use shadcn/ui components with V16-specific styling.
 - Do not introduce generic component-library styling.
 - Keep the interface clean and minimalistic.
-- Metric cards use short labels and values.
+- Metric cards group a short label, a value and at most one
+  line of useful context.
 - Avoid unnecessary descriptions, badges and decorations.
 - Retain essential warnings and data limitations.
 - Trader profile stays at the bottom of the sidebar.
@@ -98,6 +110,56 @@ visual and interactive reference.
   trades to a strategy.
 - Unclassified trades remain Unassigned.
 - Do not fabricate missing financial values.
+
+## TradeAxis Design and Data Contract
+
+1. Preserve the approved premium shadcn/ui design.
+2. No unauthorized UI/UX redesign.
+3. Myfxbook is a functionality reference only.
+4. One shared financial ledger and one analytics engine (`src/lib/finance`, `src/lib/analytics`).
+5. No duplicated formulas across pages. Definitions: docs/analytics/metric-definitions.md.
+6. Trading performance is separate from financial cash flow.
+7. Capital transfers are neither expenses nor revenue.
+8. General expenses do not require a trading account.
+9. Pending payouts are excluded from received cash.
+10. Daily, weekly and monthly calendar totals reconcile.
+11. Planned RR and realized R are separate metrics.
+12. Reports derive from the existing data sources.
+13. Unknown metrics remain unavailable.
+14. Never fabricate broker or production data.
+15. Archiving preserves every historical record and total.
+16. Permanent deletion requires exact-text confirmation.
+17. Follow Strict Token Mode.
+18. Use phased local commits and checkpoint documentation.
+19. No unauthorized push, merge, deployment or database change.
+
+## Permanent Metric, Scope and Performance Rules
+
+1. Preserve the approved TradeAxis UI/UX.
+2. Every metric has valid source inputs, a documented calculation and a supported output scope.
+3. Never hardcode computed financial outputs or fabricate missing broker information.
+4. All Finances uses the shared portfolio aggregation. Account percentages are never added or averaged.
+5. The Performance chart and Monthly Analytics share one scope. All account charts share the analytics engine.
+6. Shared calendars reconcile daily, weekly and monthly.
+7. Planned RR and realized R stay separate. A missing initial risk is not 0R.
+8. Financial cash flow stays separate from trading P&L.
+9. Do not duplicate mobile controls unnecessarily. Never hide a financial value to fix overflow.
+10. Profile before optimizing, and measure the production build before any performance claim.
+11. Validate cache invalidation after every kind of record change.
+12. Preserve the archive and hard-delete contracts.
+13. No unauthorized database or production change.
+14. Profit retention is a trading metric: net P&L / gross winning-trade profit. Financial profit margin is a business metric:
+    net financial result / received payouts. Never swap, merge or clamp them. No denominator means N/A.
+15. Charts that start below the fold use `defer`. Tell a tap from a click by the event, never by the device.
+16. Total realized R is the sum of the valid signed trade values. Never average it or divide a total P&L by one risk.
+17. A calendar display shows only its own figures, in days, weekly totals and the monthly summary. A weekly total holds nothing else.
+18. Disclose incomplete R coverage once per calendar, in the R displays only, never in every cell.
+19. Every monthly chart draws itself without any action. Opening a month is optional.
+20. No optimization may keep valid content hidden: never tie its first draw to idle priority.
+21. Prefetch a detail page only when the reader is about to open it (`open.intent` in `src/state/use-open.ts`). Never prefetch a whole table or calendar.
+22. Open pages through `useOpen`, `useNavigate` or `ButtonLink`, never `router.push`: they show the destination's skeleton (`page-skeleton.tsx`) at once.
+    The shell stays. No minimum duration, no figures in a skeleton, and no old page in sight under a new heading.
+23. Measure navigation with a slow server and a slow processor too. A fast local server hides both the gain and the cost.
 
 ## Security and Backend Boundaries
 

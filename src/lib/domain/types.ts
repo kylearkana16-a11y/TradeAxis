@@ -19,6 +19,14 @@ export interface Account {
   server: string;
   platform: "MT5";
   observedAt: string | null;
+  /** First day the account's capital was available. Absent: its first recorded trade or transfer. */
+  openedOn?: string | null;
+  /** Balance in USD before the first recorded trade or transfer. Used when there is no balance snapshot. */
+  openingBalance?: number | null;
+  /** Date the owner added the account. Absent on synthetic fixtures. */
+  addedAt?: string;
+  /** Date the owner archived the account. Its history still counts; it only leaves the lists used for new work. */
+  archivedAt?: string;
 }
 
 export interface Trade {
@@ -35,7 +43,42 @@ export interface Trade {
   fees: number | null;
   /** Broker ticket of a CSV-imported trade, unique per account. Absent on synthetic fixtures. */
   ticket?: string;
+  /** UTC instants. `date` stays the closing day in Asia/Manila. */
+  openedAt?: string;
+  closedAt?: string;
+  /** IANA time zone the source used before conversion to UTC. */
+  sourceTimezone?: string;
+  entryPrice?: number;
+  exitPrice?: number;
+  stopLoss?: number;
+  takeProfit?: number;
+  lots?: number;
+  pips?: number;
+  /** Parts of `fees`, as costs above zero. A negative swap is interest received. */
+  commission?: number;
+  swap?: number;
+  /** Owner-entered USD risk at entry, above zero. Missing risk means realized R is N/A. */
+  initialRisk?: number | null;
+  /** Owner-entered planned reward per 1 of risk, e.g. 2 for 1:2. A plan only; averaged, never summed. */
+  plannedRr?: number | null;
+  /** Planned USD amounts behind the ratio. They never replace the initial risk or the actual result. */
+  plannedRisk?: number | null;
+  plannedReward?: number | null;
+  /** Result of the source record, when the owner corrected `net`. */
+  recordedNet?: number;
 }
+
+export interface TradeRisk {
+  initialRisk: number | null;
+  plannedRr: number | null;
+  plannedRisk?: number | null;
+  plannedReward?: number | null;
+  /** Owner's correction of the net realized P&L, after costs. Absent: the recorded result counts. */
+  net?: number | null;
+}
+
+/** Trade id -> owner-entered risk. */
+export type TradeRisks = Record<string, TradeRisk>;
 
 /**
  * Cash groups are deliberately distinct from trading P&L:
@@ -43,24 +86,63 @@ export interface Trade {
  * - pending: payout not yet received, excluded from every received total
  * - transfer: personal broker deposits and withdrawals
  * - liveExpense: costs of a personal live account, excluding execution fees
- * - overhead: general operating expenses
+ * - overhead / overheadRefund: paid general operating expenses and their refunds; no account needed
+ * - payable: general expense not paid yet, excluded from every paid total
  */
-export type CashGroup = "expense" | "payout" | "refund" | "pending" | "transfer" | "liveExpense" | "overhead";
-export type CashStatus = "Paid" | "Received" | "Pending" | "Settled";
+export type CashGroup =
+  | "expense" | "payout" | "refund" | "pending" | "transfer" | "liveExpense" | "overhead" | "overheadRefund" | "payable";
+export type CashStatus = "Paid" | "Received" | "Pending" | "Settled" | "Unpaid";
+
+/** The owner's own review of an expense. Never a tax statement. */
+export type Deductibility = "unreviewed" | "potential" | "partial" | "non";
+export type Recurrence = "month" | "quarter" | "year";
+
+/** Image or PDF held as a data URL. */
+export interface EvidenceFile {
+  name: string;
+  mime: string;
+  data: string;
+}
 
 export interface CashRecord {
   id: string;
   date: string;
+  /** Empty for a general record without a linked account. */
   account: string;
+  /** Type of an account record, or category of a general one. */
   kind: string;
   group: CashGroup;
-  /** Unsigned USD amount; the sign comes from `group` and `kind`. */
+  /** Unsigned amount; the sign comes from `group` and `kind`. */
   amount: number;
+  /** ISO currency code; absent means USD. Account records are always USD. */
+  currency?: string;
+  description?: string;
+  recurring?: Recurrence;
+  deductibility?: Deductibility;
+  receipt?: EvidenceFile;
   status: CashStatus;
   source: "Synthetic" | "Manual preview";
   reference?: string;
   /** Original pending date of a payout that was settled later. */
   pendingSince?: string;
+}
+
+export type GoalKind =
+  | "profit" | "gain" | "payout" | "minDays" | "targetR" | "adherence" | "journal" | "maxDailyLoss" | "maxLoss" | "maxTradesPerDay" | "maxRisk";
+
+/** An owner-entered target or limit. Its progress is always calculated, never stored. */
+export interface Goal {
+  id: string;
+  kind: GoalKind;
+  /** "all", an account id, or "strategy:<id>". */
+  scope: string;
+  target: number;
+  from: string;
+  to: string;
+  /** How a "maxLoss" limit is measured. Firms differ, so the owner states it. */
+  lossBasis?: "start" | "peak";
+  /** A rule of the prop firm behind one account, rather than a personal goal. */
+  firmRule?: boolean;
 }
 
 export interface Settlement {
@@ -139,5 +221,6 @@ export type Period = "month" | "week" | "all";
 /** "all", "prop", "live", or a specific account id. */
 export type AccountScope = string;
 
+export const isActive = (account: Account) => !account.archivedAt;
 export const isLive = (account: Account) => account.type === "Personal Live";
 export const isProp = (account: Account) => !isLive(account);

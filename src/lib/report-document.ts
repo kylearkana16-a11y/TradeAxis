@@ -1,3 +1,5 @@
+import { manilaTime } from "@/lib/dates";
+
 /** V13's light, self-contained stylesheet for the exported report. It does not follow the app theme. */
 const STYLES = `
 body{font:14px Arial,sans-serif;color:#17232e;margin:0 auto;padding:32px;max-width:1050px;--subtle:#e9eef2;--canvas:#f4f6f8;--muted:#526170;--line:#d8e0e6}
@@ -26,8 +28,14 @@ a{color:#2563a6}
 .metric-grid{grid-template-columns:1fr 1fr}
 .scroll-table{overflow:auto}
 .report-cert-list{grid-template-columns:1fr}}
+@page{margin:12mm}
 @media print{body{padding:0;max-width:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .metric-grid{grid-template-columns:repeat(4,1fr)}
+.metric,.report-caution{break-inside:avoid}
+.metric-val{font-size:17px}
+table{font-size:10px}
+td,th{padding:6px 5px}
+thead{display:table-header-group}
 tr{break-inside:avoid}
 .report-section{break-inside:auto}
 h3{break-after:avoid}
@@ -35,15 +43,15 @@ a{color:#17232e}}
 `;
 
 /** Wraps the on-screen report markup, so the HTML export and the PDF always match the preview. */
-export const reportDocument = (body: string) =>
-  `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AXIS Trading Portfolio — DEMO</title><style>${STYLES}</style></head><body>${body}</body></html>`;
+export const reportDocument = (body: string, title = "Trading Portfolio") =>
+  `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AXIS ${title} — DEMO</title><style>${STYLES}</style></head><body>${body}<p class="report-meta">Generated ${manilaTime(new Date().toISOString())} · Asia/Manila</p></body></html>`;
 
 /** Opens the report in its own window with the browser's print dialog. Returns false when the window is blocked. */
-export function printReport(body: string): boolean {
+export function printReport(body: string, title?: string): boolean {
   const target = window.open("", "_blank");
   if (!target) return false;
   target.document.open();
-  target.document.write(reportDocument(body));
+  target.document.write(reportDocument(body, title));
   target.document.close();
   target.focus();
   // Certificate images must be decoded first, or they print blank.

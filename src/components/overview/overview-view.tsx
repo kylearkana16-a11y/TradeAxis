@@ -1,33 +1,45 @@
 "use client";
 
+import { Download, Plus } from "lucide-react";
+import { memo, useMemo } from "react";
 import { ActivityCalendar, CalendarModeButtons } from "@/components/calendar/activity-calendar";
-import { ChartPanel, LegendItem } from "@/components/charts/chart-panel";
-import { CumulativeChart } from "@/components/charts/line-chart";
-import { DataTable, type Column } from "@/components/common/data-table";
+import { MonthlyChart } from "@/components/charts/monthly-chart";
+import { PerformanceChart } from "@/components/charts/performance-chart";
+import { RadialBreakdown } from "@/components/charts/radial-breakdown";
 import { accountOptions, PeriodSelect } from "@/components/common/filters";
-import { LiveFundingMetrics, PropCashMetrics, TradingMetrics } from "@/components/common/metrics";
-import { Badge, PageFooter, PageHeader, PanelHead } from "@/components/common/primitives";
-import { Button, ButtonLink } from "@/components/ui/button";
+import { AllFinanceMetrics, LiveTradingMetrics, PropCashMetrics, TradingMetrics } from "@/components/common/metrics";
+import { PageFooter, PageHeader, PanelHead } from "@/components/common/primitives";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import { NativeSelect, type SelectOption } from "@/components/ui/native-select";
+import { breakdown, BREAKDOWNS, type BreakdownKind } from "@/lib/analytics/breakdown";
+import { UNASSIGNED } from "@/lib/analytics/query";
+import type { ChartMetric } from "@/lib/analytics/series";
+import { isActive } from "@/lib/domain/types";
 import { overviewData, type FinanceType, type OverviewData } from "@/lib/finance/overview";
-import { formatUsd, toneOf } from "@/lib/format";
-import { setUi, useUi } from "@/state/ui-store";
+import { setFinanceType, setUi, useUi } from "@/state/ui-store";
 import { useOpen } from "@/state/use-open";
 import { useWorkspace } from "@/state/workspace-store";
 
 const FINANCE_TYPES: SelectOption[] = [
+  { value: "all", label: "All Finances" },
   { value: "prop", label: "Prop Firm Finances" },
   { value: "live", label: "Live Trading Finances" },
 ];
+const CHART_TITLES: Record<FinanceType, string> = { all: "Performance", prop: "Prop firm performance", live: "Live trading performance" };
+const CHART_METRICS: ChartMetric[] = ["growth", "balance", "profit", "profitRetention", "pnl", "cash"];
 
-const selectType = (type: string) => setUi({ overviewType: type as FinanceType, overviewAccount: "all", accountFilter: "all" });
 const selectAccount = (id: string) => setUi({ overviewAccount: id, accountFilter: "all" });
 
 export function OverviewView() {
-  const { period, overviewType: type, overviewAccount } = useUi();
-  const { accounts, trades, cash } = useWorkspace();
+  const { period, overviewType: type, overviewAccount, overviewStrategy, overviewChart } = useUi("period", "overviewType", "overviewAccount", "overviewStrategy", "overviewChart");
+  const { accounts, trades, cash, strategies } = useWorkspace();
   const open = useOpen();
-  const data = overviewData({ accounts, trades, cash, period, type, accountId: overviewAccount });
+  const strategyId = overviewStrategy === UNASSIGNED || strategies.some((s) => s.id === overviewStrategy) ? overviewStrategy : "all";
+  const data = useMemo(
+    () => overviewData({ accounts, trades, cash, period, type, accountId: overviewAccount, strategyId }),
+    [accounts, trades, cash, period, type, overviewAccount, strategyId],
+  );
 
   return (
     <div className="axis-overview-clean">
@@ -38,56 +50,75 @@ export function OverviewView() {
           <div className="ov-filter-bar">
             <PeriodSelect label="Overview period" />
             <NativeSelect
-              className="ov-account-select"
               aria-label="Overview account"
               value={data.selected}
               options={accountOptions(data.choices, "All accounts")}
               onValueChange={selectAccount}
             />
-            <Button onClick={() => open.report(data.scope)}>↓ Portfolio report</Button>
+            <NativeSelect
+              aria-label="Overview strategy"
+              value={strategyId}
+              options={[
+                { value: "all", label: "All strategies" },
+                ...strategies.map((s) => ({ value: s.id, label: s.name })),
+                { value: UNASSIGNED, label: "Unassigned" },
+              ]}
+              onValueChange={(v) => setUi({ overviewStrategy: v })}
+            />
+            <Button onClick={() => open.report(data.scope, strategyId)}>
+              <Download aria-hidden="true" />
+              Portfolio report
+            </Button>
           </div>
         }
       />
-      <div className="ov-finance-title">
-        <h2 className="ov-finance-heading">
-          <NativeSelect className="ov-finance-select" aria-label="Finance type" value={type} options={FINANCE_TYPES} onValueChange={selectType} />
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h2>
+          <NativeSelect
+            className="font-semibold"
+            aria-label="Finance type"
+            value={type}
+            options={FINANCE_TYPES}
+            onValueChange={(value) => setFinanceType(value as FinanceType)}
+          />
         </h2>
-        <Button size="small" disabled={!data.accounts.length} onClick={() => open.financeEntry(data.accounts[0].account.id)}>
-          + Entry
+        <Button
+          aria-label="Add financial entry"
+          disabled={type !== "all" && !data.accounts.some(isActive)}
+          onClick={() => open.financeEntry(data.accounts.find(isActive)?.id ?? "")}
+        >
+          <Plus aria-hidden="true" />
+          Entry
         </Button>
       </div>
-      {data.accounts.length ? (
-        <div className="ov-finance-box">
-          {type === "prop" ? (
-            <PropCashMetrics cash={data.prop} className="ov-clean-metrics" expensesLabel="Paid prop expenses" />
-          ) : (
-            <LiveFundingMetrics funding={data.live} className="ov-clean-metrics" />
-          )}
+      {data.accounts.length || type === "all" ? (
+        <div className="ov-finance-box m-0">
+          {type === "all" && <AllFinanceMetrics summary={data.summary} />}
+          {type === "prop" && <PropCashMetrics cash={data.summary.prop} expensesLabel="Paid prop expenses" />}
+          {type === "live" && <LiveTradingMetrics funding={data.summary.live} stats={data.stats} />}
         </div>
       ) : (
-        <div className="panel info-card">No accounts connected.</div>
+        <Card className="p-4 text-muted-foreground">No accounts connected.</Card>
       )}
-      <div className="ov-trading-heading">
-        <h2>Trading performance</h2>
+      <h2 className="mt-5 mb-3">Trading performance</h2>
+      <TradingMetrics stats={data.stats} netLabel="Net P&L" />
+      <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-4 min-[1101px]:grid-cols-[minmax(0,7fr)_minmax(0,3fr)]">
+        <PerformanceChart
+          title={CHART_TITLES[type]}
+          label="Performance"
+          metrics={CHART_METRICS}
+          series={data.chart(overviewChart)}
+          onMetricChange={(metric) => setUi({ overviewChart: metric })}
+        />
+        <BreakdownCard data={data} whole={type === "all" && data.selected === "all"} />
       </div>
-      <TradingMetrics stats={data.stats} className="ov-clean-metrics" netLabel="Net P&L" />
-      <OverviewCharts data={data} type={type} />
-      <div className="lower">
-        <div className="panel">
-          <PanelHead title="Accounts">
-            <ButtonLink size="small" variant="ghost" href="/accounts">
-              View all ›
-            </ButtonLink>
-          </PanelHead>
-          <AccountTable rows={data.accounts} onOpen={open.account} />
-        </div>
-        <div className="panel">
-          <PanelHead title="Trading calendar">
-            <CalendarModeButtons />
-          </PanelHead>
-          <ActivityCalendar scope={data.scope} compact />
-        </div>
-      </div>
+      <Card className="mt-4">
+        <PanelHead title="Trading calendar">
+          <CalendarModeButtons />
+        </PanelHead>
+        <ActivityCalendar scope={data.scope} type={type} strategyId={strategyId} />
+      </Card>
+      <MonthlyChart title="Monthly Analytics" scope={data.scope} type={type} strategyId={strategyId} />
       <PageFooter>
         TradeAxis · Interactive design preview. All figures, account records and transactions are synthetic; no broker or Supabase connection.
       </PageFooter>
@@ -95,50 +126,25 @@ export function OverviewView() {
   );
 }
 
-function OverviewCharts({ data, type }: { data: OverviewData; type: FinanceType }) {
-  const prop = type === "prop";
-  const { stats } = data;
-  const cashNet = prop ? data.prop.net : data.live.net;
-  const usd = <span className="muted">USD</span>;
+const BreakdownCard = memo(function BreakdownCard({ data, whole }: { data: OverviewData; whole: boolean }) {
+  const { overviewBreakdown: kind } = useUi("overviewBreakdown");
+  const { strategies } = useWorkspace();
+  const { accounts, trades, cash } = data;
+  const [, name] = BREAKDOWNS.find(([id]) => id === kind)!;
   return (
-    <div className="chart-grid">
-      <ChartPanel title="Realized P&L" aside={usd} value={stats.count ? formatUsd(stats.net, true) : "—"} valueTone={toneOf(stats.net)}>
-        <CumulativeChart label="Realized P&L chart" points={data.pnlPoints} step={500} area />
-      </ChartPanel>
-      <ChartPanel
-        title={prop ? "Prop cash flow" : "Broker funding"}
-        aside={usd}
-        value={data.accounts.length ? formatUsd(cashNet, true) : "—"}
-        valueTone={toneOf(cashNet)}
-        legend={<LegendItem color={prop ? undefined : "green"}>{prop ? "Settled prop cash" : "Net broker funding"}</LegendItem>}
-      >
-        <CumulativeChart
-          label="Cash activity chart"
-          points={data.cashPoints}
-          step={250}
-          color={prop ? "accent" : "positive"}
-          dotRadius={3}
-          tooltipPrefix={prop ? "Prop " : "Funding "}
+    <Card className="flex flex-col">
+      <PanelHead title="Performance Breakdown">
+        <NativeSelect
+          aria-label="Breakdown"
+          className="h-8 text-xs"
+          value={kind}
+          options={BREAKDOWNS.map(([value, label]) => ({ value, label }))}
+          onValueChange={(v) => setUi({ overviewBreakdown: v as BreakdownKind })}
         />
-      </ChartPanel>
-    </div>
+      </PanelHead>
+      <CardContent className="flex flex-1 flex-col">
+        <RadialBreakdown label={name} data={breakdown(kind, { accounts, trades, cash, strategies, whole })} />
+      </CardContent>
+    </Card>
   );
-}
-
-type AccountRow = OverviewData["accounts"][number];
-
-const ACCOUNT_COLUMNS: Column<AccountRow>[] = [
-  { header: "Account", cell: ({ account }) => <><strong>{account.label}</strong><span className="subcell">{account.type} · USD</span></> },
-  { header: "Status", cell: ({ account }) => <Badge label={account.status} /> },
-  { header: "Equity*", numeric: true, cell: ({ account }) => formatUsd(account.equity) },
-  { header: "Net P&L", numeric: true, tone: ({ stats }) => toneOf(stats.net), cell: ({ stats }) => (stats.count ? formatUsd(stats.net, true) : "—") },
-];
-
-function AccountTable({ rows, onOpen }: { rows: AccountRow[]; onOpen: (id: string) => void }) {
-  return (
-    <>
-      <DataTable columns={ACCOUNT_COLUMNS} rows={rows} rowKey={(r) => r.account.id} empty="No matching accounts." onOpen={(r) => onOpen(r.account.id)} />
-      <div className="px-[15px] py-[9px] text-[10px] text-muted">*Latest illustrative equity snapshot</div>
-    </>
-  );
-}
+});

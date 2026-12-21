@@ -1,7 +1,9 @@
 import type { Account, AccountScope, CashRecord, Trade } from "@/lib/domain/types";
+import { inRange, type DateRange } from "@/lib/analytics/returns";
 import { inGroup, liveFunding, propCash, settledPropCash } from "./cash";
+import { financialSummary } from "./summary";
 import { sumBy } from "./money";
-import { accountsInScope, forAccounts } from "./scope";
+import { accountsInScope, cashInScope, forAccounts } from "./scope";
 
 /** Trading P&L and each kind of cash activity, kept as separate figures. */
 export function summarizeActivity(trades: Trade[], cash: CashRecord[]) {
@@ -11,7 +13,8 @@ export function summarizeActivity(trades: Trade[], cash: CashRecord[]) {
     net: sumBy(trades, (t) => t.net),
     prop: propCash(cash),
     live: liveFunding(cash),
-    overhead: sumBy(inGroup(cash, "overhead"), (r) => r.amount),
+    overhead: financialSummary(cash).general,
+    overheadRefunds: financialSummary(cash).generalRefunds,
     has: {
       prop: settledPropCash(cash).length > 0,
       transfers: inGroup(cash, "transfer").length > 0,
@@ -29,10 +32,11 @@ interface ActivityData {
   cash: CashRecord[];
 }
 
-/** Activity whose date starts with `datePrefix` (a day or a month) for the accounts in scope. */
-export function activityFor(datePrefix: string, scope: AccountScope, data: ActivityData): Activity {
-  const accounts = accountsInScope(data.accounts, scope);
-  const pick = <T extends { date: string; account: string }>(records: T[]) =>
-    forAccounts(records.filter((r) => r.date.startsWith(datePrefix)), accounts);
-  return summarizeActivity(pick(data.trades), pick(data.cash));
+/** Activity of a day, a month (by date prefix) or a date range for the accounts in scope. */
+export function activityFor(when: string | DateRange, scope: AccountScope, data: ActivityData): Activity {
+  const dated = <T extends { date: string }>(records: T[]) => (typeof when === "string" ? records.filter((r) => r.date.startsWith(when)) : inRange(records, when));
+  return summarizeActivity(
+    forAccounts(dated(data.trades), accountsInScope(data.accounts, scope)),
+    cashInScope(dated(data.cash), data.accounts, scope),
+  );
 }

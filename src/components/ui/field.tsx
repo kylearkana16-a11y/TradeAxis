@@ -1,5 +1,6 @@
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { Input, Label } from "./input";
 
 interface FieldProps {
   label: string;
@@ -12,7 +13,7 @@ interface FieldProps {
 export function Field({ label, htmlFor, help, full, children }: FieldProps) {
   return (
     <div className={cn("profile-field", full && "full")}>
-      <label htmlFor={htmlFor}>{label}</label>
+      <Label htmlFor={htmlFor}>{label}</Label>
       {children}
       {help && <span className="help">{help}</span>}
     </div>
@@ -25,7 +26,7 @@ type TextFieldProps = Omit<FieldProps, "children" | "htmlFor"> & ComponentProps<
 export function TextField({ label, help, full, ...input }: TextFieldProps) {
   return (
     <Field label={label} htmlFor={input.id} help={help} full={full}>
-      <input name={input.id} {...input} />
+      <Input name={input.id} {...input} />
     </Field>
   );
 }

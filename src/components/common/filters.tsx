@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { Glyph } from "@/components/ui/glyph";
 import { NativeSelect, type SelectOption } from "@/components/ui/native-select";
 import type { Account, Period, Trade } from "@/lib/domain/types";
 import { downloadText, toCsv } from "@/lib/files";
@@ -16,14 +17,17 @@ const PERIODS: SelectOption[] = [
 ];
 
 export function PeriodSelect({ label }: { label: string }) {
-  const { period } = useUi();
+  const { period } = useUi("period");
   return <NativeSelect aria-label={label} value={period} options={PERIODS} onValueChange={(v) => setUi({ period: v as Period })} />;
 }
+
+/** Account name in a filter. Archived accounts stay selectable there, so their history can be reviewed. */
+export const accountLabel = (a: Account) => (a.archivedAt ? `${a.label} (archived)` : a.label);
 
 /** Account options with the login appended, e.g. "Alpha Pro 50K · #87041026". */
 export const accountOptions = (accounts: readonly Account[], allLabel?: string): SelectOption[] => [
   ...(allLabel ? [{ value: "all", label: allLabel }] : []),
-  ...accounts.map((a) => ({ value: a.id, label: `${a.label} · #${a.login}` })),
+  ...accounts.map((a) => ({ value: a.id, label: `${accountLabel(a)} · #${a.login}` })),
 ];
 
 /** Period, account and CSV controls shared by the portfolio-wide pages. */
@@ -34,7 +38,7 @@ export function PageFilters({ trades, withAccount = true, fileName = "axis-synth
   fileName?: string;
   children?: ReactNode;
 }) {
-  const { accountFilter } = useUi();
+  const { accountFilter } = useUi("accountFilter");
   const { accounts, strategies } = useWorkspace();
   const exportTrades = () =>
     downloadText(
@@ -52,14 +56,15 @@ export function PageFilters({ trades, withAccount = true, fileName = "axis-synth
         <NativeSelect
           aria-label="Account filter"
           value={accountFilter}
-          options={[{ value: "all", label: "All accounts" }, ...accounts.map((a) => ({ value: a.id, label: a.label }))]}
+          options={[{ value: "all", label: "All accounts" }, ...accounts.map((a) => ({ value: a.id, label: accountLabel(a) }))]}
           onValueChange={(v) => setUi({ accountFilter: v })}
         />
       )}
-      <Button title="Export filtered synthetic trades" onClick={exportTrades}>
-        ↓ Export
-      </Button>
       {children}
+      <Button title="Export filtered synthetic trades" onClick={exportTrades}>
+        <Glyph char="↓" />
+        Export
+      </Button>
     </div>
   );
 }
