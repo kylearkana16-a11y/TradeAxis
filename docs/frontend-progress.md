@@ -1,7 +1,7 @@
 # Frontend Progress
 
-- **Phase:** P1-P2K, integrated analytics, finances, calendar and reporting. Complete, awaiting owner review; see the checkpoint list below.
-- **Branch:** `feat/shadcn-modernization`, local only, from `main` at `7ddc5ac`.
+- **Phase:** P1-P2K, integrated analytics, finances, calendar and reporting. Complete and released to `main` in P1-FR; see the checkpoint list below.
+- **Branch:** `feat/shadcn-modernization`, from `main` at `7ddc5ac`, merged through pull request #1.
 - **Reference:** `docs/design/TradeAxis_UI_Preview_V16.html` (do not edit). The owner's P1-P2J.2 brief takes precedence on sizes.
 
 ## Modernization (P1-P2J)
@@ -75,7 +75,8 @@ Metric definitions, data contracts and the integration map: `docs/analytics/`.
 | P1-P2K.14 | `7231399` | Typecheck, lint, 139 unit tests, production build, 86 browser tests in the affected specs, 25 repeats of the chart click and bar tests without retries |
 | P1-P2K.15 | `3b7e5be` | Typecheck, lint, 146 unit tests, production build, browser suite 122 of 123 (the one failure, a slow Finances to Overview navigation under two workers, passed on rerun) plus one new test, 112 views at seven sizes in both themes |
 | P1-P2K.16 | `1871ac6` | Typecheck, lint, 146 unit tests, production build, all 127 browser tests with one worker, 75 of 75 repeats of the three tests that had failed. With two workers two full runs had one failure each, see below |
-| P1-P2K.17 | see log | Typecheck, lint, 146 unit tests, production build, browser suite 139 of 139 with one worker (12 new). An earlier run had 137: a lost "Strategy saved" notice, fixed, and a wrong new test |
+| P1-P2K.17 | `ddba645` | Typecheck, lint, 146 unit tests, production build, browser suite 139 of 139 with one worker (12 new). An earlier run had 137: a lost "Strategy saved" notice, fixed, and a wrong new test |
+| P1-FR | PR #1 | Release of `ddba645` to `main`. No CI exists, so run locally: typecheck, lint, unit tests, production build, browser suite 139 of 139 with one worker |
 
 ### Prefetching and loading states (P1-P2K.17)
 
@@ -357,7 +358,7 @@ them against V13 in the phase that first uses them.
 
 ## Frontend readiness
 
-The frontend is ready for owner review. It is a browser-only preview on synthetic data, not a production release. Deferred to the backend:
+The owner approved the frontend for release (P1-FR). It is a browser-only preview on synthetic data, not a production release. Deferred to the backend:
 
 - Permanent private file storage.
 - MT5 CSV compatibility.
@@ -368,5 +369,5 @@ The frontend is ready for owner review. It is a browser-only preview on syntheti
 
 ## Exact next task
 
-None authorized. P1-P2K awaits owner review. Backend work starts only after the owner approves the frontend; its requirements are in
+None authorized. The frontend is released. Backend work starts only when the owner authorizes it; its requirements are in
 `docs/analytics/data-contracts.md`.
