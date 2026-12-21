@@ -73,7 +73,31 @@ Metric definitions, data contracts and the integration map: `docs/analytics/`.
 | P1-P2K.12 | `feaa9e2` | Typecheck, lint, 133 unit tests, production build, 55 browser tests (calendar display, overview, monthly, analytics, strategies, journal, accounts) |
 | P1-P2K.13 | `e2fd70b` | Typecheck, lint, 136 unit tests, production build, all 116 browser tests (every page at ten sizes in both themes), timings below |
 | P1-P2K.14 | `7231399` | Typecheck, lint, 139 unit tests, production build, 86 browser tests in the affected specs, 25 repeats of the chart click and bar tests without retries |
-| P1-P2K.15 | see log | Typecheck, lint, 146 unit tests, production build, browser suite 122 of 123 (the one failure, a slow Finances to Overview navigation under two workers, passed on rerun) plus one new test, 112 views at seven sizes in both themes |
+| P1-P2K.15 | `3b7e5be` | Typecheck, lint, 146 unit tests, production build, browser suite 122 of 123 (the one failure, a slow Finances to Overview navigation under two workers, passed on rerun) plus one new test, 112 views at seven sizes in both themes |
+| P1-P2K.16 | see log | Typecheck, lint, 146 unit tests, production build, all 127 browser tests with one worker, 75 of 75 repeats of the three tests that had failed. With two workers two full runs had one failure each, see below |
+
+### Navigation stability (P1-P2K.16)
+
+- The K.15 test itself passed 25 of 25 unchanged, but the same failure came back once on another route: Accounts to an account page stayed on
+  Accounts for over 5 s, as the second test of a full run with two workers. No application code was changed.
+- Cause: Next.js keeps the old page until the server has delivered the new one. With a freshly started server and two browsers loading at once, that
+  click took 3.5 s, of which 0.5 s was browser work; with a warm server 0.8 to 1.2 s. That the overloaded computer stretches this past 5 s is
+  inferred: no run over 5 s was caught with timings.
+- Run the browser suite with the one worker of `playwright.config.ts`. Two workers gave three single failures in three tests (K.15 included) and
+  were no faster (10.0 against 9.6 minutes). Five navigation and chart scenarios, one at two processor speeds, also passed 150 of 150 with two workers.
+- The test does not go from Finances to Overview directly. It clicks Prop Firms, whose check already passed on the Finances page (same totals), and then
+  Overview while the first page was still opening. The check now waits for the Prop Firms heading.
+- What the failure shows: the page still answered, but stayed on Finances. Holding back the Overview's data or scripts gives the same picture:
+  Next.js keeps the old page until the new one has arrived. The main thread was not blocked.
+- Ruled out by measurement: main-thread work (4x slower processor: 1.2 s at most once loaded, 2.3 s for the first visit), memory (heap 16 to 43 MB),
+  store changes, timers and scrolling during the navigation, and a rebuild during the K.15 run.
+- This computer runs short under browser tests: 0.6 to 0.8 GB of 7.7 GB free, up to 9,700 pages/s. With tracing on and two workers, page loads
+  took 6 s and tests reached their 30 s limit, while the same navigation still took 1.0 to 1.5 s.
+- After loading, the sidebar prefetches every page, about 24 data requests and 19 scripts. A click right after loading took 0.3 to 0.9 s longer.
+  Kept: once loaded, the sidebar pages open without the network.
+- One of the failures with two workers: a dialog test read the fading scrollbar at 350 ms at the latest, although it allows 600 ms. It now
+  looks every 50 ms. The limit and the expected value are unchanged. It still failed 1 of 25 with two
+  workers and passed 25 of 25 with one.
 
 ### Calculations, calendar and monthly charts (P1-P2K.15)
 
@@ -261,6 +285,9 @@ them against V13 in the phase that first uses them.
 
 ## Known issues
 
+- A page that has not finished prefetching opens only when its data and scripts arrive. Until then only the sidebar marks it (P1-P2K.16).
+- Account, strategy, trade, day and month pages are not prefetched, so each opens after a server response, without a loading sign. Prefetching them
+  or adding a loading state is an owner decision.
 - Button clicks made before hydration commits (under half a second after load here) are still ignored, as on any server-rendered React page.
 - Calendar amounts are 10.5px on phones, so that they fit seven columns. Open lists of native selects keep the system scrollbar.
 - The CSS minifier moves a `font` shorthand after `font-variant-*` in the same rule, which resets it. `shell.css` restates

@@ -206,6 +206,8 @@ test("prop records update Finances, Prop Firms, Overview and the account once", 
   await expect(metrics(page)).toHaveText(totals);
 
   await navigate(page, "Prop Firms");
+  // The Prop Firms tab of Finances shows the same totals, so the heading tells the two pages apart.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Prop firms");
   await expect(metrics(page)).toHaveText(totals);
   await navigate(page, "Overview");
   // The whole business also counts the two general expenses: $29 and $60.

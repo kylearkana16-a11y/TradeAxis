@@ -86,6 +86,34 @@ test("the chart draws itself: on load, after navigation, scrolling, resizing and
   expect(november.y).toBeGreaterThanOrEqual(december.y + december.height - 1);
 });
 
+for (const rate of [1, 4]) {
+  test(`the chart is back after Finances, Accounts, Back and Forward, processor slowed ${rate}x`, async ({ page }) => {
+    await open(page, "/");
+    await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate });
+    const link = (name: string) => page.locator("#sidebar").getByRole("link", { name, exact: true });
+    const drawn = async (step: string) => {
+      await expect(bars(page), step).toHaveCount(2);
+      expect((await bars(page).last().boundingBox())!.height, step).toBeGreaterThan(20);
+    };
+    await drawn("load");
+    for (const [name, path] of [["Finances", "/finances"], ["Accounts", "/accounts"]]) {
+      await link(name).click();
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
+      await link("Overview").click();
+      await drawn(`from ${name}`);
+      await page.goBack();
+      await expect(page).toHaveURL(path);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
+      await page.goForward();
+      await drawn(`Forward from ${name}`);
+      await page.goBack();
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
+      await page.goBack();
+      await drawn(`Back from ${name}`);
+    }
+  });
+}
+
 test("a busy page does not hold the chart back", async ({ page }) => {
   await page.addInitScript(() => {
     // Changes the calendar display without a pause for four seconds, from the moment the page takes input.

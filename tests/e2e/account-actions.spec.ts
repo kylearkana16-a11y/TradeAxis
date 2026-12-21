@@ -232,7 +232,8 @@ test("an open dialog shows only its own scrollbar, and dragging it keeps the dia
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("alertdialog");
   await expect(dialog).toBeVisible();
-  await expect.poll(() => opacity("x"), { timeout: 600 }).toBe(0);
+  // Looks every 50 ms: by default the last look is at 350 ms, so the 600 ms were never used.
+  await expect.poll(() => opacity("x"), { timeout: 600, intervals: [50] }).toBe(0);
 
   await dialog.hover({ position: { x: 100, y: 100 } });
   await showsBar(page, "y", () => page.mouse.wheel(0, 40));

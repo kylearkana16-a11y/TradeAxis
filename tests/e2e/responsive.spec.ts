@@ -188,6 +188,23 @@ test("navigation marks the pressed page at once and keeps the shell", async ({ p
   await expect(page.locator("#sidebar")).toHaveAttribute("data-kept", "yes");
 });
 
+test("a page chosen while another one is still opening wins", async ({ page }) => {
+  await open(page, "/finances");
+  const link = (name: string) => page.locator("#sidebar").getByRole("link", { name, exact: true });
+  for (let i = 0; i < 3; i++) {
+    // Both clicks in one task: the first page cannot have opened in between.
+    await link("Overview").evaluate((overview) => {
+      document.querySelector<HTMLElement>('#sidebar a[href="/prop-firms"]')!.click();
+      (overview as HTMLElement).click();
+    });
+    await expect(page.locator(".ov-finance-box .metric-val"), `visit ${i}`).toHaveCount(4);
+    await expect(page).toHaveURL("/");
+    await expect(page.locator("#sidebar [data-pending]")).toHaveCount(0);
+    await link("Finances").click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Finances");
+  }
+});
+
 test("a change on one page shows on the others without a reload", async ({ page }) => {
   await open(page, "/");
   const net = page.locator(".metric-val").nth(4);
