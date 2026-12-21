@@ -1,5 +1,8 @@
 import type { NextConfig } from "next";
 
+const PERSONAL = process.env.NEXT_PUBLIC_APP_MODE === "personal";
+const APP = new URL(process.env.APP_URL || "http://localhost:3000");
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   devIndicators: false,
@@ -7,7 +10,7 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: __dirname,
     // A personal build holds no synthetic record.
-    resolveAlias: process.env.NEXT_PUBLIC_APP_MODE === "personal" ? { "@/lib/fixtures": "./src/lib/fixtures/none.ts" } : {},
+    resolveAlias: PERSONAL ? { "@/lib/fixtures": "./src/lib/fixtures/none.ts" } : {},
   },
   headers: async () => [
     {
@@ -20,6 +23,12 @@ const nextConfig: NextConfig = {
       ],
     },
   ],
+  // Browsers keep cookies per host name. Asked for on 127.0.0.1, an emailed link to localhost would not find the cookie it needs.
+  // Not in `src/proxy.ts`: Next.js treats both names as one there, and the redirect would loop.
+  redirects: async () =>
+    PERSONAL && APP.hostname === "localhost"
+      ? [{ source: "/:path*", has: [{ type: "host", value: "127.0.0.1" }], destination: `${APP.origin}/:path*`, permanent: false }]
+      : [],
   // Chrome falls back to /favicon.ico while a client navigation replaces the page's icon link.
   rewrites: async () => [{ source: "/favicon.ico", destination: "/icon.svg" }],
 };

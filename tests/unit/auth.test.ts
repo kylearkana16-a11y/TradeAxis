@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { cleanCode, isPublicPath, passwordError } from "@/lib/auth";
+import { cleanCode, isPublicPath, LINK_NOTICES, linkProblem, passwordError } from "@/lib/auth";
 import * as dates from "@/lib/dates";
 import { memoryRepository } from "@/lib/storage/workspace-repository";
 import { viewerFrom } from "@/server/session";
@@ -39,6 +39,12 @@ describe("accepted sessions", () => {
 test("only the sign-in pages are open to visitors", () => {
   for (const path of ["/login", "/login/code", "/forgot-password", "/auth/callback", "/auth/recovery"]) expect(isPublicPath(path)).toBe(true);
   for (const path of ["/", "/journal/1", "/reset-password", "/login/", "/login/other", "/loginx", "//login"]) expect(isPublicPath(path)).toBe(false);
+});
+
+test("a refused link says what to do", () => {
+  expect(LINK_NOTICES[linkProblem("pkce_code_verifier_not_found")]).toContain("same browser");
+  expect(LINK_NOTICES[linkProblem("bad_code_verifier")]).toContain("same browser");
+  for (const code of ["flow_state_not_found", "flow_state_expired", undefined]) expect(LINK_NOTICES[linkProblem(code)]).toContain("expired");
 });
 
 test("a code can be typed or pasted", () => {

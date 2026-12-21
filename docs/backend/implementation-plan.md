@@ -76,7 +76,7 @@ databases.
 | Migration of the official project | Applied, 2026-12-21. Tables, keys, checks, indexes, policies and grants match the migration; all tables are empty |
 | Login for `tradeaxis_app` | Done, 2026-12-21. Verified through the transaction pooler: no superuser, no BYPASSRLS, no schema changes, no memberships, certificate and host name checked |
 | Registration | Closed on the official project, 2026-12-21; a test registration was refused |
-| Owner account and real email | Waiting for the owner |
+| Owner account and real email | First recovery message sent and its link opened on 2026-12-21, which confirmed the address. No password yet: waiting for the owner |
 
 ## Sequence
 
@@ -116,6 +116,16 @@ Each phase starts only when the owner authorizes it.
 - Verified in P2B.3 on local PostgreSQL 17: `set_config` in Prisma transactions, and Prisma's drift check beside the hand-written SQL.
 - Verified in P2C: the same through the Supabase transaction pooler, with many users on the same connections.
 - Still to test: storage policies calling `app` functions (P2E).
+
+## P2C-R: real sign-in, 2026-12-21
+
+Found on the official project, read-only: the first recovery link was opened 19 seconds after it was sent and confirmed the address, but its
+code was never exchanged, so there was no session and no password. The next five requests were refused (`over_email_send_rate_limit`) while the
+page said that a message was on its way. Site URL and redirect list are correct.
+
+- Not proven: why that exchange failed. The app did not log it. The likely cause is a link opened in another browser, device or host name.
+- Fixed: 127.0.0.1 and localhost had separate cookies; refused links gave
+  one vague reason and no log line; the notice claimed a delivery.
 
 ## Exact next task
 
