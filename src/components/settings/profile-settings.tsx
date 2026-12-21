@@ -8,6 +8,7 @@ import { ProfilePhoto } from "@/components/layout/sidebar";
 import { Button } from "@/components/ui/button";
 import { Field, formText, TextField } from "@/components/ui/field";
 import { IMAGE_ACCEPT } from "@/lib/files";
+import { PERSONAL } from "@/lib/mode";
 import { cleanProfile, MAX_BIO, MAX_PHOTO_MB, readProfilePhoto } from "@/lib/profile";
 import { saveProfile, useWorkspace } from "@/state/workspace-store";
 
@@ -60,8 +61,10 @@ export function ProfileSettings() {
   return (
     <>
       <Notice>
-        <b>Trader profile</b> Edits are stored in this browser preview only; no authenticated account or email address is
-        changed on Supabase.
+        <b>Trader profile</b>{" "}
+        {PERSONAL
+          ? "Edits last until this page is closed; saving them comes with the next phase. Your sign-in address does not change here."
+          : "Edits are stored in this browser preview only; no authenticated account or email address is changed on Supabase."}
       </Notice>
       <div className="profile-layout">
         <Card className="panel profile-card">

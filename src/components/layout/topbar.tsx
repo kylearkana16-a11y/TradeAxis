@@ -2,6 +2,7 @@
 
 import { PanelLeft } from "lucide-react";
 import { strategyName } from "@/lib/finance/attribution";
+import { PERSONAL } from "@/lib/mode";
 import { useTargetPath } from "@/state/navigation";
 import { setUi, useUi } from "@/state/ui-store";
 import { useWorkspace } from "@/state/workspace-store";
@@ -43,7 +44,7 @@ export function Topbar() {
         </div>
       </div>
       <div className="top-actions">
-        <span className="demo">DEMO DATA</span>
+        {!PERSONAL && <span className="demo">DEMO DATA</span>}
         <ThemeToggle />
       </div>
     </header>

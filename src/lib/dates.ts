@@ -1,10 +1,27 @@
-/** The synthetic dataset is frozen at this reporting date (Asia/Manila). */
-export const DEMO_TODAY = "2026-12-19";
-export const DEMO_MONTH = "2026-12";
-export const DEMO_MONTH_START = "2026-12-01";
-export const DEMO_MONTH_END = "2026-12-31";
-export const DEMO_WEEK_START = "2026-12-14";
-export const DEMO_ALL_TIME_START = "2026-11-01";
+/**
+ * The reporting date (Asia/Manila) and the periods around it. The synthetic dataset is frozen at these values; a personal workspace
+ * replaces them with the current day through `setToday`. Read them inside functions, never into a constant of another module.
+ */
+export let DEMO_TODAY = "2026-12-19";
+export let DEMO_MONTH = "2026-12";
+export let DEMO_MONTH_START = "2026-12-01";
+export let DEMO_MONTH_END = "2026-12-31";
+export let DEMO_WEEK_START = "2026-12-14";
+export let DEMO_ALL_TIME_START = "2026-11-01";
+
+/** Personal mode only. The server sends the day with the page, so both sides draw the same one. */
+export function setToday(today: string) {
+  const [year, month] = today.split("-").map(Number);
+  DEMO_TODAY = today;
+  DEMO_MONTH = today.slice(0, 7);
+  DEMO_MONTH_START = `${DEMO_MONTH}-01`;
+  DEMO_MONTH_END = isoDate(year, month - 1, new Date(year, month, 0).getDate());
+  DEMO_WEEK_START = addDays(today, -((new Date(`${today}T12:00:00`).getDay() + 6) % 7));
+  DEMO_ALL_TIME_START = "2000-01-01";
+}
+
+/** The current day in Manila, wherever the server runs. */
+export const manilaToday = (now = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(now);
 
 export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 

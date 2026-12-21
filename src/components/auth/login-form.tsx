@@ -1,0 +1,46 @@
+"use client";
+
+import Link from "next/link";
+import { useActionState, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { TextField } from "@/components/ui/field";
+import { signIn } from "@/server/actions/auth";
+import { AuthHeading, AuthMessage } from "./auth-card";
+import { PasswordField } from "./password-field";
+
+export const authLink = "text-[13px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline";
+
+export function LoginForm({ notice }: { notice?: string }) {
+  const [state, action, pending] = useActionState(signIn, {});
+  // Kept here, because React clears a form's own values after its action.
+  const [email, setEmail] = useState("");
+  return (
+    <>
+      <AuthHeading title="Sign in">Open your private trading workspace.</AuthHeading>
+      <form action={action} className="grid gap-4">
+        <TextField
+          id="email"
+          label="Email address"
+          type="email"
+          autoComplete="username"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          required
+        />
+        <PasswordField id="password" label="Password" autoComplete="current-password" />
+        <AuthMessage error={state.error} notice={notice} />
+        <Button type="submit" variant="primary" className="w-full" disabled={pending} aria-busy={pending}>
+          {pending ? "Signing in…" : "Sign in"}
+        </Button>
+      </form>
+      <div className="mt-4 flex flex-wrap justify-between gap-2">
+        <Link className={authLink} href="/forgot-password">
+          Forgot password?
+        </Link>
+        <Link className={authLink} href="/login/code">
+          Sign in by email
+        </Link>
+      </div>
+    </>
+  );
+}

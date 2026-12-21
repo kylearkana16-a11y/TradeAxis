@@ -9,16 +9,26 @@ Copy `.env.example` to `.env.local` (ignored by Git) and fill in the values from
 
 | Variable | Used by | Role |
 | --- | --- | --- |
-| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Browser and server, from P2C | Public |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Browser and server | Public |
+| `NEXT_PUBLIC_APP_MODE`, `TRADEAXIS_OWNER_ID`, `APP_URL` | The running app | See `.env.example` |
 | `DATABASE_URL` | The running app (`src/server/env.ts` validates it) | `tradeaxis_app`, transaction pooler, port 6543 |
 | `DIRECT_URL` | Prisma CLI only | `postgres`, session pooler, port 5432. A network without IPv6 cannot use the direct address |
 | `TEST_DATABASE_URL` | Database tests only | A local server |
 
-The migration creates `tradeaxis_app` without a login. Before P2C the owner sets its password once in the SQL editor, and never in a file:
-`ALTER ROLE tradeaxis_app LOGIN PASSWORD '<long random password>';`
+The migration creates `tradeaxis_app` without a login. `npm run db:app-role` gives it a random password, sends the server only its SCRAM
+verifier and writes `DATABASE_URL` to `.env.local`. Run it again to rotate the password, then restart the app.
 
-`uselibpqcompat=true&sslmode=require` encrypts but does not check the server's certificate. Before deployment, download the project's CA
-certificate and use `sslmode=verify-full&sslrootcert=<file>`.
+The app requires `sslmode=verify-full`: it checks the certificate against Supabase's CA (`src/server/supabase-ca.ts`, valid until 2031-04-26)
+and the host name. `DIRECT_URL` for the Prisma CLI only encrypts (`sslmode=require`).
+
+## Personal workspace on this computer
+
+1. `npm run db:app-role`, once.
+2. `npm run owner:create` asks for the owner's address. It must belong to a member of the Supabase organization, or no email arrives.
+3. `npm run build && npm run start`, open http://localhost:3000, choose "Forgot password?" and follow the emailed link in the same browser.
+4. The browser suite needs the demo: `NEXT_PUBLIC_APP_MODE=demo npm run build`, then `npm run test:e2e`.
+
+Before the first real record (P2D): make both backup files below, restore them into a local database once, and record the row counts.
 
 ## Local database
 

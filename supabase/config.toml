@@ -1,0 +1,33 @@
+# Sign-in settings of the one official project and of the disposable stack in CI. Prisma owns the database: no migration goes here.
+# Apply: supabase config push --project-ref srrkstlurqsajqsikcwm (shows the differences and asks first).
+project_id = "tradeaxis"
+
+[db]
+major_version = 17
+
+# Matches the project, so a push changes nothing there.
+[storage.vector]
+enabled = false
+
+[auth]
+# Emailed links return here. Change both lines and APP_URL together when the app gets an address of its own.
+site_url = "http://localhost:3000"
+additional_redirect_urls = ["http://localhost:3000/auth/callback", "http://localhost:3000/auth/recovery"]
+# Personal use: nobody can register. The owner's account comes from `npm run owner:create`.
+enable_signup = false
+enable_anonymous_sign_ins = false
+minimum_password_length = 12
+
+[auth.email]
+# Email sign-in itself. Registration stays off through `auth.enable_signup`.
+enable_signup = true
+enable_confirmations = true
+double_confirm_changes = true
+secure_password_change = true
+max_frequency = "1m0s"
+otp_length = 6
+otp_expiry = 3600
+
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true

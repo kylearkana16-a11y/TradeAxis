@@ -1,7 +1,8 @@
 # Backend plan and progress
 
-- **Phase:** P2B.3, database foundation: Prisma schema, first migration, security, tests and CI. Complete: applied to the official project on 2026-12-21.
-- **Before it:** P2B.2R-FIX, official Supabase project corrected and verified. Complete. P2B.2R, old server commit superseded. Complete. P2B.1-2, CI. Complete. P2A, architecture and audit. Documentation only. Complete.
+- **Phase:** P2C, private authentication. Built and tested against a disposable stack; the owner's real sign-in and email receipt are recorded below.
+- **Before it:** P2B.3, database foundation: Prisma schema, first migration, security, tests and CI. Complete: applied to the official project on 2026-12-21.
+- **Earlier:** P2B.2R-FIX, official Supabase project corrected and verified. Complete. P2B.2R, old server commit superseded. Complete. P2B.1-2, CI. Complete. P2A, architecture and audit. Documentation only. Complete.
 - **Frontend baseline:** `31e7cc2a3892341d3d6caca21801587690d3634e` on `main`.
 - **Documents:** `architecture.md`, `database-schema.md` (with the entity diagram and data mapping), `financial-precision.md`, `security.md`,
   `migrations-and-ci.md`, `operations.md`, `mt5-integration.md`.
@@ -73,7 +74,9 @@ databases.
 | Schema, isolation and rule tests | 105 passed locally; CI runs them on Supabase's PostgreSQL |
 | Rest of the preflight on the official project | Done, 2026-12-21 |
 | Migration of the official project | Applied, 2026-12-21. Tables, keys, checks, indexes, policies and grants match the migration; all tables are empty |
-| Login for `tradeaxis_app` | The owner sets its password, before P2C |
+| Login for `tradeaxis_app` | Done, 2026-12-21. Verified through the transaction pooler: no superuser, no BYPASSRLS, no schema changes, no memberships, certificate and host name checked |
+| Registration | Closed on the official project, 2026-12-21; a test registration was refused |
+| Owner account and real email | Waiting for the owner |
 
 ## Sequence
 
@@ -83,7 +86,7 @@ databases.
 | P2B.2R | Old server commit superseded | Done |
 | P2B.2R-FIX | Official project corrected and inspected | Done, except the open checks above |
 | P2B.3 | Rest of the read-only preflight, exact dependencies, Prisma schema, first migration, RLS, isolation tests | Deploys from empty; every table passes the A/B tests |
-| P2C | Authentication, protected routes, demo and real mode, `today` from the source | All existing browser tests pass in demo mode; real mode starts empty |
+| P2C | Authentication, protected routes, demo and personal mode, current day | All existing browser tests pass in demo mode; personal mode starts empty; the owner signs in for real |
 | P2D | Server-backed accounts, trades, ledger, settlements, strategies, goals, journal, audit | Engine results equal the in-memory results; deletion and conflict tests pass |
 | P2E | Private files | Cross-user file tests and cleanup pass |
 | P2F | Performance with large workspaces; server-side engine only if measured as needed | Slow-server measurements recorded |
@@ -99,7 +102,7 @@ Each phase starts only when the owner authorizes it.
 | --- | --- | --- |
 | Paid backups | Manual backups are documented; decide on daily backups once real records matter | P2D |
 | Enforced checks | A GitHub plan with branch protection for private repositories | Open |
-| Registration | Invitation only until production is approved | P2C |
+| Branded emails | Need custom SMTP or a paid plan; deferred | Later |
 | Rounding rule (`financial-precision.md`) | Half away from zero everywhere | P2D |
 | Archiving strategies (`docs/strategy-lifecycle.md`) | Archive; delete only when never used | P2D |
 | Audit detail after permanent deletion | Keep ids and counts only | P2D |
@@ -111,8 +114,9 @@ Each phase starts only when the owner authorizes it.
 - Verified: the repository audit, npm versions, rounding results on Node 24, and the GitHub plan limits.
 - From documentation and search summaries, not tested here: Supabase session, storage and RLS behavior, and Prisma 7 configuration.
 - Verified in P2B.3 on local PostgreSQL 17: `set_config` in Prisma transactions, and Prisma's drift check beside the hand-written SQL.
-- Still to test: the same through the Supabase transaction pooler (P2C), and storage policies calling `app` functions (P2E).
+- Verified in P2C: the same through the Supabase transaction pooler, with many users on the same connections.
+- Still to test: storage policies calling `app` functions (P2E).
 
 ## Exact next task
 
-P2C, after owner authorization. First the owner's choice on registration, and a login for `tradeaxis_app` (`operations.md`).
+The owner's first sign-in ("Personal workspace on this computer" in `operations.md`). Then P2D, after owner authorization.

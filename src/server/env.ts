@@ -1,8 +1,10 @@
 import "server-only";
+import { SUPABASE_CA } from "./supabase-ca";
 
 type Env = Record<string, string | undefined>;
 
 const LOOPBACK = ["localhost", "127.0.0.1", "[::1]"];
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 function urlOf(env: Env, name: string): URL {
   const value = env[name];
@@ -33,8 +35,22 @@ export function readServerEnv(env: Env = process.env) {
   if (!local && !`${database.hostname} ${database.username}`.includes(project)) {
     throw new Error("DATABASE_URL and NEXT_PUBLIC_SUPABASE_URL belong to different projects.");
   }
-  if (!local && !["require", "verify-full"].includes(database.searchParams.get("sslmode") ?? "")) {
-    throw new Error("DATABASE_URL must set sslmode.");
-  }
-  return { supabaseUrl: supabase.origin, supabasePublishableKey: key, databaseUrl: database.href };
+  if (!local && database.searchParams.get("sslmode") !== "verify-full") throw new Error("DATABASE_URL must set sslmode=verify-full.");
+  // The driver lets the address override `ssl`, so the parameter gives way to settings that carry the certificate.
+  database.searchParams.delete("sslmode");
+  const app = urlOf({ APP_URL: env.APP_URL || "http://localhost:3000" }, "APP_URL");
+  if (app.protocol !== "https:" && !LOOPBACK.includes(app.hostname)) throw new Error("APP_URL must use https.");
+  const ownerId = env.TRADEAXIS_OWNER_ID ?? "";
+  if (!UUID.test(ownerId)) throw new Error("TRADEAXIS_OWNER_ID is missing. Run `npm run owner:create`.");
+  return {
+    supabaseUrl: supabase.origin,
+    supabasePublishableKey: key,
+    databaseUrl: database.href,
+    /** Checks the server's certificate and that it belongs to this host name. */
+    databaseTls: local ? undefined : { ca: SUPABASE_CA, rejectUnauthorized: true },
+    /** Address used in emailed links. Never taken from a request, whose host a visitor can choose. */
+    appUrl: app.origin,
+    /** The one account that may sign in. */
+    ownerId,
+  };
 }

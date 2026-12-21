@@ -1,4 +1,4 @@
-import { DEMO_ALL_TIME_START, DEMO_MONTH_START, DEMO_TODAY, DEMO_WEEK_START, shiftMonth } from "@/lib/dates";
+import { DEMO_ALL_TIME_START, DEMO_MONTH_START, DEMO_TODAY, DEMO_WEEK_START, setToday, shiftMonth } from "@/lib/dates";
 import type { AccountScope, Period } from "@/lib/domain/types";
 import type { ExplorerView } from "@/lib/analytics/explorer";
 import type { BreakdownKind } from "@/lib/analytics/breakdown";
@@ -50,7 +50,7 @@ export interface UiState {
 }
 
 /** View state that survives navigation between pages. Contains no financial records. */
-const store = createStore<UiState>({
+const initial: UiState = {
   theme: "dark",
   sidebarCollapsed: false,
   mobileNavOpen: false,
@@ -93,7 +93,19 @@ const store = createStore<UiState>({
     includeTrades: false,
     includeCertificates: false,
   },
-});
+};
+const store = createStore(initial);
+
+/**
+ * Personal mode: moves the starting views to the current day. Runs before the first draw on both sides. Only the starting state
+ * changes, so a later day never moves a calendar the owner is reading.
+ */
+export function startClock(today: string) {
+  if (today === DEMO_TODAY) return;
+  setToday(today);
+  const [year, month] = [Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1];
+  Object.assign(initial, { year, month, strategyMonth: { year, month }, report: { ...initial.report, from: DEMO_MONTH_START, to: today } });
+}
 
 /** Names the view state a component shows; changes to anything else do not render it. */
 export const useUi = store.usePick;

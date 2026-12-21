@@ -23,18 +23,26 @@ describe("server settings", () => {
   const env = {
     NEXT_PUBLIC_SUPABASE_URL: "https://abc.supabase.co",
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x",
-    DATABASE_URL: "postgresql://tradeaxis_app.abc:secret-pw@pooler.supabase.com:6543/postgres?sslmode=require",
+    DATABASE_URL: "postgresql://tradeaxis_app.abc:secret-pw@pooler.supabase.com:6543/postgres?sslmode=verify-full",
+    TRADEAXIS_OWNER_ID: "6d1f3c1e-7f0a-4a55-9b57-0d6b3f0c1a11",
   };
 
   test("accepts the restricted role of the same project", () => {
-    expect(readServerEnv(env).supabaseUrl).toBe("https://abc.supabase.co");
+    const read = readServerEnv(env);
+    expect(read).toMatchObject({ supabaseUrl: "https://abc.supabase.co", appUrl: "http://localhost:3000", ownerId: env.TRADEAXIS_OWNER_ID });
+    // The driver would let `sslmode` replace the certificate settings.
+    expect(read.databaseUrl).not.toContain("sslmode");
+    expect(read.databaseTls).toMatchObject({ rejectUnauthorized: true, ca: expect.stringContaining("BEGIN CERTIFICATE") });
   });
 
   test.each([
     ["DATABASE_URL", undefined, "missing"],
     ["DATABASE_URL", env.DATABASE_URL.replace("tradeaxis_app", "postgres"), "tradeaxis_app"],
     ["DATABASE_URL", env.DATABASE_URL.replace(".abc", ".other"), "different projects"],
-    ["DATABASE_URL", env.DATABASE_URL.replace("?sslmode=require", ""), "sslmode"],
+    ["DATABASE_URL", env.DATABASE_URL.replace("?sslmode=verify-full", ""), "sslmode"],
+    ["DATABASE_URL", env.DATABASE_URL.replace("verify-full", "require"), "verify-full"],
+    ["TRADEAXIS_OWNER_ID", undefined, "owner:create"],
+    ["APP_URL", "http://tradeaxis.example", "https"],
     ["DATABASE_URL", "postgresql://tradeaxis_app:secret-pw@127.0.0.1/postgres", "both"],
     ["NEXT_PUBLIC_SUPABASE_URL", "http://abc.supabase.co", "https"],
     ["NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "sb_secret_x", "publishable"],

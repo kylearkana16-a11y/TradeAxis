@@ -3,6 +3,8 @@
 import { ChevronsUpDown, LogOut, Settings } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { TraderProfile } from "@/lib/domain/types";
+import { PERSONAL } from "@/lib/mode";
+import { signOut as endSession } from "@/server/actions/auth";
 import { useNavigate } from "@/state/navigation";
 import { setDemoSignedOut, setUi } from "@/state/ui-store";
 import { ProfilePhoto } from "./sidebar";
@@ -15,6 +17,8 @@ export function ProfileMenu({ profile, collapsed }: { profile: TraderProfile; co
     navigate?.(href);
   };
   const signOut = () => {
+    // A full page load, whatever the answer was: it drops every record, page and form held in memory.
+    if (PERSONAL) return void endSession().finally(() => window.location.replace("/login"));
     setDemoSignedOut(true);
     open("/signed-out");
   };

@@ -55,6 +55,7 @@ Database tests refuse every server that is not local, and create and drop a data
   the three parts. No retries.
 - First run (2026-12-21, run 50796645105): 146 unit tests and 139 browser tests passed, in about 5 minutes.
 - Triggers: pull requests to `main`, pushes to `main`, and manual runs. A new commit cancels the older run of the same pull request.
+- `auth` builds personal mode and tests sign-in, recovery and codes against Supabase's own Auth server and mail catcher on the runner.
 - Every job installs with `npm ci` from `package-lock.json`, on Node 24, with the npm download cache.
 - After a browser failure, traces, screenshots and the report are kept for 7 days. All test data is synthetic.
 - Permissions: `contents: read`. Actions pinned by commit. The workflow uses no secret, and none may be added to these jobs.
