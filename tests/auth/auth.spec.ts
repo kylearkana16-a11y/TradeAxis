@@ -111,9 +111,7 @@ test("the first recovery link confirms the address and sets the password", async
   const mail = await mailAfter(askForLink);
   expect(mail.Subject).toBe("Reset your TradeAxis password");
   await expect(page.getByRole("button", { name: /Send again in/ })).toBeDisabled();
-  const target = new URL(new URL(link(mail)).searchParams.get("redirect_to")!);
-  expect(target.origin + target.pathname).toBe("http://localhost:3000/auth/recovery");
-  expect([...target.searchParams.keys()]).toEqual(["sb_flow_id"]);
+  expect(new URL(link(mail)).searchParams.get("redirect_to")).toBe("http://localhost:3000/auth/recovery");
 
   // Supabase refuses a second message within a minute. The first link must survive that.
   const sentMail = (await inbox()).length;

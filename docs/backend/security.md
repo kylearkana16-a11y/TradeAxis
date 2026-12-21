@@ -30,7 +30,8 @@ asking Supabase. The session cookies are httpOnly, so the browser client (`src/l
 
 - The page never shows that Supabase refused a message, because it refuses only for a known address. The server log does:
   `auth: recovery message not sent (over_email_send_rate_limit)`. A refused link is logged there too, without its code.
-- Each link carries `sb_flow_id`, the name of its own verifier cookie. Links return to `localhost`, so a personal build redirects 127.0.0.1 there.
+- Supabase checks a link against the account's latest request, even a refused one. A later request from another browser therefore breaks a link.
+- Links return to `localhost`, so a personal build redirects 127.0.0.1 there.
 - If 2 messages an hour become too few, the free choice without a domain is Gmail's own SMTP, after the owner's approval: turn on 2-Step
   Verification, create an app password, and enter it in the dashboard under Authentication > Emails > SMTP Settings (host `smtp.gmail.com`,
   port 465, user and sender = the Gmail address). Never put the app password in this repository. With an own domain, prefer Resend.

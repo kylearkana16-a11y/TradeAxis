@@ -124,7 +124,7 @@ code was never exchanged, so there was no session and no password. The next five
 page said that a message was on its way. Site URL and redirect list are correct.
 
 - Not proven: why that exchange failed. The app did not log it. The likely cause is a link opened in another browser, device or host name.
-- Fixed: a refused request replaced the verifier of the link before it; 127.0.0.1 and localhost had separate cookies; refused links gave
+- Fixed: 127.0.0.1 and localhost had separate cookies; refused links gave
   one vague reason and no log line; the notice claimed a delivery.
 
 ## Exact next task

@@ -12,10 +12,9 @@ import { verifiedViewer } from "@/server/session";
 export async function GET(request: NextRequest, { params }: { params: Promise<{ kind: string }> }) {
   const { kind } = await params;
   if (!PERSONAL || !["callback", "recovery"].includes(kind)) notFound();
-  const query = request.nextUrl.searchParams;
-  const code = query.get("code");
+  const code = request.nextUrl.searchParams.get("code");
   const client = await serverAuthClient();
-  const error = code ? (await client.auth.exchangeCodeForSession(code, { flowId: query.get("sb_flow_id") ?? undefined })).error : null;
+  const error = code ? (await client.auth.exchangeCodeForSession(code)).error : null;
   if (!code || error) {
     // Only a cause from Supabase's client is logged. The address holds the code and is open to anyone.
     console.error(`auth: ${kind} link refused (${error ? (error.code ?? error.status ?? error.name) : "no code"})`);

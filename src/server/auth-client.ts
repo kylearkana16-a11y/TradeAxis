@@ -12,8 +12,6 @@ export function authClient(methods: CookieMethodsServer): SupabaseClient {
   return createServerClient(supabaseUrl, supabasePublishableKey, {
     cookies: methods,
     cookieOptions: { httpOnly: true, sameSite: "lax", secure: appUrl.startsWith("https:"), path: "/" },
-    // Each emailed link names its own verifier. With one shared verifier, a second request, even a refused one, breaks the link before it.
-    auth: { experimental: { appendPkceFlowIdToRedirects: true } },
   });
 }
 
