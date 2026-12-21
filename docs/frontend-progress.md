@@ -354,7 +354,7 @@ them against V13 in the phase that first uses them.
 - The strategy calendar reads "1 trade"; V13 shows "1 trades".
 - Run Vitest from a path with an uppercase drive letter (`C:\...`). With `c:\...` it reports "failed to find the current
   suite".
-- The server commit `db1b2f3` and its foundation docs are not in this clone. Merge them with this branch later.
+- The server commit `db1b2f3` and its foundation docs are not in this clone. Superseded by the owner on 2026-12-21; no merge is needed.
 
 ## Frontend readiness
 
@@ -364,7 +364,6 @@ The owner approved the frontend for release (P1-FR). It is a browser-only previe
 - MT5 CSV compatibility.
 - Imported trade correction and audit history.
 - Financial rounding policy (the 1-cent differences above).
-- Repository reconciliation with `db1b2f3`.
 - Production authentication and persistence.
 
 ## Exact next task

@@ -72,8 +72,9 @@ Design, blockers and owner decisions: `docs/backend/implementation-plan.md`.
 | Phase | Scope | Status |
 | --- | --- | --- |
 | P2A | Backend audit, architecture, schema, security, precision, migration, MT5 and CI plans | Complete, awaiting owner review |
-| P2B.1-2 | CI, server commit recovery, read-only Supabase preflight | CI complete; recovery and preflight blocked on owner access |
-| P2B | Reconciliation decision, Prisma schema, first migration, RLS and isolation tests | Not started |
+| P2B.1-2 | CI, read-only Supabase preflight | CI complete; preflight blocked on owner access |
+| P2B.2R | Old server commit `db1b2f3` superseded by the owner | Complete |
+| P2B | Read-only preflight, Prisma schema, first migration, RLS and isolation tests | Not started |
 | P2C | Authentication, protected routes, demo and real mode | Not started |
 | P2D | Server-backed records and audit history | Not started |
 | P2E | Private file storage | Not started |
@@ -89,7 +90,6 @@ Design, blockers and owner decisions: `docs/backend/implementation-plan.md`.
 - MT5 CSV compatibility.
 - Imported trade correction and audit history.
 - Financial rounding policy (half-cent averages differ from V13 by 1 cent).
-- Repository reconciliation with the server commit `db1b2f3`.
 - Production authentication and persistence.
 
 These gates still apply when that work begins:
@@ -98,5 +98,5 @@ These gates still apply when that work begins:
 - No migration, remote database access, broker connection or deployment without owner authorization.
 - The financial integrity and security rules in `CLAUDE.md`.
 
-The earlier backend roadmap (server commit `db1b2f3`) is not in this clone. Its requirements remain in force; reconcile
-this file with it when it is recovered, rather than replacing it. The search and the way to recover it: `docs/backend/implementation-plan.md`.
+This file is the only roadmap. The earlier one (server commit `db1b2f3`) was superseded by the owner on 2026-12-21, never recovered or inspected.
+Historical record: `docs/backend/implementation-plan.md`.

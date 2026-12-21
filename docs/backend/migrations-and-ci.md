@@ -30,8 +30,9 @@ Prisma 7 specifics:
 | Preview | Separate project, seeded with synthetic data | `migrate deploy` from CI |
 | Production | Approved project `sojvleebwyeuzuskeufw` | `migrate deploy`, started by the owner, after a verified backup |
 
-Before the first production migration, inspect that project read-only for existing tables and a `_prisma_migrations` table. Work from the missing
-server commit may already have been applied there. If so, baseline from it instead of starting a second history.
+Before the first production migration, inspect that project read-only for existing tables and a `_prisma_migrations` table. Work from the
+superseded commit `db1b2f3` may already have been applied there. If tables or a history exist, stop and report them: the owner decides between
+a baseline and a clean start. Never start a second history or drop anything unasked.
 
 Test helpers refuse any database that lacks a marker row created by the test setup, and any address containing the production reference.
 

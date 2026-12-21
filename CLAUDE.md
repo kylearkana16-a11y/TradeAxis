@@ -198,7 +198,9 @@ Design: docs/backend/. These rules are permanent.
 14. Prisma Migrate is the only migration history.
 15. MT5 integration is read-only. No trade function, no trading password.
 16. No deployment and no production migration without explicit authorization.
-17. No migration file until `db1b2f3` is settled and the approved Supabase project is inspected read-only.
+17. No migration until the approved Supabase project is inspected read-only and an isolated development database exists.
+18. `main` on GitHub is the only source of truth. The old Manus server workspace and its commit `db1b2f3` are superseded by the owner:
+    never try to recover them.
 
 ## Git and Release Rules
 
