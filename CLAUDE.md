@@ -198,6 +198,7 @@ Design: docs/backend/. These rules are permanent.
 14. Prisma Migrate is the only migration history.
 15. MT5 integration is read-only. No trade function, no trading password.
 16. No deployment and no production migration without explicit authorization.
+17. No migration file until `db1b2f3` is settled and the approved Supabase project is inspected read-only.
 
 ## Git and Release Rules
 
@@ -210,7 +211,9 @@ Design: docs/backend/. These rules are permanent.
 - Update roadmap and progress status after every phase.
 - A validated phase that the owner authorized is pushed and merged
   through a GitHub pull request without asking again.
-- Merge only when every check passed on the head commit.
+- Merge only when every check passed on the head commit. GitHub cannot enforce this on the current plan, so verify the
+  CI run (`.github/workflows/ci.yml`) with `gh pr checks`. Never merge a failed, cancelled or unfinished run.
+- CI holds no secret, never deploys and never touches a database. Keep one Playwright worker and no retries.
 - Never push directly to main, force push or bypass a check.
 - Never deploy without owner approval.
 - A completed phase requires a clean working tree.

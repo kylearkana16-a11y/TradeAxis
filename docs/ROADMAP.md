@@ -72,7 +72,8 @@ Design, blockers and owner decisions: `docs/backend/implementation-plan.md`.
 | Phase | Scope | Status |
 | --- | --- | --- |
 | P2A | Backend audit, architecture, schema, security, precision, migration, MT5 and CI plans | Complete, awaiting owner review |
-| P2B | Reconciliation decision, CI, Prisma schema, first migration, RLS and isolation tests | Not started |
+| P2B.1-2 | CI, server commit recovery, read-only Supabase preflight | CI complete; recovery and preflight blocked on owner access |
+| P2B | Reconciliation decision, Prisma schema, first migration, RLS and isolation tests | Not started |
 | P2C | Authentication, protected routes, demo and real mode | Not started |
 | P2D | Server-backed records and audit history | Not started |
 | P2E | Private file storage | Not started |
