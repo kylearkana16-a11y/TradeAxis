@@ -76,7 +76,7 @@ Design, blockers and owner decisions: `docs/backend/implementation-plan.md`.
 | P2B.2R | Old server commit `db1b2f3` superseded by the owner | Complete |
 | P2B.2R-FIX | Official Supabase project corrected and inspected read-only | Project verified, no app tables; policy and role check open |
 | P2B.3 | Prisma schema, first migration, RLS, isolation tests, backup procedure | Complete; first migration applied to the official project on 2026-12-21 |
-| P2C | Authentication, protected routes, demo and personal mode | Built and tested; recovery links repaired in P2C-R; the owner's first real sign-in is open |
+| P2C | Authentication, protected routes, demo and personal mode | Built and tested; recovery links repaired in P2C-R and P2C-R2; Gmail SMTP and the owner's first real sign-in are open |
 | P2D | Server-backed records and audit history | Not started |
 | P2E | Private file storage | Not started |
 | P2F | Performance with large workspaces | Not started |

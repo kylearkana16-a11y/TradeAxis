@@ -6,17 +6,23 @@ import { serverAuthClient } from "@/server/auth-client";
 import { verifiedViewer } from "@/server/session";
 
 /**
- * Where the links in emails arrive, after Supabase has checked and used up their token. The code in the address works once, and only in
- * the browser that asked for the message. The destinations are fixed, so a crafted link cannot send the owner elsewhere.
+ * Where the links in emails arrive. Supabase's own links bring a code that works once, and only in the browser that asked. TradeAxis's
+ * recovery email brings the one-time token itself, which works in any browser that reaches this server: mail often opens in another one.
+ * The destinations are fixed, so a crafted link cannot send the owner elsewhere.
  */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ kind: string }> }) {
   const { kind } = await params;
   if (!PERSONAL || !["callback", "recovery"].includes(kind)) notFound();
   const code = request.nextUrl.searchParams.get("code");
+  const token = kind === "recovery" ? request.nextUrl.searchParams.get("token_hash") : null;
   const client = await serverAuthClient();
-  const error = code ? (await client.auth.exchangeCodeForSession(code)).error : null;
-  if (!code || error) {
-    // Only a cause from Supabase's client is logged. The address holds the code and is open to anyone.
+  const error = token
+    ? (await client.auth.verifyOtp({ type: "recovery", token_hash: token })).error
+    : code
+      ? (await client.auth.exchangeCodeForSession(code)).error
+      : null;
+  if ((!token && !code) || error) {
+    // Only a cause from Supabase's client is logged. The address holds the secret and is open to anyone.
     console.error(`auth: ${kind} link refused (${error ? (error.code ?? error.status ?? error.name) : "no code"})`);
     redirect(`${kind === "recovery" ? "/forgot-password" : "/login"}?notice=${linkProblem(error?.code)}`);
   }

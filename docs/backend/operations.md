@@ -25,7 +25,7 @@ and the host name. `DIRECT_URL` for the Prisma CLI only encrypts (`sslmode=requi
 
 1. `npm run db:app-role`, once.
 2. `npm run owner:create` asks for the owner's address. It must belong to a member of the Supabase organization, or no email arrives.
-3. `npm run build && npm run start`, open http://localhost:3000, choose "Forgot password?" and follow the emailed link in the same browser.
+3. `npm run build && npm run start`, open http://localhost:3000, choose "Forgot password?" and follow the emailed link in the same browser profile.
    Ask once, on this computer, and open the newest email. If none arrives, read the server's output for `auth:` lines and wait an hour.
 4. The browser suite needs the demo: `NEXT_PUBLIC_APP_MODE=demo npm run build`, then `npm run test:e2e`.
 

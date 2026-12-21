@@ -8,7 +8,7 @@ The restricted role, grants, policies and isolation tests exist since P2B.3, aut
 | --- | --- |
 | Register | Closed in Supabase itself. `npm run owner:create` creates the one account, without a password. The first recovery link confirms its address and sets the password. Profile and workspace are created on the first verified visit, in one transaction that can safely repeat (`src/server/dal/workspace.ts`) |
 | Sign in, sign out | Server Actions through `@supabase/ssr`, with httpOnly cookies. By password, or by an emailed code or link. Sign-out then loads the login page anew, which clears memory. An emailed code replaces the password; it is not a second factor |
-| Password recovery | Emailed link → `/auth/recovery` → new password → every session ended → sign in. Works once, for an hour, in the browser that asked. Needs a recent emailed link or code (`amr` claim), so an open session alone cannot change the password. The answer never reveals whether an email exists |
+| Password recovery | Emailed link → `/auth/recovery` → new password → every session ended → sign in. Works once, for an hour. Needs a recent emailed link or code (`amr` claim), so an open session alone cannot change the password. The answer never reveals whether an email exists |
 | Session | `src/proxy.ts` refreshes it and calls `getClaims()`. A new client per request, never a shared one |
 | Protected routes | `src/proxy.ts` checks every request, prefetches included; the `(workspace)` layout and every data function call `requireUser()`. Only the owner's id, issuer and role are accepted. Redirects after sign-in are fixed |
 | User deletion and email change | Require a recent sign-in |
@@ -26,15 +26,30 @@ asking Supabase. The session cookies are httpOnly, so the browser client (`src/l
 - The project is on the free plan and was created after 2026-06-03, so Supabase refuses custom templates until custom SMTP is set. The branded
   templates wait in `supabase/templates/`, and CI tests them. Until then Supabase's own texts are sent. They may hold only a link, without a
   code; every flow works with the link.
-- With custom SMTP (Resend, for example): set it in the dashboard, append `supabase/templates.toml` to `config.toml`, review and push.
+- Supabase's own link works only in the browser profile that asked. The branded recovery link carries the one-time token instead
+  (`token_hash`) and works in any browser on this computer, because the owner's mail opened elsewhere twice. Anyone who reads that email
+  and reaches this server could therefore use the link; until the app has a public address, that means this computer or its network.
+  Before a public address, put a button between the link and its use: mail scanners open links.
 
 - The page never shows that Supabase refused a message, because it refuses only for a known address. The server log does:
   `auth: recovery message not sent (over_email_send_rate_limit)`. A refused link is logged there too, without its code.
 - Supabase checks a link against the account's latest request, even a refused one. A later request from another browser therefore breaks a link.
 - Links return to `localhost`, so a personal build redirects 127.0.0.1 there.
-- If 2 messages an hour become too few, the free choice without a domain is Gmail's own SMTP, after the owner's approval: turn on 2-Step
-  Verification, create an app password, and enter it in the dashboard under Authentication > Emails > SMTP Settings (host `smtp.gmail.com`,
-  port 465, user and sender = the Gmail address). Never put the app password in this repository. With an own domain, prefer Resend.
+
+### Gmail SMTP
+
+Approved by the owner on 2026-12-21; free. The owner enters the app password in the dashboard and nowhere else.
+
+1. Google account: turn on 2-Step Verification, then create an app password at https://myaccount.google.com/apppasswords. It is shown once.
+   The page is missing for accounts with only security keys, Advanced Protection, or an organization that blocks it.
+2. https://supabase.com/dashboard/project/srrkstlurqsajqsikcwm/auth/smtp: turn on custom SMTP. Host `smtp.gmail.com`, port `587`
+   (STARTTLS), username and sender address = the full Gmail address, sender name `TradeAxis`, password = the app password without spaces.
+3. Authentication > Rate Limits: 10 emails an hour. Supabase sets 30 when SMTP is turned on. Keep 60 seconds between messages to one address.
+4. Append `supabase/templates.toml` to `config.toml`, run `supabase config push`, and read the differences first: SMTP must stay as it is.
+5. Changing the Google password revokes the app password. Email then stops until a new one is entered.
+
+Sources: [custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp), [rate limits](https://supabase.com/docs/guides/auth/rate-limits),
+[Google app passwords](https://support.google.com/accounts/answer/185833).
 
 ## Two authorization layers
 

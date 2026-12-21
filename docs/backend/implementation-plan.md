@@ -102,7 +102,7 @@ Each phase starts only when the owner authorizes it.
 | --- | --- | --- |
 | Paid backups | Manual backups are documented; decide on daily backups once real records matter | P2D |
 | Enforced checks | A GitHub plan with branch protection for private repositories | Open |
-| Branded emails | Need custom SMTP or a paid plan; deferred | Later |
+| Branded emails | Gmail SMTP approved on 2026-12-21; the owner enters the app password (`security.md`) | Before P2D |
 | Rounding rule (`financial-precision.md`) | Half away from zero everywhere | P2D |
 | Archiving strategies (`docs/strategy-lifecycle.md`) | Archive; delete only when never used | P2D |
 | Audit detail after permanent deletion | Keep ids and counts only | P2D |
@@ -127,6 +127,17 @@ page said that a message was on its way. Site URL and redirect list are correct.
 - Fixed: 127.0.0.1 and localhost had separate cookies; refused links gave
   one vague reason and no log line; the notice claimed a delivery.
 
+## P2C-R2: Gmail SMTP, 2026-12-21
+
+Read-only findings on the official project and in the app's log:
+
+- A second message was sent at 14:51:47 UTC. Its link was opened 15 seconds later and refused with `bad_code_verifier`. The next request, at
+  14:52:41, was refused with `over_email_send_rate_limit`. Still one account, no password, no session, no workspace row.
+- So there are two causes. The hourly limit needs Gmail SMTP. The refused link means that the browser held the secret of another request:
+  most likely another browser or Chrome profile than the one that asked. Not proven, but the same flow passes in CI within one browser.
+- Changed: the branded recovery link works in any browser on this computer. It needs Gmail SMTP before Supabase accepts the template.
+- Not done: SMTP, the limit of 10 an hour, the templates, and the owner's real reset, sign-in and sign-out.
+
 ## Exact next task
 
-The owner's first sign-in ("Personal workspace on this computer" in `operations.md`). Then P2D, after owner authorization.
+Gmail SMTP (`security.md`), then the owner's first sign-in ("Personal workspace on this computer" in `operations.md`). Then P2D, after owner authorization.
