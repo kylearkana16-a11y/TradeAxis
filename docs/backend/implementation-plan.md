@@ -1,6 +1,6 @@
 # Backend plan and progress
 
-- **Phase:** P2B.3, database foundation: Prisma schema, first migration, security, tests and CI. State of the official project: "Migration readiness".
+- **Phase:** P2B.3, database foundation: Prisma schema, first migration, security, tests and CI. Complete: applied to the official project on 2026-12-21.
 - **Before it:** P2B.2R-FIX, official Supabase project corrected and verified. Complete. P2B.2R, old server commit superseded. Complete. P2B.1-2, CI. Complete. P2A, architecture and audit. Documentation only. Complete.
 - **Frontend baseline:** `31e7cc2a3892341d3d6caca21801587690d3634e` on `main`.
 - **Documents:** `architecture.md`, `database-schema.md` (with the entity diagram and data mapping), `financial-precision.md`, `security.md`,
@@ -41,13 +41,11 @@ Read on 2026-12-21 through the Supabase Management API, with the CLI account of 
 Compared with `database-schema.md`: 0 of the 22 proposed tables exist (earlier text said 23, a miscount), and nothing found conflicts with them. The first migration can start
 clean, without a baseline.
 
-Still open, because the API does not show it:
+Completed on 2026-12-21 in a read-only transaction, just before the first migration: no policy, custom role, extra schema, Auth user, bucket or
+stored object. `public` held only Supabase's own `rls_auto_enable`, an event trigger that turns on row level security for new tables in
+`public`. Supabase also grants browser roles full rights on every new table in `public`, so application tables never go there.
 
-- Policies on `storage.objects`, custom roles and grants. No app table exists, so no app-table policy can exist.
-- Schemas with a name other than those above, and the number of Auth users.
-
-The CLI needs a direct database connection for these. Without a database password it creates a temporary login role on the server, so it was
-not used in a read-only phase. The owner can instead run this in the project's SQL editor; it only reads:
+The query, for later checks; it only reads:
 
 ```sql
 select 'schema' as kind, nspname::text as name from pg_namespace where nspname !~ '^pg_'
@@ -73,8 +71,8 @@ databases.
 | --- | --- |
 | First migration `20261221000000_initial_schema` | Written and reviewed; deployed from empty on local PostgreSQL 17.12 |
 | Schema, isolation and rule tests | 105 passed locally; CI runs them on Supabase's PostgreSQL |
-| Rest of the preflight on the official project | Open: needs the database password in `DIRECT_URL`, or the query above in the SQL editor |
-| Migration of the official project | Authorized for this phase, **not applied**. Steps: `operations.md` |
+| Rest of the preflight on the official project | Done, 2026-12-21 |
+| Migration of the official project | Applied, 2026-12-21. Tables, keys, checks, indexes, policies and grants match the migration; all tables are empty |
 | Login for `tradeaxis_app` | The owner sets its password, before P2C |
 
 ## Sequence
@@ -117,4 +115,4 @@ Each phase starts only when the owner authorizes it.
 
 ## Exact next task
 
-Finish the preflight of the official project and apply the first migration (`operations.md`). Then P2C, after owner authorization.
+P2C, after owner authorization. First the owner's choice on registration, and a login for `tradeaxis_app` (`operations.md`).

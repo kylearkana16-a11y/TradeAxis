@@ -75,7 +75,7 @@ Design, blockers and owner decisions: `docs/backend/implementation-plan.md`.
 | P2B.1-2 | CI, read-only Supabase preflight | CI complete; preflight continued in P2B.2R-FIX |
 | P2B.2R | Old server commit `db1b2f3` superseded by the owner | Complete |
 | P2B.2R-FIX | Official Supabase project corrected and inspected read-only | Project verified, no app tables; policy and role check open |
-| P2B.3 | Prisma schema, first migration, RLS, isolation tests, backup procedure | Built and tested on disposable databases; the official project is not migrated yet |
+| P2B.3 | Prisma schema, first migration, RLS, isolation tests, backup procedure | Complete; first migration applied to the official project on 2026-12-21 |
 | P2C | Authentication, protected routes, demo and real mode | Not started |
 | P2D | Server-backed records and audit history | Not started |
 | P2E | Private file storage | Not started |
