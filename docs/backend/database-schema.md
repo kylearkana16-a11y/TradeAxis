@@ -1,6 +1,6 @@
 # Database schema
 
-Proposal for P2B. No migration exists. Field sources: `src/lib/domain/types.ts`. Precision: `financial-precision.md`. Policies: `security.md`.
+Built in P2B.3: `prisma/schema.prisma` and the first migration hold these 22 tables. Field sources: `src/lib/domain/types.ts`. Precision: `financial-precision.md`. Policies: `security.md`.
 
 ## Entity relationships
 
@@ -48,6 +48,9 @@ erDiagram
 - Every table except `user_profiles` and `workspaces` has `workspace_id not null`. Parents have `unique (workspace_id, id)` and children use
   **composite foreign keys** `(workspace_id, parent_id)`, so the database refuses a link between two workspaces.
 - Instants are `timestamptz` in UTC. `date` columns are reporting days in Asia/Manila, as the engine expects.
+- Closed lists of values are text with a CHECK, spelled as in `types.ts`.
+- Foreign keys between two records of one account (import row, deal or trade to its source) are checked at commit, so one delete can cascade.
+- `user_profiles.id` has no foreign key to `auth.users`: Prisma cannot manage a key into another owner's schema. P2C creates and checks it.
 - Normalized keys (`server_key`, `name_key`) are real columns, because Prisma cannot model an index on an expression.
 
 ## Tables
@@ -57,7 +60,7 @@ erDiagram
 | Table | Main fields beyond the conventions | Unique and check rules |
 | --- | --- | --- |
 | `user_profiles` | `id` = Supabase user id; name, display_name, bio, country, style, timezone, photo_file_id? | Email comes from Auth and is not copied |
-| `workspaces` | owner_id, name, base_currency, reporting_timezone, revision | base_currency `USD`, timezone `Asia/Manila` for now |
+| `workspaces` | owner_id, name, base_currency, reporting_timezone, revision, is_test | base_currency `USD`, timezone `Asia/Manila` for now |
 | `prop_firms` | name, name_key, code | (workspace, name_key) |
 | `accounts` | prop_firm_id?, provider_name, broker, label, code, type, status, size?, login, server, server_key, platform, opened_on?, opening_balance?, archived_at? | (workspace, server_key, login). `size` > 0 and required for prop, null for live |
 | `account_snapshots` | observed_at, balance, equity?, margin?, free_margin?, margin_level?, source | (account, observed_at, source) |

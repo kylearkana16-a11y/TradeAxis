@@ -1,10 +1,10 @@
 # Backend plan and progress
 
-- **Phase:** P2B.2R-FIX, official Supabase project corrected and verified. Two checks stay open (see "Supabase preflight").
-- **Before it:** P2B.2R, old server commit superseded. Complete. P2B.1-2, CI. Complete. P2A, architecture and audit. Documentation only. Complete.
+- **Phase:** P2B.3, database foundation: Prisma schema, first migration, security, tests and CI. State of the official project: "Migration readiness".
+- **Before it:** P2B.2R-FIX, official Supabase project corrected and verified. Complete. P2B.2R, old server commit superseded. Complete. P2B.1-2, CI. Complete. P2A, architecture and audit. Documentation only. Complete.
 - **Frontend baseline:** `31e7cc2a3892341d3d6caca21801587690d3634e` on `main`.
 - **Documents:** `architecture.md`, `database-schema.md` (with the entity diagram and data mapping), `financial-precision.md`, `security.md`,
-  `migrations-and-ci.md`, `mt5-integration.md`.
+  `migrations-and-ci.md`, `operations.md`, `mt5-integration.md`.
 
 ## Source of truth
 
@@ -38,7 +38,7 @@ Read on 2026-12-21 through the Supabase Management API, with the CLI account of 
 | Edge functions, preview branches | None |
 | Backups | None listed; point-in-time recovery is off |
 
-Compared with `database-schema.md`: 0 of the 23 proposed tables exist, and nothing found conflicts with them. The first migration can start
+Compared with `database-schema.md`: 0 of the 22 proposed tables exist (earlier text said 23, a miscount), and nothing found conflicts with them. The first migration can start
 clean, without a baseline.
 
 Still open, because the API does not show it:
@@ -64,25 +64,18 @@ order by 1, 2;
 The owner replaced this project on 2026-12-21. Never inspect, link, query or migrate it. It was never opened: the CLI account did not list it,
 so its contents are unknown.
 
-## Migration readiness: not ready
+## Migration readiness
 
-| Prerequisite | State |
+One remote project is used (owner decision, 2026-12-21). A separate development project is not required; destructive tests run on local or CI
+databases.
+
+| Step | State |
 | --- | --- |
-| CI validates every pull request | Done |
-| `db1b2f3` settled | Done, superseded by the owner |
-| Official project inspected read-only | Mostly done; storage policies, roles and other schema names open |
-| Isolated development database, as described below | Open, not available |
-| `database` CI job on a disposable Supabase stack | Comes with the first migration |
-
-### Development database requirements
-
-- A separate Supabase project, never a schema or branch inside `srrkstlurqsajqsikcwm`. PostgreSQL 17 in eu-west-1, like that project.
-- Synthetic data only. It holds no copy of real records and may be reset at any time.
-- Supabase Auth and Storage enabled, because plain PostgreSQL cannot test the sessions, storage policies or pooler.
-- Two connections: direct for Prisma Migrate, pooled for the app as `tradeaxis_app` (`security.md`). Prisma also needs a shadow database.
-- Its own credentials, in an untracked `.env` file. The marker row and the production-address refusal of `migrations-and-ci.md` apply.
-- Recommended: a project named `TradeAxis Dev` on the free plan, if the organization still has a free slot. The CLI account could not read the plan.
-- The owner creates it, since a project can add cost. No paid project without owner approval. CI needs none: it starts a disposable stack for each run.
+| First migration `20261221000000_initial_schema` | Written and reviewed; deployed from empty on local PostgreSQL 17.12 |
+| Schema, isolation and rule tests | 105 passed locally; CI runs them on Supabase's PostgreSQL |
+| Rest of the preflight on the official project | Open: needs the database password in `DIRECT_URL`, or the query above in the SQL editor |
+| Migration of the official project | Authorized for this phase, **not applied**. Steps: `operations.md` |
+| Login for `tradeaxis_app` | The owner sets its password, before P2C |
 
 ## Sequence
 
@@ -91,7 +84,7 @@ so its contents are unknown.
 | P2B.1-2 | CI and read-only preflight | CI done; preflight continued in P2B.2R-FIX |
 | P2B.2R | Old server commit superseded | Done |
 | P2B.2R-FIX | Official project corrected and inspected | Done, except the open checks above |
-| P2B | Rest of the read-only preflight, exact dependencies, Prisma schema, first migration, RLS, isolation tests. Disposable databases only | Deploys from empty; every table passes the A/B tests |
+| P2B.3 | Rest of the read-only preflight, exact dependencies, Prisma schema, first migration, RLS, isolation tests | Deploys from empty; every table passes the A/B tests |
 | P2C | Authentication, protected routes, demo and real mode, `today` from the source | All existing browser tests pass in demo mode; real mode starts empty |
 | P2D | Server-backed accounts, trades, ledger, settlements, strategies, goals, journal, audit | Engine results equal the in-memory results; deletion and conflict tests pass |
 | P2E | Private files | Cross-user file tests and cleanup pass |
@@ -106,9 +99,8 @@ Each phase starts only when the owner authorizes it.
 
 | Decision | Recommendation | Needed by |
 | --- | --- | --- |
-| Open preflight checks | Run the query in "Supabase preflight" and share the result | P2B |
-| Development database | A separate Supabase project that meets the requirements above | P2B |
-| Enforced checks | A GitHub plan with branch protection for private repositories | P2B |
+| Paid backups | Manual backups are documented; decide on daily backups once real records matter | P2D |
+| Enforced checks | A GitHub plan with branch protection for private repositories | Open |
 | Registration | Invitation only until production is approved | P2C |
 | Rounding rule (`financial-precision.md`) | Half away from zero everywhere | P2D |
 | Archiving strategies (`docs/strategy-lifecycle.md`) | Archive; delete only when never used | P2D |
@@ -120,10 +112,9 @@ Each phase starts only when the owner authorizes it.
 
 - Verified: the repository audit, npm versions, rounding results on Node 24, and the GitHub plan limits.
 - From documentation and search summaries, not tested here: Supabase session, storage and RLS behavior, and Prisma 7 configuration.
-- To test first in P2B: `set_config` with Prisma transactions through the Supabase pooler, storage policies calling `app` functions, and
-  Prisma's drift check with the hand-written SQL.
+- Verified in P2B.3 on local PostgreSQL 17: `set_config` in Prisma transactions, and Prisma's drift check beside the hand-written SQL.
+- Still to test: the same through the Supabase transaction pooler (P2C), and storage policies calling `app` functions (P2E).
 
 ## Exact next task
 
-The owner runs the preflight query and creates the development project. The Prisma schema
-follows only after both, and only after owner authorization.
+Finish the preflight of the official project and apply the first migration (`operations.md`). Then P2C, after owner authorization.

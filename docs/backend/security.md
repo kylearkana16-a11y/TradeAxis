@@ -1,6 +1,6 @@
 # Authentication, authorization and private files
 
-Plan only. No user, policy or bucket has been created.
+The restricted role, grants, policies and isolation tests exist since P2B.3. Authentication (P2C) and file storage (P2E) are still plans.
 
 ## Authentication
 

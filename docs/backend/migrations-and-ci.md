@@ -1,6 +1,6 @@
 # Prisma migrations and CI
 
-CI runs from `.github/workflows/ci.yml`. There is no Prisma schema or migration yet.
+CI runs from `.github/workflows/ci.yml`. Commands, backup and recovery: `operations.md`.
 
 ## Migration authority
 
@@ -15,6 +15,8 @@ edits, no `supabase/migrations`, no `prisma db push` outside a disposable databa
 Prisma 7 specifics:
 
 - URLs live in `prisma.config.ts`, not the schema. Its `url` is the **direct** connection for the CLI. The app passes the pooled URL to `PrismaPg`.
+- The history table is `app._prisma_migrations`, set by `prisma/guard.ts`. In `public` the Supabase Data API could expose it.
+- `migrate diff --from-empty` prints nothing, without an error, when no `DIRECT_URL` is set.
 - Since 7.10 new projects may use `prisma7.config.ts`, which wins when both exist. Keep exactly one.
 - The shadow database may lack Supabase's `auth` and `storage` schemas. Migrations therefore do not reference `auth.users`, and storage policies
   run only when `storage.objects` exists. A CI check on a Supabase stack proves that they were really created.
@@ -25,16 +27,17 @@ Prisma 7 specifics:
 
 | Environment | Database | Migrations |
 | --- | --- | --- |
-| Local | A separate Supabase development project, or PostgreSQL in WSL. The full local stack needs Docker and is heavy for this 8 GB PC | `migrate dev` |
-| Test | Disposable Supabase stack on the CI runner, new for each run | `migrate deploy` on empty |
-| Preview | Separate project, seeded with synthetic data | `migrate deploy` from CI |
-| Production | Official project `srrkstlurqsajqsikcwm` | `migrate deploy`, started by the owner, after a verified backup |
+| Local | A disposable PostgreSQL 17 server on this PC. The full Supabase stack needs Docker and is heavy for 8 GB | `migrate dev` |
+| Test | Disposable Supabase PostgreSQL on the CI runner, new for each run | `migrate deploy` on empty |
+| Official | `srrkstlurqsajqsikcwm`, the only remote project: development, testing and personal use | Reviewed, additive `migrate deploy` with owner authorization, after a backup |
+
+The owner decided on 2026-12-21 to use one remote project. Separate staging and production projects stay possible later: only the settings change.
 
 Before the first production migration, inspect that project read-only again for existing tables and a `_prisma_migrations` table. On 2026-12-21
 it had neither (`implementation-plan.md`). If tables or a history exist, stop and report them: the owner decides between
 a baseline and a clean start. Never start a second history or drop anything unasked.
 
-Test helpers refuse any database that lacks a marker row created by the test setup, and any address containing the production reference.
+Database tests refuse every server that is not local, and create and drop a database of their own.
 
 ## GitHub Actions
 
@@ -44,8 +47,8 @@ Test helpers refuse any database that lacks a marker row created by the test set
 | `unit` | Vitest, including reconciliation and import duplicates | Active |
 | `build` | Production build | Active |
 | `e2e` | Playwright on that build, installed Chrome, three machines with **one worker** each | Active |
-| Secret scan, client bundle checks | Before the first secret or server module exists | P2B |
-| `database` | Supabase stack, deploy from empty, drift check, catalog and RLS tests | P2B, with the first migration |
+| Secret scan, client bundle checks | In `static` and `build` | Active |
+| `database` | Supabase's PostgreSQL image, deploy from empty, drift, catalog, RLS and rule tests, dump and restore | Active |
 | `auth` | Register, sign in, recovery, expiry, A/B isolation through the app | P2C |
 
 - `e2e` reuses the output of `build`. It may be split across separate machines, never into more workers on one. The full suite is the sum of

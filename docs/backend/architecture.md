@@ -1,6 +1,6 @@
 # Backend architecture
 
-Status: approved stack, proposed design (P2A). Nothing here is built. Sequence, blockers and owner decisions: `implementation-plan.md`.
+Status: approved design (P2A). The database and `src/server/db.ts` are built (P2B.3); pages do not use them yet. Sequence, blockers and owner decisions: `implementation-plan.md`.
 
 ## Principles
 
@@ -8,7 +8,7 @@ Status: approved stack, proposed design (P2A). Nothing here is built. Sequence, 
    supplies the records they already accept.
 2. One calculation engine. SQL stores, filters and checks records. It never re-implements a metric.
 3. Every read and write is authorized on the server, then checked again by RLS.
-4. Demo records and real records never share a database, a store or a session.
+4. Demo records and real records never share a workspace, a store or a session. They share the one remote project (owner decision, 2026-12-21).
 
 ## Request flow
 
