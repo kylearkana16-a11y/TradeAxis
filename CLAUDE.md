@@ -166,8 +166,9 @@ V13 stays in docs/design for phases not yet modernized.
 
 - Supabase PostgreSQL and Supabase Auth.
 - Prisma is the sole migration authority.
-- Official Supabase project (the only one):
-  srrkstlurqsajqsikcwm
+- One remote Supabase project during personal use, official and only: srrkstlurqsajqsikcwm
+  No separate or paid development project is required. Staging and production may be split later.
+- Only reviewed, non-destructive migrations reach it. Never reset, truncate, `db push` or drop there.
   The earlier project is retired: never inspect, link or query it.
 - Never expose credentials or secrets.
 - Never use real financial records as test fixtures.
@@ -195,12 +196,13 @@ Design: docs/backend/. These rules are permanent.
 10. Imports and transactions are idempotent through database constraints, not only through a preview.
 11. Keep an audit history of corrections, imports and deletions.
 12. Files stay private: private bucket, access check, short-lived signed URLs.
-13. Never run destructive tests against production.
+13. Never run destructive or automated tests against the official project: they use a local or CI database (`npm run test:db`).
+    Synthetic records there live in a workspace with `is_test`, and cleanup targets only that named workspace.
 14. Prisma Migrate is the only migration history.
 15. MT5 integration is read-only. No trade function, no trading password.
 16. No deployment and no production migration without explicit authorization.
-17. No migration until the official Supabase project is inspected read-only (docs/backend/implementation-plan.md lists what is still open)
-    and an isolated development database exists.
+17. Before each migration of the official project: read-only inspection, a backup, a green CI run and the checked address
+    (docs/backend/operations.md). Server code reaches the database only through `withUser` in `src/server/db.ts`.
 18. `main` on GitHub is the only source of truth. The old Manus server workspace and its commit `db1b2f3` are superseded by the owner:
     never try to recover them.
 
@@ -217,7 +219,7 @@ Design: docs/backend/. These rules are permanent.
   through a GitHub pull request without asking again.
 - Merge only when every check passed on the head commit. GitHub cannot enforce this on the current plan, so verify the
   CI run (`.github/workflows/ci.yml`) with `gh pr checks`. Never merge a failed, cancelled or unfinished run.
-- CI holds no secret, never deploys and never touches a database. Keep one Playwright worker and no retries.
+- CI holds no secret, never deploys and touches only its own disposable database. Keep one Playwright worker and no retries.
 - Never push directly to main, force push or bypass a check.
 - Never deploy without owner approval.
 - A completed phase requires a clean working tree.

@@ -1,0 +1,571 @@
+// Tables of docs/backend/database-schema.md. Checks, functions, grants and row level security are SQL in prisma/migrations.
+// Closed sets of values are text with a CHECK constraint, so they stay identical to src/lib/domain/types.ts.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["app"]
+}
+
+/// `id` is the Supabase Auth user id. The email stays in Auth.
+model UserProfile {
+  id          String      @id @db.Uuid
+  name        String      @default("") @db.Text
+  displayName String      @default("") @map("display_name") @db.Text
+  bio         String      @default("") @db.Text
+  country     String      @default("") @db.Text
+  style       String      @default("") @db.Text
+  timezone    String      @default("Asia/Manila") @db.Text
+  photoFileId String?     @map("photo_file_id") @db.Uuid
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  photoFile   File?       @relation(fields: [photoFileId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  workspaces  Workspace[]
+
+  @@unique([photoFileId])
+  @@map("user_profiles")
+  @@schema("app")
+}
+
+/// `isTest` marks a workspace of synthetic records. It is set on creation and the app cannot change it.
+model Workspace {
+  id                 String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ownerId            String              @map("owner_id") @db.Uuid
+  name               String              @db.Text
+  baseCurrency       String              @default("USD") @map("base_currency") @db.Text
+  reportingTimezone  String              @default("Asia/Manila") @map("reporting_timezone") @db.Text
+  revision           Int                 @default(0) @db.Integer
+  isTest             Boolean             @default(false) @map("is_test") @db.Boolean
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  owner              UserProfile         @relation(fields: [ownerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  propFirms          PropFirm[]
+  accounts           Account[]
+  accountSnapshots   AccountSnapshot[]
+  accountConnections AccountConnection[]
+  syncRuns           SyncRun[]
+  trades             Trade[]
+  tradeDeals         TradeDeal[]
+  strategys          Strategy[]
+  strategyAccounts   StrategyAccount[]
+  strategyImages     StrategyImage[]
+  journalEntrys      JournalEntry[]
+  journalImages      JournalImage[]
+  ledgerEntrys       LedgerEntry[]
+  payoutSettlements  PayoutSettlement[]
+  goals              Goal[]
+  certificates       Certificate[]
+  files              File[]
+  importBatchs       ImportBatch[]
+  importRows         ImportRow[]
+  auditEvents        AuditEvent[]
+
+  @@index([ownerId])
+  @@map("workspaces")
+  @@schema("app")
+}
+
+model PropFirm {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  name        String    @db.Text
+  nameKey     String    @map("name_key") @db.Text
+  code        String    @default("") @db.Text
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  accounts    Account[]
+
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, nameKey])
+  @@map("prop_firms")
+  @@schema("app")
+}
+
+/// Prop funded, prop evaluation or personal live account. Amounts are USD.
+model Account {
+  id             String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId    String             @map("workspace_id") @db.Uuid
+  propFirmId     String?            @map("prop_firm_id") @db.Uuid
+  providerName   String             @map("provider_name") @db.Text
+  broker         String             @default("") @db.Text
+  label          String             @db.Text
+  code           String             @default("") @db.Text
+  type           String             @db.Text
+  status         String             @db.Text
+  size           Decimal?           @db.Decimal(20, 2)
+  login          String             @db.Text
+  server         String             @db.Text
+  serverKey      String             @map("server_key") @db.Text
+  platform       String             @default("MT5") @db.Text
+  openedOn       DateTime?          @map("opened_on") @db.Date
+  openingBalance Decimal?           @map("opening_balance") @db.Decimal(20, 2)
+  archivedAt     DateTime?          @map("archived_at") @db.Timestamptz(6)
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace      Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  propFirm       PropFirm?          @relation(fields: [workspaceId, propFirmId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict)
+  connection     AccountConnection?
+  snapshots      AccountSnapshot[]
+  trades         Trade[]
+  deals          TradeDeal[]
+  strategyPlans  StrategyAccount[]
+  ledgerEntries  LedgerEntry[]
+  goals          Goal[]
+  certificates   Certificate[]
+  importBatches  ImportBatch[]
+
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, serverKey, login])
+  @@index([workspaceId, propFirmId])
+  @@map("accounts")
+  @@schema("app")
+}
+
+model AccountConnection {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId     String    @map("workspace_id") @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  method          String    @db.Text
+  status          String    @default("never") @db.Text
+  brokerTimezone  String?   @map("broker_timezone") @db.Text
+  lastSuccessAt   DateTime? @map("last_success_at") @db.Timestamptz(6)
+  cursor          String?   @db.Text
+  ingestTokenHash String?   @map("ingest_token_hash") @db.Text
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  account         Account   @relation(fields: [workspaceId, accountId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
+  syncRuns        SyncRun[]
+
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, accountId])
+  @@map("account_connections")
+  @@schema("app")
+}
+
+model AccountSnapshot {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  accountId   String    @map("account_id") @db.Uuid
+  observedAt  DateTime  @map("observed_at") @db.Timestamptz(6)
+  balance     Decimal   @db.Decimal(20, 2)
+  equity      Decimal?  @db.Decimal(20, 2)
+  margin      Decimal?  @db.Decimal(20, 2)
+  freeMargin  Decimal?  @map("free_margin") @db.Decimal(20, 2)
+  marginLevel Decimal?  @map("margin_level") @db.Decimal(20, 2)
+  source      String    @db.Text
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  account     Account   @relation(fields: [workspaceId, accountId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([accountId, observedAt(sort: Desc), source])
+  @@index([workspaceId])
+  @@map("account_snapshots")
+  @@schema("app")
+}
+
+model SyncRun {
+  id           String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId  String            @map("workspace_id") @db.Uuid
+  connectionId String            @map("connection_id") @db.Uuid
+  startedAt    DateTime          @map("started_at") @db.Timestamptz(6)
+  finishedAt   DateTime?         @map("finished_at") @db.Timestamptz(6)
+  status       String            @db.Text
+  counts       Json              @default("{}") @db.JsonB
+  errorCode    String?           @map("error_code") @db.Text
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace    Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  connection   AccountConnection @relation(fields: [workspaceId, connectionId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([workspaceId, connectionId])
+  @@map("sync_runs")
+  @@schema("app")
+}
+
+/// `tradingDay` is the closing day in the reporting time zone. A correction never replaces `recordedNet`. Realized R is never stored.
+model Trade {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId    String         @map("workspace_id") @db.Uuid
+  accountId      String         @map("account_id") @db.Uuid
+  externalKey    String?        @map("external_key") @db.Text
+  ticket         String?        @db.Text
+  tradingDay     DateTime       @map("trading_day") @db.Date
+  openedAt       DateTime?      @map("opened_at") @db.Timestamptz(6)
+  closedAt       DateTime?      @map("closed_at") @db.Timestamptz(6)
+  sourceTimezone String?        @map("source_timezone") @db.Text
+  symbol         String         @db.Text
+  direction      String         @db.Text
+  entryPrice     Decimal?       @map("entry_price") @db.Decimal(20, 8)
+  exitPrice      Decimal?       @map("exit_price") @db.Decimal(20, 8)
+  stopLoss       Decimal?       @map("stop_loss") @db.Decimal(20, 8)
+  takeProfit     Decimal?       @map("take_profit") @db.Decimal(20, 8)
+  lots           Decimal?       @db.Decimal(18, 8)
+  pips           Decimal?       @db.Decimal(20, 8)
+  commission     Decimal?       @db.Decimal(20, 2)
+  swap           Decimal?       @db.Decimal(20, 2)
+  fees           Decimal?       @db.Decimal(20, 2)
+  recordedNet    Decimal        @map("recorded_net") @db.Decimal(20, 2)
+  correctedNet   Decimal?       @map("corrected_net") @db.Decimal(20, 2)
+  initialRisk    Decimal?       @map("initial_risk") @db.Decimal(20, 2)
+  plannedRr      Decimal?       @map("planned_rr") @db.Decimal(6, 2)
+  plannedRisk    Decimal?       @map("planned_risk") @db.Decimal(20, 2)
+  plannedReward  Decimal?       @map("planned_reward") @db.Decimal(20, 2)
+  strategyId     String?        @map("strategy_id") @db.Uuid
+  importBatchId  String?        @map("import_batch_id") @db.Uuid
+  voidedAt       DateTime?      @map("voided_at") @db.Timestamptz(6)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace      Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  account        Account        @relation(fields: [workspaceId, accountId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
+  strategy       Strategy?      @relation(fields: [workspaceId, strategyId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict)
+  importBatch    ImportBatch?   @relation(fields: [workspaceId, importBatchId], references: [workspaceId, id], onDelete: NoAction, onUpdate: NoAction)
+  journalEntry   JournalEntry?
+  journalImages  JournalImage[]
+  deals          TradeDeal[]
+  importRows     ImportRow[]
+
+  @@unique([workspaceId, id])
+  @@unique([accountId, externalKey])
+  @@index([workspaceId, tradingDay])
+  @@index([accountId, tradingDay])
+  @@index([strategyId])
+  @@index([importBatchId])
+  @@map("trades")
+  @@schema("app")
+}
+
+/// Broker values exactly as supplied. Only the link to a trade may change.
+model TradeDeal {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId    String    @map("workspace_id") @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  dealTicket     String    @map("deal_ticket") @db.Text
+  orderTicket    String?   @map("order_ticket") @db.Text
+  positionTicket String?   @map("position_ticket") @db.Text
+  type           String    @db.Text
+  entry          String?   @db.Text
+  executedAt     DateTime  @map("executed_at") @db.Timestamptz(6)
+  symbol         String?   @db.Text
+  volume         Decimal?  @db.Decimal(18, 8)
+  price          Decimal?  @db.Decimal(20, 8)
+  profit         Decimal   @db.Decimal(20, 8)
+  commission     Decimal   @db.Decimal(20, 8)
+  swap           Decimal   @db.Decimal(20, 8)
+  fee            Decimal   @db.Decimal(20, 8)
+  rawTime        String    @map("raw_time") @db.Text
+  tradeId        String?   @map("trade_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  account        Account   @relation(fields: [workspaceId, accountId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
+  trade          Trade?    @relation(fields: [workspaceId, tradeId], references: [workspaceId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([accountId, dealTicket])
+  @@index([workspaceId])
+  @@index([tradeId])
+  @@map("trade_deals")
+  @@schema("app")
+}
+
+model Strategy {
+  id          String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String            @map("workspace_id") @db.Uuid
+  name        String            @db.Text
+  nameKey     String            @map("name_key") @db.Text
+  description String            @default("") @db.Text
+  instruments String            @default("") @db.Text
+  timeframe   String            @default("") @db.Text
+  rr          String            @default("") @db.Text
+  target      String            @default("Custom") @db.Text
+  maxTrades   String            @default("") @map("max_trades") @db.Text
+  risk        String            @default("") @db.Text
+  breakEven   String            @default("") @map("break_even") @db.Text
+  entry       String            @default("") @db.Text
+  exit        String            @default("") @db.Text
+  session     String            @default("") @db.Text
+  archivedAt  DateTime?         @map("archived_at") @db.Timestamptz(6)
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace   Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  trades      Trade[]
+  plans       StrategyAccount[]
+  goals       Goal[]
+  images      StrategyImage[]
+
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, nameKey])
+  @@map("strategies")
+  @@schema("app")
+}
+
+/// A plan only. It never classifies a trade.
+model StrategyAccount {
+  workspaceId String    @map("workspace_id") @db.Uuid
+  strategyId  String    @map("strategy_id") @db.Uuid
+  accountId   String    @map("account_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  strategy    Strategy  @relation(fields: [workspaceId, strategyId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
+  account     Account   @relation(fields: [workspaceId, accountId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([strategyId, accountId])
+  @@index([workspaceId, accountId])
+  @@map("strategy_accounts")
+  @@schema("app")
+}
+
+model StrategyImage {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  strategyId  String    @map("strategy_id") @db.Uuid
+  fileId      String    @map("file_id") @db.Uuid
+  position    Int       @db.Integer
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  strategy    Strategy  @relation(fields: [workspaceId, strategyId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
+  file        File      @relation(fields: [workspaceId, fileId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([workspaceId, fileId])
+  @@index([workspaceId, strategyId])
+  @@map("strategy_images")
+  @@schema("app")
+}
+
+model JournalEntry {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  tradeId     String    @map("trade_id") @db.Uuid
+  notes       String    @default("") @db.Text
+  lesson      String    @default("") @db.Text
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  trade       Trade     @relation(fields: [workspaceId, tradeId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([workspaceId, tradeId])
+  @@map("journal_entries")
+  @@schema("app")
+}
+
+model JournalImage {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  tradeId     String    @map("trade_id") @db.Uuid
+  fileId      String    @map("file_id") @db.Uuid
+  position    Int       @db.Integer
+  category    String    @db.Text
+  source      String    @db.Text
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  trade       Trade     @relation(fields: [workspaceId, tradeId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
+  file        File      @relation(fields: [workspaceId, fileId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([workspaceId, fileId])
+  @@index([workspaceId, tradeId])
+  @@map("journal_images")
+  @@schema("app")
+}
+
+/// The only store of cash. Amounts are unsigned: the sign comes from `group` and `kind`.
+model LedgerEntry {
+  id            String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId   String            @map("workspace_id") @db.Uuid
+  accountId     String?           @map("account_id") @db.Uuid
+  group         String            @db.Text
+  kind          String            @db.Text
+  amount        Decimal           @db.Decimal(20, 2)
+  currency      String            @default("USD") @db.Text
+  entryDate     DateTime          @map("entry_date") @db.Date
+  status        String            @db.Text
+  description   String?           @db.Text
+  reference     String?           @db.Text
+  recurring     String?           @db.Text
+  deductibility String?           @db.Text
+  receiptFileId String?           @map("receipt_file_id") @db.Uuid
+  source        String            @db.Text
+  externalKey   String?           @map("external_key") @db.Text
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace     Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  account       Account?          @relation(fields: [workspaceId, accountId], references: [workspaceId, id], onDelete: NoAction, onUpdate: NoAction)
+  receiptFile   File?             @relation(fields: [workspaceId, receiptFileId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict)
+  settlement    PayoutSettlement? @relation("pending")
+  settles       PayoutSettlement? @relation("receipt")
+  importRows    ImportRow[]
+
+  @@unique([workspaceId, id])
+  @@unique([accountId, externalKey])
+  @@unique([workspaceId, receiptFileId])
+  @@index([workspaceId, entryDate])
+  @@index([accountId, entryDate])
+  @@map("ledger_entries")
+  @@schema("app")
+}
+
+model PayoutSettlement {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId    String       @map("workspace_id") @db.Uuid
+  pendingEntryId String       @map("pending_entry_id") @db.Uuid
+  receivedDate   DateTime     @map("received_date") @db.Date
+  receiptEntryId String?      @map("receipt_entry_id") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace      Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  pendingEntry   LedgerEntry  @relation("pending", fields: [workspaceId, pendingEntryId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
+  receiptEntry   LedgerEntry? @relation("receipt", fields: [workspaceId, receiptEntryId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([workspaceId, pendingEntryId])
+  @@unique([workspaceId, receiptEntryId])
+  @@map("payout_settlements")
+  @@schema("app")
+}
+
+/// Progress is always calculated, never stored.
+model Goal {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  kind        String    @db.Text
+  scopeType   String    @map("scope_type") @db.Text
+  accountId   String?   @map("account_id") @db.Uuid
+  strategyId  String?   @map("strategy_id") @db.Uuid
+  target      Decimal   @db.Decimal(20, 2)
+  fromDate    DateTime  @map("from_date") @db.Date
+  toDate      DateTime  @map("to_date") @db.Date
+  lossBasis   String?   @map("loss_basis") @db.Text
+  firmRule    Boolean   @default(false) @map("firm_rule") @db.Boolean
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  account     Account?  @relation(fields: [workspaceId, accountId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
+  strategy    Strategy? @relation(fields: [workspaceId, strategyId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([workspaceId, accountId])
+  @@index([workspaceId, strategyId])
+  @@map("goals")
+  @@schema("app")
+}
+
+model Certificate {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  accountId   String    @map("account_id") @db.Uuid
+  title       String    @db.Text
+  type        String    @db.Text
+  issuedOn    DateTime  @map("issued_on") @db.Date
+  notes       String    @default("") @db.Text
+  fileId      String    @map("file_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  account     Account   @relation(fields: [workspaceId, accountId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
+  file        File      @relation(fields: [workspaceId, fileId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([workspaceId, fileId])
+  @@index([workspaceId, accountId])
+  @@map("certificates")
+  @@schema("app")
+}
+
+/// Metadata only. The object lives in private storage under `objectKey`.
+model File {
+  id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId   String         @map("workspace_id") @db.Uuid
+  bucket        String         @default("workspace-files") @db.Text
+  objectKey     String         @map("object_key") @db.Text
+  purpose       String         @db.Text
+  originalName  String         @map("original_name") @db.Text
+  mime          String         @db.Text
+  byteSize      Int            @map("byte_size") @db.Integer
+  sha256        String?        @db.Text
+  status        String         @default("pending") @db.Text
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  profile       UserProfile?
+  ledgerEntry   LedgerEntry?
+  certificate   Certificate?
+  journalImage  JournalImage?
+  strategyImage StrategyImage?
+
+  @@unique([workspaceId, id])
+  @@unique([bucket, objectKey])
+  @@map("files")
+  @@schema("app")
+}
+
+model ImportBatch {
+  id             String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId    String      @map("workspace_id") @db.Uuid
+  accountId      String      @map("account_id") @db.Uuid
+  fileName       String      @map("file_name") @db.Text
+  fileSha256     String      @map("file_sha256") @db.Text
+  format         String      @db.Text
+  mapping        Json        @default("{}") @db.JsonB
+  sourceTimezone String?     @map("source_timezone") @db.Text
+  counts         Json        @default("{}") @db.JsonB
+  status         String      @default("review") @db.Text
+  confirmedAt    DateTime?   @map("confirmed_at") @db.Timestamptz(6)
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace      Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  account        Account     @relation(fields: [workspaceId, accountId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
+  rows           ImportRow[]
+  trades         Trade[]
+
+  @@unique([workspaceId, id])
+  @@index([accountId, fileSha256])
+  @@map("import_batches")
+  @@schema("app")
+}
+
+/// The source row as supplied. Only its links may change.
+model ImportRow {
+  id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId   String       @map("workspace_id") @db.Uuid
+  batchId       String       @map("batch_id") @db.Uuid
+  line          Int          @db.Integer
+  raw           Json         @db.JsonB
+  outcome       String       @db.Text
+  message       String?      @db.Text
+  tradeId       String?      @map("trade_id") @db.Uuid
+  ledgerEntryId String?      @map("ledger_entry_id") @db.Uuid
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  workspace     Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  batch         ImportBatch  @relation(fields: [workspaceId, batchId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
+  trade         Trade?       @relation(fields: [workspaceId, tradeId], references: [workspaceId, id], onDelete: NoAction, onUpdate: NoAction)
+  ledgerEntry   LedgerEntry? @relation(fields: [workspaceId, ledgerEntryId], references: [workspaceId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([batchId, line])
+  @@index([workspaceId])
+  @@index([tradeId])
+  @@index([ledgerEntryId])
+  @@map("import_rows")
+  @@schema("app")
+}
+
+/// Append-only. It also holds the history of trade corrections.
+model AuditEvent {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  actorId     String?   @map("actor_id") @db.Uuid
+  actorType   String    @map("actor_type") @db.Text
+  action      String    @db.Text
+  entityType  String    @map("entity_type") @db.Text
+  entityId    String    @map("entity_id") @db.Uuid
+  changes     Json      @default("{}") @db.JsonB
+  requestId   String?   @map("request_id") @db.Text
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([workspaceId, createdAt(sort: Desc)])
+  @@map("audit_events")
+  @@schema("app")
+}

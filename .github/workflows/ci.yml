@@ -1,6 +1,6 @@
 name: CI
 
-# Validation only: no deployment, no database and no secret. Rules: docs/backend/migrations-and-ci.md
+# Validation only: no deployment and no secret. The only database is a disposable one on the runner. Rules: docs/backend/migrations-and-ci.md
 # Feature branches run through their pull request, so a push never starts a second run.
 on:
   pull_request:
@@ -40,6 +40,9 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
+      - name: No credentials in tracked files
+        run: |
+          ! git grep -nIE 'sb_secret_[A-Za-z0-9_-]{10,}|eyJ[A-Za-z0-9_-]{30,}|sbp_[a-f0-9]{20,}|://[^ :/<]+:[^ @<$]{12,}@[^ ]*supabase'
 
   unit:
     name: Unit tests
@@ -70,6 +73,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - name: No server settings in browser code
+        run: |
+          ! grep -rlE 'tradeaxis_app|DATABASE_URL|DIRECT_URL|sb_secret_' .next/static
       # A tar file keeps the links that Next.js creates inside .next.
       - run: tar --exclude=.next/cache -czf next-build.tgz .next
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -78,6 +84,44 @@ jobs:
           path: next-build.tgz
           retention-days: 1
           if-no-files-found: error
+
+  # Supabase's own PostgreSQL image on the runner. No address or password of the official project exists here.
+  database:
+    name: Database tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      LOCAL_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Start PostgreSQL 17
+        run: |
+          mkdir "$RUNNER_TEMP/stack" && cd "$RUNNER_TEMP/stack"
+          npx --yes supabase@2.109.1 init --yes
+          sed -i -E 's/^major_version = .*/major_version = 17/' supabase/config.toml
+          npx --yes supabase@2.109.1 db start
+      - run: npm run test:db
+        env:
+          TEST_DATABASE_URL: ${{ env.LOCAL_URL }}
+      # The tests use a database of their own. This one also holds Supabase's auth schema and default grants.
+      - name: Deploy beside Supabase's own schemas
+        run: npm run db:deploy && npm run db:status
+        env:
+          DIRECT_URL: ${{ env.LOCAL_URL }}
+      - name: Dump and restore
+        run: |
+          db=$(docker ps --format '{{.Names}}' | grep '^supabase_db_')
+          docker exec "$db" sh -c 'pg_dump -U postgres -Fc --schema=app -f /tmp/app.dump postgres && createdb -U postgres restore_check &&
+            pg_restore -U postgres --no-owner --exit-on-error -d restore_check /tmp/app.dump'
+          count=$(docker exec "$db" psql -U postgres -d restore_check -tAc "select count(*) from pg_tables where schemaname = 'app' and tablename <> '_prisma_migrations' and rowsecurity")
+          test "$count" = 22
 
   # The suite is split across machines. Each one keeps the single worker of playwright.config.ts.
   e2e:
