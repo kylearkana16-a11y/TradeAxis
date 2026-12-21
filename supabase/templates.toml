@@ -18,7 +18,8 @@ content_path = "./supabase/templates/recovery.html"
 subject = "Confirm your new TradeAxis email address"
 content_path = "./supabase/templates/email_change.html"
 
+# The CLI reads a notification from this folder, and a template from the project root.
 [auth.email.notification.password_changed]
 enabled = true
 subject = "Your TradeAxis password was changed"
-content_path = "./supabase/templates/password_changed.html"
+content_path = "./templates/password_changed.html"
