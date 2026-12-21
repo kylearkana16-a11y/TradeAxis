@@ -166,8 +166,9 @@ V13 stays in docs/design for phases not yet modernized.
 
 - Supabase PostgreSQL and Supabase Auth.
 - Prisma is the sole migration authority.
-- Approved Supabase project:
-  sojvleebwyeuzuskeufw
+- Official Supabase project (the only one):
+  srrkstlurqsajqsikcwm
+  The earlier project is retired: never inspect, link or query it.
 - Never expose credentials or secrets.
 - Never use real financial records as test fixtures.
 - No fake production authentication.
@@ -198,7 +199,8 @@ Design: docs/backend/. These rules are permanent.
 14. Prisma Migrate is the only migration history.
 15. MT5 integration is read-only. No trade function, no trading password.
 16. No deployment and no production migration without explicit authorization.
-17. No migration until the approved Supabase project is inspected read-only and an isolated development database exists.
+17. No migration until the official Supabase project is inspected read-only (docs/backend/implementation-plan.md lists what is still open)
+    and an isolated development database exists.
 18. `main` on GitHub is the only source of truth. The old Manus server workspace and its commit `db1b2f3` are superseded by the owner:
     never try to recover them.
 
