@@ -1,7 +1,7 @@
 # Backend plan and progress
 
-- **Phase:** P2B.2R, old server commit superseded. Complete; the Supabase preflight is still blocked (see "Migration readiness").
-- **Before it:** P2B.1-2, CI. Complete. P2A, architecture and audit. Documentation only. Complete.
+- **Phase:** P2B.2R-FIX, official Supabase project corrected and verified. Two checks stay open (see "Supabase preflight").
+- **Before it:** P2B.2R, old server commit superseded. Complete. P2B.1-2, CI. Complete. P2A, architecture and audit. Documentation only. Complete.
 - **Frontend baseline:** `31e7cc2a3892341d3d6caca21801587690d3634e` on `main`.
 - **Documents:** `architecture.md`, `database-schema.md` (with the entity diagram and data mapping), `financial-precision.md`, `security.md`,
   `migrations-and-ci.md`, `mt5-integration.md`.
@@ -18,32 +18,51 @@ This repository, branch `main` on GitHub, is the only source of truth. No other 
 - **Searched on 2026-12-21, absent everywhere:** local branches, reflog, stash and unreachable objects; all GitHub branches, pull requests and
   push history (`main` began at `3612ded`); the usual folders on this PC and WSL Ubuntu. There was no access to the server itself.
 - Nothing was deleted on any server.
-- **What remains:** its migrations may once have been applied to the approved Supabase project. Only the preflight below can show that.
+- **What remains:** nothing in the official Supabase project, which has no app tables. Its migrations may have reached the retired project, which
+  no longer matters.
 
-## Supabase preflight: blocked, nothing inspected
+## Supabase preflight: official project verified
 
-Checked on 2026-12-21 for the approved project `sojvleebwyeuzuskeufw`:
+Official project, set by the owner on 2026-12-21 (P2B.2R-FIX): `srrkstlurqsajqsikcwm`, https://srrkstlurqsajqsikcwm.supabase.co
 
-- The repository has no Supabase configuration, environment file or connection string.
-- The Supabase CLI on this PC is signed in, but that account does not list the approved project. The one project it lists has a different
-  reference, so it was not opened.
-- Checked again in P2B.2R, same result. The project address answers (HTTP 401 without a key), which says nothing about its contents.
-- No query was sent to any database. Whether the approved project is empty, and what it contains, is unknown.
+Read on 2026-12-21 through the Supabase Management API, with the CLI account of this PC. No SQL was run and nothing was changed.
 
-| To compare with `database-schema.md` | Existing |
+| Checked | Found |
 | --- | --- |
-| 23 proposed tables, columns, types, constraints, indexes, foreign keys | Unknown |
-| RLS, policies, roles, grants, functions | Unknown |
-| Storage buckets | Unknown |
-| Migration history (`_prisma_migrations`, `supabase_migrations`) and record counts | Unknown |
+| Project | `TradeAxis`, eu-west-1, PostgreSQL 17 (17.12), healthy, created 2026-12-21 |
+| `public` schema | Exists, with no table, view, function or enum, so no relationship either |
+| `app` schema | Does not exist |
+| Migration history | No `supabase_migrations` schema and no `_prisma_migrations` in `public`. No `prisma`, `private`, `tradeaxis` or `drizzle` schema |
+| `auth`, `storage`, `realtime`, `vault`, `extensions` | Exist, with Supabase's own objects |
+| Storage buckets | None listed |
+| Edge functions, preview branches | None |
+| Backups | None listed; point-in-time recovery is off |
 
-Access needed, one of these:
+Compared with `database-schema.md`: 0 of the 23 proposed tables exist, and nothing found conflicts with them. The first migration can start
+clean, without a baseline.
 
-1. The owner adds this PC's Supabase account to the project's organization, with a read-only role if the plan offers it.
-2. The owner runs `supabase login` on this PC with the account that owns the project.
-3. A database user that can only read the catalogs. Its connection string goes in an untracked `.env` file, never in chat, Git or GitHub.
+Still open, because the API does not show it:
 
-The inspection then reads metadata and counts only, in a read-only transaction.
+- Policies on `storage.objects`, custom roles and grants. No app table exists, so no app-table policy can exist.
+- Schemas with a name other than those above, and the number of Auth users.
+
+The CLI needs a direct database connection for these. Without a database password it creates a temporary login role on the server, so it was
+not used in a read-only phase. The owner can instead run this in the project's SQL editor; it only reads:
+
+```sql
+select 'schema' as kind, nspname::text as name from pg_namespace where nspname !~ '^pg_'
+union all select 'policy', schemaname || '.' || tablename || ': ' || policyname from pg_policies
+union all select 'role', rolname::text from pg_roles where rolname !~ '^pg_'
+union all select 'grant', table_schema || '.' || table_name || ' ' || privilege_type || ' to ' || grantee
+  from information_schema.role_table_grants where table_schema = 'public'
+union all select 'auth users', count(*)::text from auth.users
+order by 1, 2;
+```
+
+### Historical record: `sojvleebwyeuzuskeufw`, RETIRED
+
+The owner replaced this project on 2026-12-21. Never inspect, link, query or migrate it. It was never opened: the CLI account did not list it,
+so its contents are unknown.
 
 ## Migration readiness: not ready
 
@@ -51,27 +70,28 @@ The inspection then reads metadata and counts only, in a read-only transaction.
 | --- | --- |
 | CI validates every pull request | Done |
 | `db1b2f3` settled | Done, superseded by the owner |
-| Approved project inspected read-only | Open |
+| Official project inspected read-only | Mostly done; storage policies, roles and other schema names open |
 | Isolated development database, as described below | Open, not available |
 | `database` CI job on a disposable Supabase stack | Comes with the first migration |
 
 ### Development database requirements
 
-- A separate Supabase project, never a schema or branch inside `sojvleebwyeuzuskeufw`. Same PostgreSQL major version and region as that project;
-  both are read during the preflight.
+- A separate Supabase project, never a schema or branch inside `srrkstlurqsajqsikcwm`. PostgreSQL 17 in eu-west-1, like that project.
 - Synthetic data only. It holds no copy of real records and may be reset at any time.
 - Supabase Auth and Storage enabled, because plain PostgreSQL cannot test the sessions, storage policies or pooler.
 - Two connections: direct for Prisma Migrate, pooled for the app as `tradeaxis_app` (`security.md`). Prisma also needs a shadow database.
 - Its own credentials, in an untracked `.env` file. The marker row and the production-address refusal of `migrations-and-ci.md` apply.
-- The owner creates it, since a project can add cost. CI needs none: it starts a disposable stack for each run.
+- Recommended: a project named `TradeAxis Dev` on the free plan, if the organization still has a free slot. The CLI account could not read the plan.
+- The owner creates it, since a project can add cost. No paid project without owner approval. CI needs none: it starts a disposable stack for each run.
 
 ## Sequence
 
 | Phase | Scope | Finished when |
 | --- | --- | --- |
-| P2B.1-2 | CI and read-only preflight | CI done; preflight blocked on access |
+| P2B.1-2 | CI and read-only preflight | CI done; preflight continued in P2B.2R-FIX |
 | P2B.2R | Old server commit superseded | Done |
-| P2B | Read-only preflight, exact dependencies, Prisma schema, first migration, RLS, isolation tests. Disposable databases only | Deploys from empty; every table passes the A/B tests |
+| P2B.2R-FIX | Official project corrected and inspected | Done, except the open checks above |
+| P2B | Rest of the read-only preflight, exact dependencies, Prisma schema, first migration, RLS, isolation tests. Disposable databases only | Deploys from empty; every table passes the A/B tests |
 | P2C | Authentication, protected routes, demo and real mode, `today` from the source | All existing browser tests pass in demo mode; real mode starts empty |
 | P2D | Server-backed accounts, trades, ledger, settlements, strategies, goals, journal, audit | Engine results equal the in-memory results; deletion and conflict tests pass |
 | P2E | Private files | Cross-user file tests and cleanup pass |
@@ -86,7 +106,7 @@ Each phase starts only when the owner authorizes it.
 
 | Decision | Recommendation | Needed by |
 | --- | --- | --- |
-| Access to Supabase project `sojvleebwyeuzuskeufw` | Any option in "Supabase preflight" | P2B |
+| Open preflight checks | Run the query in "Supabase preflight" and share the result | P2B |
 | Development database | A separate Supabase project that meets the requirements above | P2B |
 | Enforced checks | A GitHub plan with branch protection for private repositories | P2B |
 | Registration | Invitation only until production is approved | P2C |
@@ -105,5 +125,5 @@ Each phase starts only when the owner authorizes it.
 
 ## Exact next task
 
-The owner gives access to the approved Supabase project and creates the development project. Then run the read-only preflight. The Prisma schema
+The owner runs the preflight query and creates the development project. The Prisma schema
 follows only after both, and only after owner authorization.

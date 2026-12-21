@@ -28,10 +28,10 @@ Prisma 7 specifics:
 | Local | A separate Supabase development project, or PostgreSQL in WSL. The full local stack needs Docker and is heavy for this 8 GB PC | `migrate dev` |
 | Test | Disposable Supabase stack on the CI runner, new for each run | `migrate deploy` on empty |
 | Preview | Separate project, seeded with synthetic data | `migrate deploy` from CI |
-| Production | Approved project `sojvleebwyeuzuskeufw` | `migrate deploy`, started by the owner, after a verified backup |
+| Production | Official project `srrkstlurqsajqsikcwm` | `migrate deploy`, started by the owner, after a verified backup |
 
-Before the first production migration, inspect that project read-only for existing tables and a `_prisma_migrations` table. Work from the
-superseded commit `db1b2f3` may already have been applied there. If tables or a history exist, stop and report them: the owner decides between
+Before the first production migration, inspect that project read-only again for existing tables and a `_prisma_migrations` table. On 2026-12-21
+it had neither (`implementation-plan.md`). If tables or a history exist, stop and report them: the owner decides between
 a baseline and a clean start. Never start a second history or drop anything unasked.
 
 Test helpers refuse any database that lacks a marker row created by the test setup, and any address containing the production reference.
