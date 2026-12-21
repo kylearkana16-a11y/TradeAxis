@@ -45,10 +45,10 @@ async function askForLink() {
   await expect(page.getByText("If this address has an account")).toBeVisible();
 }
 
-async function choose(password: string, repeated = password) {
-  await page.getByLabel("New password", { exact: true }).fill(password);
-  await page.getByLabel("Repeat new password").fill(repeated);
-  await page.getByRole("button", { name: "Save password" }).click();
+async function choose(password: string, repeated = password, on = page) {
+  await on.getByLabel("New password", { exact: true }).fill(password);
+  await on.getByLabel("Repeat new password").fill(repeated);
+  await on.getByRole("button", { name: "Save password" }).click();
 }
 
 async function signIn(on: Page, password: string, email = EMAIL) {
@@ -111,14 +111,21 @@ test("the first recovery link confirms the address and sets the password", async
   const mail = await mailAfter(askForLink);
   expect(mail.Subject).toBe("Reset your TradeAxis password");
   await expect(page.getByRole("button", { name: /Send again in/ })).toBeDisabled();
-  expect(new URL(link(mail)).searchParams.get("redirect_to")).toBe("http://localhost:3000/auth/recovery");
+  const target = new URL(link(mail));
+  expect(target.origin + target.pathname).toBe("http://localhost:3000/auth/recovery");
+  // The link of Supabase's own email text, which the official project sends until the branded one is in place.
+  const plain = `${API}/auth/v1/verify?${new URLSearchParams({
+    token: target.searchParams.get("token_hash")!,
+    type: "recovery",
+    redirect_to: "http://localhost:3000/auth/recovery",
+  })}`;
 
   // Supabase refuses a second message within a minute. The first link must survive that.
   const sentMail = (await inbox()).length;
   await askForLink();
   expect((await inbox()).length).toBe(sentMail);
 
-  await page.goto(link(mail));
+  await page.goto(plain);
   await expect(page).toHaveURL("/reset-password");
   await choose("short");
   await expect(page.getByRole("alert").filter({ hasText: "at least 12" })).toBeVisible();
@@ -137,7 +144,7 @@ test("the first recovery link confirms the address and sets the password", async
   await expect(page).toHaveURL(/\/forgot-password\?notice=link/);
   await expect(page.getByText("already used")).toBeVisible();
 
-  // A stolen link is worthless without the browser that asked for it.
+  // The code of Supabase's own link is worthless without the browser that asked for it.
   const other = await browser.newPage();
   await other.goto("/auth/recovery?code=6d1f3c1e-7f0a-4a55-9b57-0d6b3f0c1a11");
   await expect(other).toHaveURL(/\/forgot-password\?notice=browser/);
@@ -247,10 +254,14 @@ test("a new password ends every other session", async ({ browser }) => {
   await signIn(elsewhere, FIRST);
   await overview(elsewhere);
 
+  // The mail opens in a browser that never asked for it.
   const mail = await mailAfter(askForLink);
-  await page.goto(link(mail));
-  await choose(SECOND);
-  await expect(page).toHaveURL("/login?notice=password");
+  const third = await browser.newContext();
+  const mailbox = await third.newPage();
+  await mailbox.goto(link(mail));
+  await expect(mailbox).toHaveURL("/reset-password");
+  await choose(SECOND, SECOND, mailbox);
+  await expect(mailbox).toHaveURL("/login?notice=password");
 
   const refresh = (await other.cookies()).filter((c) => c.name.startsWith("sb-")).sort((a, b) => a.name.localeCompare(b.name)).map((c) => c.value).join("");
   const session = JSON.parse(Buffer.from(refresh.replace("base64-", ""), "base64url").toString());
@@ -262,8 +273,9 @@ test("a new password ends every other session", async ({ browser }) => {
   expect(renewed.status).toBeGreaterThanOrEqual(400);
   await other.close();
 
-  await signIn(page, FIRST);
-  await expect(page.getByRole("alert").filter({ hasText: "incorrect" })).toBeVisible();
-  await signIn(page, SECOND);
-  await overview(page);
+  await signIn(mailbox, FIRST);
+  await expect(mailbox.getByRole("alert").filter({ hasText: "incorrect" })).toBeVisible();
+  await signIn(mailbox, SECOND);
+  await overview(mailbox);
+  await third.close();
 });

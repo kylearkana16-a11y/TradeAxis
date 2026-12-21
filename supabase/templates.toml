@@ -1,5 +1,5 @@
 # Branded messages. Kept apart from config.toml because Supabase refuses custom templates on this project: it is on the free plan, was
-# created after 2026-06-03 and uses the built-in email service. Once custom SMTP is approved, append this file to config.toml and push.
+# created after 2026-06-03 and uses the built-in email service. Once Gmail SMTP is on, append this file to config.toml and push.
 # CI already tests it that way.
 
 [auth.email.template.confirmation]
