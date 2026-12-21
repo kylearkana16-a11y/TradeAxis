@@ -369,5 +369,4 @@ The owner approved the frontend for release (P1-FR). It is a browser-only previe
 
 ## Exact next task
 
-None authorized. The frontend is released. Backend work starts only when the owner authorizes it; its requirements are in
-`docs/analytics/data-contracts.md`.
+None. The frontend is released. Backend work continues in `docs/backend/implementation-plan.md`.

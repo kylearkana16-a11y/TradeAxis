@@ -11,7 +11,8 @@ These rules apply to every future task in this repository.
 - Use targeted searches and relevant line ranges.
 - Never repeatedly read entire files.
 - Never repeatedly read all project documentation.
-- Read docs/frontend-progress.md when resuming work.
+- Read docs/frontend-progress.md when resuming frontend work
+  and docs/backend/implementation-plan.md for backend work.
 - Inspect only files necessary for the current task.
 - Reuse existing components, utilities and services.
 - Do not rebuild completed functionality.
@@ -131,7 +132,7 @@ V13 stays in docs/design for phases not yet modernized.
 16. Permanent deletion requires exact-text confirmation.
 17. Follow Strict Token Mode.
 18. Use phased local commits and checkpoint documentation.
-19. No unauthorized push, merge, deployment or database change.
+19. No unauthorized deployment or database change. Push and merge follow the Git and Release Rules.
 
 ## Permanent Metric, Scope and Performance Rules
 
@@ -177,6 +178,27 @@ V13 stays in docs/design for phases not yet modernized.
 - Synthetic demo data must remain distinguishable
   from production data.
 
+## Backend Rules
+
+Design: docs/backend/. These rules are permanent.
+
+1. Preserve the approved frontend UI/UX. The backend supplies records; it does not redesign pages.
+2. One source of financial truth: the shared ledger and the engine in `src/lib`. Never re-implement a metric in SQL or in an endpoint.
+3. Authorize every read and write on the server, from the verified session. Browser checks are never enough.
+4. Isolate users: a workspace check in the query, and RLS on every table. The app never connects with a role that bypasses RLS.
+5. A new table ships with its policies and its User A / User B tests.
+6. Keep secrets outside tracked files, logs and browser code.
+7. Never fabricate financial or trading records.
+8. Keep synthetic and production data separate. Fixtures never reach a real workspace.
+9. Preserve precision: exact decimal storage, no floating-point columns (docs/backend/financial-precision.md).
+10. Imports and transactions are idempotent through database constraints, not only through a preview.
+11. Keep an audit history of corrections, imports and deletions.
+12. Files stay private: private bucket, access check, short-lived signed URLs.
+13. Never run destructive tests against production.
+14. Prisma Migrate is the only migration history.
+15. MT5 integration is read-only. No trade function, no trading password.
+16. No deployment and no production migration without explicit authorization.
+
 ## Git and Release Rules
 
 - Verify repository and Git status before editing.
@@ -186,7 +208,10 @@ V13 stays in docs/design for phases not yet modernized.
 - Stage only explicitly reviewed files.
 - Commit verified phase changes locally.
 - Update roadmap and progress status after every phase.
-- Never push without owner approval.
+- A validated phase that the owner authorized is pushed and merged
+  through a GitHub pull request without asking again.
+- Merge only when every check passed on the head commit.
+- Never push directly to main, force push or bypass a check.
 - Never deploy without owner approval.
 - A completed phase requires a clean working tree.
 - If unfinished or unrelated changes prevent a clean
