@@ -87,7 +87,7 @@ export function formatDuration(minutes: number): string {
 
 /** Positive/negative text colour class for a signed amount. */
 export function toneOf(value: number | null | undefined): "positive" | "negative" | "" {
-  return value == null || value === 0 ? "" : value > 0 ? "positive" : "negative";
+  return value == null || Math.abs(value) < 0.005 ? "" : value > 0 ? "positive" : "negative";
 }
 
 export function plural(count: number, noun: string): string {

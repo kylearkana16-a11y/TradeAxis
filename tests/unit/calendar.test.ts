@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { cellTone, displayNote } from "@/components/calendar/trading-calendar";
 import { monthTotals, monthWeeks, spanResult } from "@/lib/analytics/calendar";
 import { dailyReturns } from "@/lib/analytics/returns";
 import type { Trade } from "@/lib/domain/types";
@@ -62,4 +63,26 @@ test("a month without trades has no result, not a zero gain", () => {
   const month = monthTotals([], [], DECEMBER);
   expect(month).toMatchObject({ gain: null, days: { trading: 0 }, stats: { count: 0, r: { total: null } } });
   expect([null, 0.351, -1.2, 0.001].map(formatGain)).toEqual(["N/A", "+0.35%", "−1.20%", "0.00%"]);
+});
+
+test("daily, weekly and monthly R are the same signed sum, cut at the month's edges", () => {
+  const list = [trade("0", "2026-11-30", 500, 100), trade("1", "2026-12-01", -100, 100), trade("2", "2026-12-02", 150, 300), trade("3", "2026-12-08", 235, 100), trade("4", "2026-12-08", 60)];
+  const total = (from: string, to: string) => spanResult(list, null, { from, to }).stats.r.total;
+  expect(total("2026-12-01", "2026-12-01")).toBe(-1);
+  const weeks = monthWeeks(2026, 11).map((w) => total(w.from, w.to));
+  expect(weeks).toEqual([-0.5, 2.35, null, null, null]);
+  expect(monthTotals(list, null, DECEMBER).stats.r).toEqual({ total: 1.85, covered: 3, count: 4 });
+});
+
+test("a cell is coloured by its own figures and stays neutral when they disagree", () => {
+  expect([cellTone(), cellTone(5), cellTone(-5), cellTone(0), cellTone(null)]).toEqual(["none", "gain", "loss", "flat", "flat"]);
+  expect([cellTone(5, 1), cellTone(5, -1), cellTone(5, 0.0001), cellTone(5, null)]).toEqual(["gain", "flat", "flat", "gain"]);
+});
+
+test("incomplete R is disclosed once, in the R displays only", () => {
+  const month = monthTotals([trade("1", "2026-12-01", 100, 50), trade("2", "2026-12-01", 80)], null, DECEMBER);
+  expect(displayNote(month, "r", null)).toMatch(/^Realized R coverage: 1 of 2 trades\. The result is partial/);
+  expect(displayNote(month, "both", null)).toMatch(/1 of 2/);
+  expect([displayNote(month, "usd", null), displayNote(month, "gain", null)]).toEqual([null, null]);
+  expect(displayNote(monthTotals([trade("1", "2026-12-01", 100)], null, DECEMBER), "r", null)).toMatch(/0 of 1 trades\. It is N\/A/);
 });

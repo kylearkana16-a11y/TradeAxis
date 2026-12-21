@@ -80,10 +80,10 @@ test("the display choice persists and applies to every trading calendar", async 
   // +180 on 72, −83.33 and +245 on 83.33 each.
   await expect(first).toContainText("+4.44R");
   await expect(first).not.toContainText("R: ");
-  // One of the four trades of 3 December has no initial risk. It is left out and named, never 0R.
-  await expect(day(page, "2026-12-03")).toContainText("R: 3 of 4");
-  await expect(summary(page)).toContainText("39 of 42");
-  await expect(page.getByText("Realized R covers 39 of 42 trades this month.")).toBeVisible();
+  // One of the four trades of 3 December has no initial risk. It is left out, never 0R, and one notice says so for the month.
+  await expect(day(page, "2026-12-03")).toHaveAccessibleName(/from 3 of 4 trades/);
+  await expect(day(page, "2026-12-03")).not.toContainText("of 4");
+  await expect(page.getByText(/^Realized R coverage: 39 of 42 trades\. The result is partial/)).toHaveCount(1);
 
   await page.reload();
   await hydrated(page);
@@ -112,21 +112,18 @@ test("weekly totals and the monthly summary reconcile and follow the display", a
     await open(page, path);
     await display(page).selectOption("usd");
     await expect(weeks, path).toHaveCount(5);
-    await expect(weeks.first(), path).toContainText("Partial week");
-    await expect(weeks.nth(1), path).not.toContainText("Partial");
+    // The column header is enough: a total holds its amount and nothing else.
+    for (const text of await weeks.allTextContents()) expect(text, path).toMatch(/^([+−]?\$[\d,]+\.\d\d)?$/);
     const total = await dollars(weeks);
     expect(await dollars(page.locator(".calendar-day")), path).toBeCloseTo(total, 2);
     const net = await summary(page).locator("div", { hasText: "Net P&L" }).locator("dd").textContent();
     expect(Number(net!.replace("−", "-").replace(/[+$,]/g, "")), path).toBeCloseTo(total, 2);
     const labels = await summary(page).locator("dt").allTextContents();
-    // Break-even days appear only when there are some, and a strategy has no gain of its own.
-    expect(labels.filter((l) => l !== "Breakeven days").map((l) => l.replace(/ \(.*/, "")), path).toEqual([
-      "Winning trades", "Losing trades", "Net P&L", "Realized R", ...(path.startsWith("/strategies") ? [] : ["Monthly gain"]),
-      "Trading days", "Winning days", "Losing days", "Closed trades",
-    ]);
+    // Break-even days appear only when there are some.
+    expect(labels.filter((l) => l !== "Breakeven days"), path).toEqual(["Monthly net P&L", "Trading days", "Winning days", "Losing days", "Closed trades"]);
   }
   await display(page).selectOption("r");
-  for (const name of ["Winning R", "Losing R", "Realized R", "Average planned RR", "Trades with risk"]) await expect(summary(page).getByText(name, { exact: true })).toBeVisible();
+  await expect(summary(page).locator("dt")).toHaveText(["Total winning R", "Total losing R", "Net realized R"]);
   await expect(summary(page)).not.toContainText("$");
 
   // A gain needs accounts with a base; a strategy has none, and the calendar says so.
@@ -142,6 +139,65 @@ test("weekly totals and the monthly summary reconcile and follow the display", a
   await page.reload();
   await hydrated(page);
   await expect(display(page)).toHaveValue("gain");
+});
+
+const MONEY = /^[+−]?\$[\d,]+\.\d\d$/;
+const R = /^([+−]?[\d.]+R|N\/A)$/;
+const GAIN = /^([+−]?\d+\.\d\d%|N\/A)$/;
+
+test("each display shows its own figures in days, weeks and the monthly summary, and nothing else", async ({ page }) => {
+  const NOTICE = page.getByText(/^Realized R coverage/);
+  const modes = [
+    { value: "usd", day: [MONEY, /^\d+ trades?$/], week: [MONEY], boxes: null, notice: 0 },
+    { value: "r", day: [R], week: [R], boxes: ["Total winning R", "Total losing R", "Net realized R"], notice: 1 },
+    { value: "both", day: [MONEY, R], week: [MONEY, R], boxes: ["Monthly net P&L", "Monthly realized R"], notice: 1 },
+    { value: "gain", day: [GAIN], week: [GAIN], boxes: ["Monthly gain"], notice: 0 },
+  ];
+  /** Text of every figure in a cell, without the day number. */
+  const figures = (selector: string) =>
+    page.locator(selector).evaluateAll((cells) => cells.map((c) => [...c.querySelectorAll(".calendar-amount, .calendar-note")].map((e) => e.textContent!)).filter((f) => f.length));
+  for (const path of ["/", "/calendar", "/calendar/month/2026-12", "/accounts/acg", "/strategies/snr?tab=calendar"]) {
+    await open(page, path);
+    for (const mode of modes) {
+      await display(page).selectOption(mode.value);
+      for (const [selector, expected] of [[".calendar-day", mode.day], [".calendar-week", mode.week]] as const) {
+        const cells = await figures(selector);
+        expect(cells.length, `${path} ${mode.value}`).toBeGreaterThan(0);
+        for (const cell of cells) {
+          expect(cell, `${path} ${mode.value} ${selector}`).toHaveLength(expected.length);
+          cell.forEach((text, i) => expect(text, `${path} ${mode.value} ${selector}`).toMatch(expected[i]));
+        }
+      }
+      if (mode.boxes) await expect(summary(page).locator("dt"), `${path} ${mode.value}`).toHaveText(mode.boxes);
+      // SNR's December trades all have a risk, and so do those of ACG: nothing to disclose there.
+      await expect(NOTICE, `${path} ${mode.value}`).toHaveCount(path === "/accounts/acg" ? 0 : path.startsWith("/strategies") ? await NOTICE.count() : mode.notice);
+    }
+  }
+
+  await open(page, "/calendar");
+  await page.getByRole("button", { name: "Cash flow" }).click();
+  for (const selector of [".calendar-day", ".calendar-week"]) for (const cell of await figures(selector)) expect([cell.length, MONEY.test(cell[0])], selector).toEqual([1, true]);
+  await expect(summary(page).locator("dt")).toHaveText(["Monthly net cash flow"]);
+  // The same figure as Monthly Analytics and the Overview card.
+  await expect(summary(page).locator("dd")).toHaveText("+$1,474.00");
+  await expect(NOTICE).toHaveCount(0);
+});
+
+test("a cell takes its colour from the figure it shows", async ({ page }) => {
+  await open(page, "/calendar");
+  const classes = (date: string) => day(page, date).locator(".calendar-amount").evaluateAll((all) => all.map((e) => (e.className.includes("positive") ? "green" : e.className.includes("negative") ? "red" : "neutral")));
+  // 15 December: +$99.67, but the winner of $183 has no initial risk, so the known R is −1R.
+  for (const [mode, tone, colors] of [["usd", "gain", ["green"]], ["r", "loss", ["red"]], ["both", "flat", ["green", "red"]]] as const) {
+    await display(page).selectOption(mode);
+    await expect(day(page, "2026-12-15"), mode).toHaveAttribute("data-tone", tone);
+    expect(await classes("2026-12-15"), mode).toEqual(colors);
+  }
+  // 7 December: +$28.34 and +3R −3R on unequal risks. 0R is neutral, not a gain.
+  await display(page).selectOption("r");
+  await expect(day(page, "2026-12-07")).toContainText("0R");
+  await expect(day(page, "2026-12-07")).toHaveAttribute("data-tone", "flat");
+  expect(await classes("2026-12-07")).toEqual(["neutral"]);
+  await expect(day(page, "2026-12-20")).toHaveAttribute("data-tone", "none");
 });
 
 test("the grid is one block of eight columns and phones scroll it inside its box", async ({ page }) => {

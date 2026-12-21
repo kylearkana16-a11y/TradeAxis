@@ -151,6 +151,11 @@ V13 stays in docs/design for phases not yet modernized.
 14. Profit retention is a trading metric: net P&L / gross winning-trade profit. Financial profit margin is a business metric:
     net financial result / received payouts. Never swap, merge or clamp them. No denominator means N/A.
 15. Charts that start below the fold use `defer`. Tell a tap from a click by the event, never by the device.
+16. Total realized R is the sum of the valid signed trade values. Never average it or divide a total P&L by one risk.
+17. A calendar display shows only its own figures, in days, weekly totals and the monthly summary. A weekly total holds nothing else.
+18. Disclose incomplete R coverage once per calendar, in the R displays only, never in every cell.
+19. Every monthly chart draws itself without any action. Opening a month is optional.
+20. No optimization may keep valid content hidden: never tie its first draw to idle priority.
 
 ## Security and Backend Boundaries
 

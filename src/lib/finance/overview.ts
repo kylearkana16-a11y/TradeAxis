@@ -1,7 +1,8 @@
 import { analyze } from "@/lib/analytics/query";
 import { chartSeries, type ChartMetric } from "@/lib/analytics/series";
 import type { Account, CashRecord, Period, Trade } from "@/lib/domain/types";
-import { inGroup, settledPropCash } from "./cash";
+import { BASE_CURRENCY, currencyOf, inGroup, settledPropCash, signedAmount } from "./cash";
+import { sumBy } from "./money";
 import { accountsInScope, cashInScope, periodRange } from "./scope";
 import { financialSummary } from "./summary";
 
@@ -36,6 +37,12 @@ const CASH_FLOW = {
 
 /** Cash records behind the Cash Flow figure of a finance type. */
 export const cashFlowOf = (type: FinanceType, records: readonly CashRecord[]): CashRecord[] => CASH_FLOW[type].pick(records);
+
+/** Net cash flow of a finance type in USD; null without a settled record. */
+export function cashFlowNet(type: FinanceType, records: readonly CashRecord[]): number | null {
+  const moved = cashFlowOf(type, records).filter((r) => currencyOf(r) === BASE_CURRENCY);
+  return moved.length ? sumBy(moved, signedAmount) : null;
+}
 
 /** Every Overview figure, derived from one finance type, account, strategy and period. */
 export function overviewData({ accounts, trades, cash, period, type, accountId, strategyId = "all" }: OverviewInput) {

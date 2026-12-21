@@ -116,7 +116,7 @@ export function OverviewView() {
         <PanelHead title="Trading calendar">
           <CalendarModeButtons />
         </PanelHead>
-        <ActivityCalendar scope={data.scope} strategyId={strategyId} />
+        <ActivityCalendar scope={data.scope} type={type} strategyId={strategyId} />
       </Card>
       <MonthlyChart title="Monthly Analytics" scope={data.scope} type={type} strategyId={strategyId} />
       <PageFooter>

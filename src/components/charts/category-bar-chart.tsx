@@ -11,6 +11,8 @@ export interface CategoryValue {
   name: string;
   /** Null draws no bar and no label: a missing value is never shown as zero. */
   value: number | null;
+  /** Not reached yet: read as upcoming instead of missing. */
+  future?: boolean;
 }
 
 interface CategoryBarChartProps {
@@ -93,7 +95,18 @@ export function CategoryBarChart({ label, measure, items, format, formatTick, mi
         <ChartTooltip
           cursor={{ fill: "var(--subtle)", fillOpacity: 0.6, stroke: "none" }}
           isAnimationActive={false}
-          content={<ChartTooltipContent config={config} formatLabel={(name) => name} formatValue={format} />}
+          filterNull={false}
+          content={({ active, label: name, payload }) => (
+            <ChartTooltipContent
+              config={config}
+              formatLabel={(text) => text}
+              formatValue={format}
+              missing={items.find((i) => i.name === name)?.future ? "Upcoming" : "No value"}
+              active={active}
+              label={name}
+              payload={payload}
+            />
+          )}
         />
         <Bar
           dataKey="value"

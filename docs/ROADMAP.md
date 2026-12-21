@@ -36,6 +36,7 @@ reference; existing functionality and financial calculations stay authoritative.
 | P1-P2K.12 | Analytics completeness, portfolio scopes, realized R and planned RR corrections | Complete, awaiting owner review |
 | P1-P2K.13 | Monthly charts, responsive corrections and navigation performance | Complete, awaiting owner review |
 | P1-P2K.14 | Profit retention, financial profit margin, deferred monthly chart and reliable chart clicks | Complete, awaiting owner review |
+| P1-P2K.15 | Realized R audit, one display per calendar, self-drawing monthly charts | Complete, awaiting owner review |
 
 Each phase starts only when the owner authorizes it. Details: `docs/frontend-progress.md`.
 

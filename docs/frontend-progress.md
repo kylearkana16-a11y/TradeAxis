@@ -72,8 +72,20 @@ Metric definitions, data contracts and the integration map: `docs/analytics/`.
 | P1-P2K.11 | see log | Typecheck, lint, 121 unit tests, production build, all 105 browser tests, 248 views at four sizes in both themes, PDFs on A4 and Letter |
 | P1-P2K.12 | `feaa9e2` | Typecheck, lint, 133 unit tests, production build, 55 browser tests (calendar display, overview, monthly, analytics, strategies, journal, accounts) |
 | P1-P2K.13 | `e2fd70b` | Typecheck, lint, 136 unit tests, production build, all 116 browser tests (every page at ten sizes in both themes), timings below |
+| P1-P2K.14 | `7231399` | Typecheck, lint, 139 unit tests, production build, 86 browser tests in the affected specs, 25 repeats of the chart click and bar tests without retries |
+| P1-P2K.15 | see log | Typecheck, lint, 146 unit tests, production build, browser suite 122 of 123 (the one failure, a slow Finances to Overview navigation under two workers, passed on rerun) plus one new test, 112 views at seven sizes in both themes |
 
-| P1-P2K.14 | see log | Typecheck, lint, 139 unit tests, production build, 86 browser tests in the affected specs, 25 repeats of the chart click and bar tests without retries |
+### Calculations, calendar and monthly charts (P1-P2K.15)
+
+- Realized R was added up correctly. The odd sample days follow from their records: 7 December has +3R on $83.33 and −1R on $83.33, $83.33 and
+  $55, so +$28.34 and 0R. On 15 December the $183 winner has no initial risk, so +$99.67 and −1R. No record was changed.
+- One defect: 0.0001R read "0R" in green. `toneOf` now treats a figure that rounds to 0.00 as neutral.
+- Each calendar display shows only its own figures, see `docs/analytics/metric-definitions.md`. Cash flow is now one figure, the same as in
+  Monthly Analytics. Its parts and pending payouts are on the day page.
+- Monthly charts: no closing-month description, visible month list or "Open month" button. Keyboards get the last two while they have the focus.
+- The blank chart of the owner's screenshot was not reproduced, on the development server or in production. What set this chart apart was its
+  K.14 deferral: during hydration `useDeferredValue` runs at idle priority. In a bare React page kept busy for 4 s it drew after 4.0 s, a timer
+  after 0.08 s. In the app both drew in about 0.2 s. The timer replaced it, without a measurable cost in navigation time.
 
 ### Metric closeout (P1-P2K.14)
 

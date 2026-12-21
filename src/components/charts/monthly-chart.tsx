@@ -57,19 +57,24 @@ interface MonthlyChartProps {
 
 /**
  * Twelve months of one metric for one scope. A click on a month opens it. On touch screens the first tap selects the month and shows its
- * value, so that it can be read before it is opened. The month list beside the button does the same from the keyboard.
+ * value, so that it can be read before it is opened. Keyboards and
+ * screen readers get a month list instead, which is visible only while it has the focus.
  */
 export const MonthlyChart = memo(function MonthlyChart({ title, scope, type, strategyId = "all", metrics = ALL_METRICS, className, children }: MonthlyChartProps) {
   const { accounts, trades, cash } = useWorkspace();
   const open = useOpen();
   const [metric, setMetric] = useState<MonthlyMetric>("net");
   const [year, setYear] = useState(Number(DEMO_TODAY.slice(0, 4)));
-  const [picked, setPicked] = useState<string | null>(null);
+  const [pick, setPick] = useState<{ id: string; context: string } | null>(null);
   const input = useMemo(() => ({ accounts, trades, cash, scope, type, strategyId }), [accounts, trades, cash, scope, type, strategyId]);
   const months = useMemo(() => monthlyValues(metric, year, input), [metric, year, input]);
   const years = useMemo(() => recordYears([...trades, ...cash]), [trades, cash]);
   const { format, tick, minRange } = FORMATS[metric];
   const started = months.filter((m) => !m.future);
+  // A choice made for another scope or year is dropped. The current month comes first, then the latest one with a value.
+  const context = `${scope}/${strategyId}/${year}`;
+  const picked = pick?.context === context ? pick.id : null;
+  const setPicked = (id: string) => setPick({ id, context });
   const chosen = started.find((m) => m.id === picked) ?? started.findLast((m) => m.value !== null) ?? started.at(-1);
   const openMonth = (id: string) => open.month(id, scope, strategyId);
 
@@ -80,8 +85,8 @@ export const MonthlyChart = memo(function MonthlyChart({ title, scope, type, str
   };
 
   return (
-    <Card className={cn("mt-4", className)} data-testid="monthly-analytics">
-      <PanelHead title={title} description={`${DESCRIPTIONS[metric] ?? "Closed trades by closing month"}. Select a month for its details.`}>
+    <Card className={cn("relative mt-4", className)} data-testid="monthly-analytics">
+      <PanelHead title={title} description={DESCRIPTIONS[metric]}>
         <div className="flex items-center gap-2">
           <NativeSelect
             aria-label="Monthly metric"
@@ -99,7 +104,7 @@ export const MonthlyChart = memo(function MonthlyChart({ title, scope, type, str
           />
         </div>
       </PanelHead>
-      <div className="px-1.5">
+      <div className="px-1.5 pb-3">
         <CategoryBarChart
           label="Monthly analytics chart"
           measure={MONTHLY_METRICS[metric]}
@@ -117,7 +122,7 @@ export const MonthlyChart = memo(function MonthlyChart({ title, scope, type, str
         />
       </div>
       {chosen && (
-        <div className="flex flex-wrap items-center justify-end gap-2 px-4 pt-2 pb-4 min-[851px]:px-5">
+        <div className="sr-only focus-within:not-sr-only focus-within:absolute focus-within:top-14 focus-within:right-4 focus-within:z-10 focus-within:flex focus-within:items-center focus-within:gap-2 focus-within:rounded-lg focus-within:border focus-within:border-border focus-within:bg-popover focus-within:p-2">
           <NativeSelect
             aria-label="Month"
             className="h-8 text-xs"

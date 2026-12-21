@@ -3,7 +3,7 @@ import type { Trade, TradeRisk } from "@/lib/domain/types";
 import { applyTradeRisks, formatPlannedRr, parseTradeRisk, realizedR, RR_PRESETS, summarizeR } from "@/lib/finance/r-multiple";
 import { tradeStats } from "@/lib/finance/trading";
 import { fixtureTrades } from "@/lib/fixtures/trades";
-import { formatDuration, formatR, formatUsdShort } from "@/lib/format";
+import { formatDuration, formatR, formatUsdShort, toneOf } from "@/lib/format";
 
 // +180, −83.33, +245, without the risk of the sample data
 const [first, second, third] = fixtureTrades.map((t): Trade => ({ ...t, initialRisk: null, plannedRr: null }));
@@ -64,4 +64,43 @@ test("quick and custom ratios, planned amounts and the actual result stay separa
   expect(trade).toMatchObject({ net: 350, recordedNet: 180, plannedRr: 5 });
   expect(realizedR(trade)).toBe(3.5);
   expect(tradeStats([trade])).toMatchObject({ net: 350, r: { total: 3.5 }, plannedRr: { average: 5 } });
+});
+
+/** Trades of [net, initial risk]. */
+const trades = (...pairs: [number, number | null][]) => pairs.map(([net, initialRisk], i): Trade => ({ ...first, id: String(i), net, initialRisk }));
+const inR = (...rs: number[]) => trades(...rs.map((r): [number, number] => [r * 100, 100]));
+
+test("total realized R is the signed sum of the trades", () => {
+  for (const [list, total] of [
+    [[-1, 2], 1],
+    [[-1, -1, 5], 3],
+    [[2, 3, -1], 4],
+    [[-1, 0, 1], 0],
+    [[-1, -1, 1], -1],
+    [[2.35, -1, 1.5], 2.85],
+  ] as const) {
+    expect(summarizeR(inR(...list)).total, list.join()).toBeCloseTo(total, 10);
+  }
+});
+
+test("dollars and R may point different ways when the risks differ", () => {
+  const equal = tradeStats(trades([-100, 100], [200, 100]));
+  expect([equal.net, equal.r.total]).toEqual([100, 1]);
+  const unequal = tradeStats(trades([-100, 100], [150, 300]));
+  expect([unequal.net, unequal.r.total]).toEqual([50, -0.5]);
+});
+
+test("a trade without an initial risk is left out of R and counted, never 0R", () => {
+  expect(summarizeR(trades([-100, 100], [183, null], [200, 100]))).toEqual({ total: 1, covered: 2, count: 3 });
+  expect(summarizeR(trades([183, null], [50, 0]))).toEqual({ total: null, covered: 0, count: 2 });
+});
+
+test("the sample days with unlike dollars and R follow from their own records", () => {
+  const day = (date: string) => tradeStats(fixtureTrades.filter((t) => t.date === date));
+  // +3R on $83.33, then −1R on $83.33 twice and on $55.
+  expect(day("2026-12-07").net).toBe(28.34);
+  expect(formatR(day("2026-12-07").r.total)).toBe("0R");
+  expect(toneOf(day("2026-12-07").r.total)).toBe("");
+  // The winner of $183 has no initial risk.
+  expect(day("2026-12-15")).toMatchObject({ net: 99.67, r: { total: -1, covered: 2, count: 3 } });
 });

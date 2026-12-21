@@ -8,25 +8,25 @@ import { UNAVAILABLE } from "@/lib/analytics/availability";
 import { monthTotals, monthWeeks, spanResult, type SpanResult } from "@/lib/analytics/calendar";
 import { UNASSIGNED } from "@/lib/analytics/query";
 import { portfolioDailyReturns } from "@/lib/analytics/returns";
-import type { AccountScope } from "@/lib/domain/types";
+import { isLive, type AccountScope } from "@/lib/domain/types";
 import { activityFor, type Activity } from "@/lib/finance/activity";
+import { cashFlowNet, type FinanceType } from "@/lib/finance/overview";
 import { accountsInScope, scopeLabel } from "@/lib/finance/scope";
-import { formatUsd, formatUsdCompact, toneOf } from "@/lib/format";
+import { formatUsd, toneOf } from "@/lib/format";
 import { moveMonth, setUi, useUi, type CalendarMode } from "@/state/ui-store";
 import { useOpen } from "@/state/use-open";
 import { useWorkspace } from "@/state/workspace-store";
 import {
   CellAmount,
-  CellNote,
-  dayTone,
+  cellTone,
   displayNote,
   ResultDisplaySelect,
+  shownValues,
   SummaryItem,
   TradingCalendar,
   TradingResult,
   TradingSummary,
   tradingText,
-  tradingTone,
   type CalendarCell,
 } from "./trading-calendar";
 
@@ -41,41 +41,10 @@ export function CalendarModeButtons() {
   return <Tabs label="Calendar mode" items={MODES} value={calendarMode} onChange={(mode) => setUi({ calendarMode: mode })} />;
 }
 
-/** Cash activity of one day, always in dollars and apart from trading P&L. */
-function CashResult({ activity: { prop, live, overhead, overheadRefunds, has }, prefix }: { activity: Activity; prefix?: string }) {
-  return (
-    <>
-      {has.prop && (
-        <>
-          <CellAmount value={prop.net} prefix={prefix} />
-          <CellNote>Prop cash</CellNote>
-        </>
-      )}
-      {has.transfers && <CellNote>{`Transfer ${formatUsdCompact(live.net, true)}`}</CellNote>}
-      {has.overhead && <CellNote>{`Overhead −${formatUsdCompact(overhead)}`}</CellNote>}
-      {overheadRefunds > 0 && <CellNote>{`Refund ${formatUsdCompact(overheadRefunds, true)}`}</CellNote>}
-      {has.liveExpenses && <CellNote>{`Live costs −${formatUsdCompact(live.expenses)}`}</CellNote>}
-      {prop.pending > 0 && <CellNote className="text-warn">{`Pending ${formatUsdCompact(prop.pending)}`}</CellNote>}
-    </>
-  );
-}
-
-function CashSummary({ activity: { prop, live, overhead } }: { activity: Activity }) {
-  return (
-    <>
-      <SummaryItem label="Settled prop cash" tone={toneOf(prop.net)}>
-        {formatUsd(prop.net, true)}
-      </SummaryItem>
-      <SummaryItem label="Personal transfers">{formatUsd(live.net, true)}</SummaryItem>
-      <SummaryItem label="Overhead">{formatUsd(overhead)}</SummaryItem>
-      <SummaryItem label="Live account costs">{formatUsd(live.expenses)}</SummaryItem>
-      <SummaryItem label="Pending payouts (excluded)">{formatUsd(prop.pending)}</SummaryItem>
-    </>
-  );
-}
-
 interface ActivityCalendarProps {
   scope: AccountScope;
+  /** Decides what "cash flow" means, as on the Overview cards. By default it follows the scope. */
+  type?: FinanceType;
   showScopeFilter?: boolean;
   /** "all", "unassigned" or a strategy id. Trades count by their own tag; cash has no strategy and keeps the account scope. */
   strategyId?: string;
@@ -84,7 +53,7 @@ interface ActivityCalendarProps {
 }
 
 /** Trading and cash activity of the accounts in scope. */
-export const ActivityCalendar = memo(function ActivityCalendar({ scope, showScopeFilter, strategyId = "all", visible }: ActivityCalendarProps) {
+export const ActivityCalendar = memo(function ActivityCalendar({ scope, type, showScopeFilter, strategyId = "all", visible }: ActivityCalendarProps) {
   const { calendarMode: mode, resultDisplay: display, ...shared } = useUi("calendarMode", "resultDisplay", "year", "month");
   const { year, month } = visible ?? shared;
   const records = useWorkspace();
@@ -104,19 +73,23 @@ export const ActivityCalendar = memo(function ActivityCalendar({ scope, showScop
   const noGain = returns ? null : UNAVAILABLE[split ? "tradeFilter" : "noBase"];
   const trading = mode !== "cash";
   const cash = mode !== "trading";
-  const cell = (activity: Activity, result: SpanResult, empty: string, week = false): CalendarCell => ({
-    tone: trading ? tradingTone(result, display) : dayTone(activity.has.prop, activity.prop.net),
-    label:
-      [trading && tradingText(result, display, week), cash && activity.has.prop && `${formatUsd(activity.prop.net, true)} prop cash`]
-        .filter(Boolean)
-        .join("; ") || empty,
-    content: (
-      <>
-        {trading && <TradingResult result={result} display={display} prefix={cash ? "P&L" : undefined} week={week} />}
-        {cash && <CashResult activity={activity} prefix={trading ? "Cash" : undefined} />}
-      </>
-    ),
-  });
+  const shown = accounts.filter((a) => a.id === scope);
+  const cashType = type ?? (scope === "all" || scope === "prop" || scope === "live" ? scope : shown.some(isLive) ? "live" : "prop");
+  const flowOf = (activity: Activity) => (cash ? cashFlowNet(cashType, activity.cash) : null);
+  const monthFlow = flowOf(monthActivity);
+  const cell = (activity: Activity, result: SpanResult, empty: string, week = false): CalendarCell => {
+    const flow = flowOf(activity);
+    return {
+      tone: cellTone(...(trading ? shownValues(result, display) : flow === null ? [] : [flow])),
+      label: [trading && tradingText(result, display, week), flow !== null && `${formatUsd(flow, true)} cash flow`].filter(Boolean).join("; ") || empty,
+      content: (
+        <>
+          {trading && <TradingResult result={result} display={display} prefix={cash ? "P&L" : undefined} week={week} />}
+          {flow !== null && <CellAmount value={flow} prefix={trading ? "Cash" : undefined} />}
+        </>
+      ),
+    };
+  };
 
   return (
     <TradingCalendar
@@ -146,8 +119,12 @@ export const ActivityCalendar = memo(function ActivityCalendar({ scope, showScop
       }
       summary={
         <>
-          {trading && <TradingSummary totals={totals} display={display} gainSupported={returns !== null} />}
-          {cash && <CashSummary activity={monthActivity} />}
+          {trading && <TradingSummary totals={totals} display={display} />}
+          {cash && (
+            <SummaryItem label="Monthly net cash flow" tone={toneOf(monthFlow)}>
+              {monthFlow === null ? "—" : formatUsd(monthFlow, true)}
+            </SummaryItem>
+          )}
         </>
       }
       note={trading ? displayNote(totals, display, noGain) : null}

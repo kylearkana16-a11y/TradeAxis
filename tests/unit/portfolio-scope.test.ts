@@ -133,6 +133,10 @@ test("financial profit margin is net financial result over received payouts, in 
     expect(margin("live", scope, withdrawal), scope).toBeNull();
     expect(monthlyGap("margin", { ...data, scope, type: "live" }), scope).toMatch(/no recognized business income/);
   }
+  // Costs of another account or of the business as a whole stay out of one prop account's margin; its own refund counts.
+  const others = [extra("expense", "Challenge fee", 700, { account: "eval" }), extra("overhead", "Rent", 700)];
+  expect(margin("prop", "acg", [...cash, ...others])).toBe(margin("prop", "acg"));
+  expect(margin("prop", "acg", [...cash, extra("refund", "Fee refund", 50, { account: "acg" })])!).toBeCloseTo(((acg.net + 50) / acg.payouts) * 100, 10);
   // Transfers, pending payouts and other currencies change nothing. A refund lowers the cost and is not income.
   const noise = [extra("transfer", "Deposit", 500), extra("pending", "Pending payout", 500, { status: "Pending" }), extra("overhead", "Rent", 500, { currency: "PHP" })];
   expect(financialSummary([...inDecember(cash), ...noise]).margin).toBe(all.margin);

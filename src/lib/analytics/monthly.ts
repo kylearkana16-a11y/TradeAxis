@@ -1,8 +1,7 @@
 import { DEMO_TODAY, isoDate, monthLayout, monthName } from "@/lib/dates";
 import { isLive, type Account, type AccountScope, type CashRecord, type Trade } from "@/lib/domain/types";
-import { currencyOf, BASE_CURRENCY, signedAmount } from "@/lib/finance/cash";
-import { sumBy } from "@/lib/finance/money";
-import { cashFlowOf, type FinanceType } from "@/lib/finance/overview";
+import { currencyOf, BASE_CURRENCY } from "@/lib/finance/cash";
+import { cashFlowNet, cashFlowOf, type FinanceType } from "@/lib/finance/overview";
 import { accountsInScope, cashInScope } from "@/lib/finance/scope";
 import { financialSummary } from "@/lib/finance/summary";
 import { UNAVAILABLE } from "./availability";
@@ -86,9 +85,8 @@ function monthlyReader(metric: MonthlyMetric, input: MonthlyInput, today: string
     return (range) => {
       const records = inRange(scoped, range);
       if (metric === "expenses") return financialSummary(records).expenses || null;
-      const moved = cashFlowOf(type, records).filter((r) => currencyOf(r) === BASE_CURRENCY);
-      if (metric === "margin") return financialSummary(moved).margin;
-      return moved.length ? sumBy(moved, signedAmount) : null;
+      if (metric === "margin") return financialSummary(cashFlowOf(type, records).filter((r) => currencyOf(r) === BASE_CURRENCY)).margin;
+      return cashFlowNet(type, records);
     };
   }
   const shown = accountsInScope(accounts, scope);

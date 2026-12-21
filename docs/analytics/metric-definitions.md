@@ -78,11 +78,13 @@ A period runs to the reporting date and is compared with the same elapsed part o
 
 ## Calendar
 
-- A week runs Monday to Sunday. Its total counts only the days of the visible month; a week that crosses the month edge is marked partial.
+- A week runs Monday to Sunday. Its total counts only the days of the visible month.
 - The monthly total is the sum of its days, so weekly totals always add up to it.
 - Gain in a cell is the chain-linked gain of those days, for the accounts in scope. Daily percentages are never added up.
-- A weekly total shows P&L, realized R, gain where supported and the trade count, led by the chosen display.
-- The monthly summary follows the display. Average planned RR counts only trades with a plan.
+- Days, weekly totals and the monthly summary show only the figures of the chosen display. Net P&L days also count their trades.
+- Colour follows the figure shown, rounded as shown. With P&L and R together each has its own colour, and the cell is neutral when they disagree.
+- P&L and R can disagree: risks differ between trades, or a trade has no initial risk. One notice per month gives the R coverage.
+- Cash flow is the figure of the Overview card and Monthly Analytics for the same finance type. The day page lists its parts and pending payouts.
 
 ## Groups
 

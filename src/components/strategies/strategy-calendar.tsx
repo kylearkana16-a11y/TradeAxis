@@ -1,13 +1,14 @@
 "use client";
 
 import {
+  cellTone,
   displayNote,
   ResultDisplaySelect,
+  shownValues,
   TradingCalendar,
   TradingResult,
   TradingSummary,
   tradingText,
-  tradingTone,
 } from "@/components/calendar/trading-calendar";
 import { PanelHead } from "@/components/common/primitives";
 import { Card } from "@/components/ui/card";
@@ -28,18 +29,18 @@ export function StrategyCalendar({ trades, onOpenDay }: { trades: readonly Trade
         {...strategyMonth}
         onMoveMonth={moveStrategyMonth}
         controls={<ResultDisplaySelect />}
-        summary={<TradingSummary totals={totals} display={display} gainSupported={false} />}
+        summary={<TradingSummary totals={totals} display={display} />}
         note={displayNote(totals, display, UNAVAILABLE.tradeFilter)}
         renderWeek={(week) => {
           const result = spanResult(trades, null, week);
-          return { tone: tradingTone(result, display), label: tradingText(result, display, true) || "no trades", content: <TradingResult result={result} display={display} week /> };
+          return { tone: cellTone(...shownValues(result, display)), label: tradingText(result, display, true) || "no trades", content: <TradingResult result={result} display={display} week /> };
         }}
         onOpenDay={onOpenDay}
         renderDay={(date) => {
           const result = spanResult(trades, null, { from: date, to: date });
           const spoken = tradingText(result, display);
           return {
-            tone: tradingTone(result, display),
+            tone: cellTone(...shownValues(result, display)),
             label: `View ${date} strategy results${spoken ? `: ${spoken}` : ""}`,
             content: <TradingResult result={result} display={display} />,
           };
