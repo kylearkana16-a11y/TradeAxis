@@ -17,6 +17,8 @@ the synthetic fixtures with owner data once; every page reads that result.
 
 ## Backend requirements (not built)
 
+Design: `docs/backend/`.
+
 - MT5 trade synchronization with UTC times, prices, lots, commission and swap.
 - Historical equity and margin snapshots per account.
 - Authentication and account ownership checks on every record.

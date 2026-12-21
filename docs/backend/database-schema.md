@@ -1,0 +1,146 @@
+# Database schema
+
+Proposal for P2B. No migration exists. Field sources: `src/lib/domain/types.ts`. Precision: `financial-precision.md`. Policies: `security.md`.
+
+## Entity relationships
+
+```mermaid
+erDiagram
+  user_profiles ||--o{ workspaces : owns
+  workspaces ||--o{ prop_firms : has
+  workspaces ||--o{ accounts : has
+  workspaces ||--o{ strategies : has
+  workspaces ||--o{ ledger_entries : has
+  workspaces ||--o{ files : has
+  workspaces ||--o{ audit_events : has
+  prop_firms |o--o{ accounts : provides
+  accounts ||--o| account_connections : "connects by"
+  accounts ||--o{ account_snapshots : observed
+  accounts ||--o{ trades : has
+  accounts |o--o{ ledger_entries : "optional link"
+  accounts ||--o{ certificates : has
+  accounts |o--o{ goals : scopes
+  accounts ||--o{ import_batches : receives
+  accounts ||--o{ trade_deals : receives
+  account_connections ||--o{ sync_runs : logs
+  strategies ||--o{ strategy_accounts : planned
+  accounts ||--o{ strategy_accounts : planned
+  strategies |o--o{ trades : "attributed to"
+  strategies |o--o{ goals : scopes
+  strategies ||--o{ strategy_images : shows
+  trades ||--o| journal_entries : reviewed
+  trades ||--o{ journal_images : shows
+  trades |o--o{ trade_deals : "built from"
+  ledger_entries ||--o| payout_settlements : "pending payout"
+  ledger_entries |o--o| payout_settlements : "existing receipt"
+  import_batches ||--o{ import_rows : contains
+  import_batches |o--o{ trades : created
+  files ||--o| certificates : evidence
+  files |o--o| ledger_entries : receipt
+  files ||--o| journal_images : image
+  files ||--o| strategy_images : image
+```
+
+## Conventions
+
+- Schema `app`, which the Supabase Data API does not expose. Tables are snake_case; Prisma models map to them.
+- `id uuid` primary keys, `created_at` and `updated_at timestamptz`. Broker numbers are never primary keys.
+- Every table except `user_profiles` and `workspaces` has `workspace_id not null`. Parents have `unique (workspace_id, id)` and children use
+  **composite foreign keys** `(workspace_id, parent_id)`, so the database refuses a link between two workspaces.
+- Instants are `timestamptz` in UTC. `date` columns are reporting days in Asia/Manila, as the engine expects.
+- Normalized keys (`server_key`, `name_key`) are real columns, because Prisma cannot model an index on an expression.
+
+## Tables
+
+`?` marks an optional field.
+
+| Table | Main fields beyond the conventions | Unique and check rules |
+| --- | --- | --- |
+| `user_profiles` | `id` = Supabase user id; name, display_name, bio, country, style, timezone, photo_file_id? | Email comes from Auth and is not copied |
+| `workspaces` | owner_id, name, base_currency, reporting_timezone, revision | base_currency `USD`, timezone `Asia/Manila` for now |
+| `prop_firms` | name, name_key, code | (workspace, name_key) |
+| `accounts` | prop_firm_id?, provider_name, broker, label, code, type, status, size?, login, server, server_key, platform, opened_on?, opening_balance?, archived_at? | (workspace, server_key, login). `size` > 0 and required for prop, null for live |
+| `account_snapshots` | observed_at, balance, equity?, margin?, free_margin?, margin_level?, source | (account, observed_at, source) |
+| `trades` | account_id, external_key?, ticket?, trading_day, opened_at?, closed_at?, source_timezone?, symbol, direction, entry/exit/stop/target price?, lots?, pips?, commission?, swap?, fees?, recorded_net, corrected_net?, initial_risk?, planned_rr?, planned_risk?, planned_reward?, strategy_id?, import_batch_id?, voided_at? | (account, external_key). Risks and lots > 0; closed_at >= opened_at |
+| `strategies` | name, name_key, the 11 existing text fields, archived_at? | (workspace, name_key); "unassigned" refused |
+| `strategy_accounts` | strategy_id, account_id | Primary key on both. A plan only |
+| `journal_entries` | trade_id, notes, lesson | (trade) |
+| `ledger_entries` | account_id?, group, kind, amount, currency, entry_date, status, description?, reference?, recurring?, deductibility?, receipt_file_id?, source, external_key? | (account, external_key). amount > 0; see below |
+| `payout_settlements` | pending_entry_id, received_date, receipt_entry_id? | Each entry id unique; the two differ |
+| `goals` | kind, scope_type, account_id?, strategy_id?, target, from_date, to_date, loss_basis?, firm_rule | Scope type matches the filled id; to >= from |
+| `certificates` | account_id, title, type, issued_on, notes, file_id | (file) |
+| `files` | bucket, object_key, purpose, original_name, mime, byte_size, sha256, status | (bucket, object_key) |
+| `journal_images`, `strategy_images` | parent id, file_id, position; category and source for journal | (file); at most 8 and 4, checked in the transaction |
+| `account_connections` | account_id, method, status, broker_timezone?, last_success_at?, cursor?, ingest_token_hash? | (account) |
+| `import_batches` | account_id, file_name, file_sha256, format, mapping, source_timezone, counts, status, confirmed_at? | Lookup index on (account, file_sha256) |
+| `import_rows` | batch_id, line, raw jsonb, outcome, message?, trade_id?, ledger_entry_id? | (batch, line) |
+| `trade_deals` | account_id, deal_ticket, order_ticket?, position_ticket?, type, entry, executed_at, symbol?, volume?, price?, profit, commission, swap, fee, raw_time, trade_id? | (account, deal_ticket). Source values are never updated |
+| `sync_runs` | connection_id, started_at, finished_at?, status, counts, error_code? | |
+| `audit_events` | actor_id?, actor_type, action, entity_type, entity_id, changes jsonb, request_id, created_at | Append-only: the app role may only insert and read |
+
+Ledger checks:
+
+- `group` keeps the nine existing values, and `status` must match the group as `STATUS` in `records.ts` defines.
+- `account_id` is required for prop, live and transfer groups and optional for `overhead`, `overheadRefund` and `payable`.
+- A transfer's `kind` is exactly Deposit or Withdrawal, because `signedAmount` reads its direction from the kind.
+- Account records are USD. General records keep their own currency. The account's type must allow the group (checked in the transaction).
+- A pending payout is one row. Its settlement either marks it received or points to a receipt already recorded, so cash counts once.
+
+Indexes beyond keys: `trades (workspace_id, trading_day)`, `trades (account_id, trading_day)`, `trades (strategy_id)`,
+`ledger_entries (workspace_id, entry_date)`, `ledger_entries (account_id, entry_date)`, `account_snapshots (account_id, observed_at desc)`,
+`audit_events (workspace_id, created_at desc)`, `import_rows (trade_id)`, and every foreign key that no key above covers.
+
+## Entities evaluated and not given a table
+
+| Entity | Reason |
+| --- | --- |
+| Workspace memberships | One owner per workspace today. All policies call one function, so sharing can be added there later |
+| User preferences | Theme and display choices stay in the browser |
+| Separate balance, equity and margin snapshots | One observation has one time; three tables could disagree |
+| Trade corrections | `corrected_net` beside `recorded_net`, with old and new values in `audit_events` |
+| Payouts, deposits, refunds, expenses, general records | One ledger. A second table would allow double counting |
+| Expense categories | Fixed list in code plus free text in `kind`, as the UI works now |
+| Recurring definitions | `reminders()` derives them from the latest payment. Stored copies could be counted |
+| Calculated metrics and goal progress | Always derived |
+| Open positions, pending orders | Added with automated synchronization (`mt5-integration.md`) |
+| Exchange rates | Added when conversion is approved: base, quote, rate_date, rate, source; unique on all but the rate |
+
+## Frontend to database
+
+| Frontend | Database | Note |
+| --- | --- | --- |
+| `Account` | `accounts`, `prop_firms`, latest `account_snapshots` | `balance`, `equity`, `observedAt` come from the snapshot. `name` = provider_name |
+| `accountEdits`, `archived`, `deletedAccounts` | `accounts` row, `archived_at`, deletion | Fixture overlays disappear |
+| `Trade` + `tradeRisks` + `attribution` | `trades` | `net` = corrected_net ?? recorded_net; `recordedNet` only when corrected |
+| `CashRecord`, `cashEdits`, `deletedCash` | `ledger_entries` | `account: ""` = null |
+| `Settlements` | `payout_settlements` | `applySettlements` keeps working on the mapped records |
+| `Strategy`, `assignments` | `strategies`, `strategy_images`, `strategy_accounts` | Default plans come only from fixtures, so a real account starts with none |
+| `JournalEntry` | `journal_entries`, `journal_images` | |
+| `Goal.scope` | scope_type + account_id or strategy_id | Mapped back to "all", an id or "strategy:<id>" |
+| `Certificate`, `EvidenceFile`, photo | `certificates`, `files` | |
+| `TraderProfile` | `user_profiles`, Auth email | |
+| Import review rows | `import_batches`, `import_rows` | Today only the imported trades are kept |
+| `UiState` | none | Browser only |
+
+A missing optional value is null, never zero or an empty default. The DTO mapper keeps the difference.
+
+## Archive and deletion
+
+- **Archive** sets `archived_at`. All records and totals stay. Strategies have the column, but their control awaits the owner
+  (`docs/strategy-lifecycle.md`).
+- **Permanent account deletion** is one server transaction: lock the account, count its links again, compare them with the counts and exact
+  text the owner confirmed, then delete. A difference deletes nothing and returns the new counts.
+
+| On account deletion | Rule |
+| --- | --- |
+| Trades, journal, deals, snapshots, connection, runs, imports, certificates, account goals, plans, account ledger entries, settlements | Cascade |
+| General ledger entries linked to the account | Kept; the link is cleared before the delete |
+| Strategies, prop firm, other accounts | Kept |
+| Files of the deleted records | Marked `deleting` in the transaction, then removed from Storage |
+| Audit | Earlier detail for the deleted records is removed; one event remains with ids and counts, no amounts |
+
+- The account key on `ledger_entries` uses NO ACTION, not SET NULL: a composite SET NULL would also clear `workspace_id`. The deletion
+  transaction removes the account's own entries and unlinks the general ones first.
+- Deleting a ledger entry cascades to its settlement, so a payout it had settled becomes pending again, as today.
+- Removing one imported trade sets `voided_at` and leaves every calculation. Its key stays, so importing the file again does not restore it.
+- `strategy_id` uses RESTRICT on trades. A used strategy cannot be deleted.

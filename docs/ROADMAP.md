@@ -65,9 +65,24 @@ Resolved in P1-P2I: removing a saved strategy reference image.
 
 Resolved in P1-P2I: saved PDF verification.
 
-## Deferred until frontend approval
+## Backend phases
 
-Authentication, database integration and all backend functionality, including:
+Design, blockers and owner decisions: `docs/backend/implementation-plan.md`.
+
+| Phase | Scope | Status |
+| --- | --- | --- |
+| P2A | Backend audit, architecture, schema, security, precision, migration, MT5 and CI plans | Complete, awaiting owner review |
+| P2B | Reconciliation decision, CI, Prisma schema, first migration, RLS and isolation tests | Not started |
+| P2C | Authentication, protected routes, demo and real mode | Not started |
+| P2D | Server-backed records and audit history | Not started |
+| P2E | Private file storage | Not started |
+| P2F | Performance with large workspaces | Not started |
+| P2G | MT5 file import and corrections | Not started |
+| P2H | Read-only MT5 synchronization | Not started |
+| P2I | Production readiness and deployment | Not started |
+
+## Deferred to the backend phases
+
 
 - Permanent private file storage for certificates, screenshots and strategy images.
 - MT5 CSV compatibility.
@@ -79,8 +94,8 @@ Authentication, database integration and all backend functionality, including:
 These gates still apply when that work begins:
 
 - Supabase PostgreSQL and Auth, with Prisma as the sole migration authority.
-- No migration, remote database access, broker connection, push or deployment without owner authorization.
+- No migration, remote database access, broker connection or deployment without owner authorization.
 - The financial integrity and security rules in `CLAUDE.md`.
 
 The earlier backend roadmap (server commit `db1b2f3`) is not in this clone. Its requirements remain in force; reconcile
-this file with it when the branches are merged, rather than replacing it.
+this file with it when it is recovered, rather than replacing it. The search and the way to recover it: `docs/backend/implementation-plan.md`.
