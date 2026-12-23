@@ -153,7 +153,7 @@ export function GeneralMetrics({ summary, potential }: { summary: FinancialSumma
       <Metric label="Paid general expenses" value={formatUsd(summary.general)} hint="Software, tools and other operating costs" context="No trading account needed" />
       <Metric label="Refunds received" value={formatUsd(summary.generalRefunds)} hint="Refunds and reversals of general expenses" context="Reduces the net cost" />
       <Metric label="Unpaid" value={formatUsd(summary.unpaid)} hint="Entered but not paid; excluded from every total" context="Not counted yet" />
-      <Metric label="Potentially deductible" value={formatUsd(potential)} hint="Your own review status; not tax advice" context="Your review, not tax advice" />
+      <Metric label="Reviewed deductible" value={formatUsd(potential)} hint="Your own classification; not tax advice" context="Your review, not tax advice" />
     </MetricGrid>
   );
 }

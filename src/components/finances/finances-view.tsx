@@ -2,7 +2,8 @@
 
 import { Card } from "@/components/ui/card";
 import { Glyph } from "@/components/ui/glyph";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { isDemo } from "@/lib/accounts/environment";
 import { DataTable } from "@/components/common/data-table";
 import { PageFilters } from "@/components/common/filters";
 import { LedgerTable } from "@/components/common/ledger-table";
@@ -37,8 +38,15 @@ type Task =
   | null;
 
 export function FinancesView() {
-  const { period, accountFilter, financeScope: scope, financeTab, financeEntry } = useUi("period", "accountFilter", "financeScope", "financeTab", "financeEntry");
+  const { period, accountFilter: chosenFilter, financeScope: scope, financeTab, financeEntry } = useUi("period", "accountFilter", "financeScope", "financeTab", "financeEntry");
   const { accounts, trades, cash, storageAvailable } = useWorkspace();
+  /** Finances hold actual money only: a demo account is never a filter here, and a filter left on one reads as All accounts. */
+  const realAccounts = accounts.filter((a) => !isDemo(a));
+  const demoFilter = accounts.some((a) => a.id === chosenFilter && isDemo(a));
+  const accountFilter = demoFilter ? "all" : chosenFilter;
+  useEffect(() => {
+    if (demoFilter) setUi({ accountFilter: "all" });
+  }, [demoFilter]);
   const [message, setMessage] = useState("");
   const [task, setTask] = useState<Task>(null);
   const target = task && "id" in task ? cash.find((r) => r.id === task.id) : undefined;
@@ -68,7 +76,7 @@ export function FinancesView() {
         description="Record actual expenses, cash receipts and personal transfers, per account or for the whole business."
         actions={
           <>
-            <PageFilters trades={scopedTrades} />
+            <PageFilters trades={scopedTrades} choices={realAccounts} />
             <Button variant="primary" onClick={() => {
                 setTask(null);
                 setUi({ financeEntry: { ...financeEntry, open: true } });

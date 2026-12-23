@@ -76,7 +76,7 @@ test("expense report splits categories, months, kinds and reviews", () => {
     ["2026-12", 846, 0, 64, 910, 511],
   ]);
   expect(table(report, "Deductibility review").rows).toEqual([
-    ["Unreviewed", 6, 1274], ["Potentially deductible", 1, 35], ["Partially deductible", 0, 0], ["Non-deductible", 0, 0],
+    ["Needs review", 6, 1274], ["Deductible", 1, 35], ["Partially deductible", 0, 0], ["Non-deductible", 0, 0],
   ]);
   expect(table(report, "Recurring expenses").rows).toEqual([["FX Replay", "", "Every month", "2026-12-06", 35]]);
 });

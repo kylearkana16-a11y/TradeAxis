@@ -108,7 +108,6 @@ test("a demo Free Trial account is saved with its firm, takes no fee or deposit,
     ["/calendar", "Calendar account scope"],
     ["/journal", "Account filter"],
     ["/analytics", "Account filter"],
-    ["/finances", "Account filter"],
     ["/prop-firms", "Account filter"],
     ["/imports", "Destination account"],
   ];
@@ -116,6 +115,9 @@ test("a demo Free Trial account is saved with its firm, takes no fee or deposit,
     await open(page, path);
     await expect(page.getByLabel(label, { exact: true }).locator("option", { hasText: `${LABEL} · Demo` }), path).toHaveCount(1);
   }
+  // Finances hold actual money only: the demo account is not a filter there.
+  await open(page, "/finances");
+  await expect(page.getByLabel("Account filter", { exact: true }).locator("option", { hasText: LABEL })).toHaveCount(0);
   // The firm's saved name is used, whatever the case typed.
   await open(page, "/prop-firms");
   await expect(page.locator(".panel").filter({ hasText: FIRM }).getByText(LABEL).first()).toBeVisible();
@@ -173,7 +175,22 @@ test("archive and restore persist; a firm with accounts cannot be deleted", asyn
   await page.getByRole("alertdialog").getByRole("button", { name: "Close" }).click();
 });
 
-test("financial records persist: an initial fee, a demo-linked general expense, a settled payout and exact-text deletions", async () => {
+test("financial records persist: an initial fee, a general expense, a settled payout and exact-text deletions", async () => {
+  // Only the demo account exists: general records work, account-specific ones show an empty state and cannot be saved.
+  await open(page, "/finances");
+  await page.getByRole("button", { name: "Add financial record" }).click();
+  await expect(page.getByLabel("Record scope")).toHaveValue("general");
+  await expect(page.getByLabel("Linked account (optional)")).toHaveCount(0);
+  await expect(page.getByLabel("Deductibility review")).toHaveValue("unreviewed");
+  await page.getByLabel("Transaction type").selectOption("refund");
+  await expect(page.getByLabel("Deductibility review")).toHaveCount(0);
+  await page.getByLabel("Record scope").selectOption("account");
+  await expect(page.getByText("No eligible real accounts")).toBeVisible();
+  await expect(page.getByText("Demo accounts are excluded from actual financial records.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Go to Accounts" })).toHaveAttribute("href", "/accounts");
+  await expect(page.getByRole("button", { name: "Save financial record" })).toBeDisabled();
+  await page.getByRole("button", { name: "Cancel" }).click();
+
   // A real evaluation saved with its fee in one transaction.
   await open(page, "/accounts/connections");
   await page.getByRole("button", { name: "Add connection" }).click();
@@ -186,14 +203,15 @@ test("financial records persist: an initial fee, a demo-linked general expense, 
   await page.getByRole("button", { name: "Save account" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Initial financial records saved." })).toBeVisible();
 
-  // A real software cost linked to the demo account.
+  // A real software cost for the whole business; the demo account is not offered as its link.
   await open(page, "/finances");
   await page.getByRole("button", { name: "Add financial record" }).click();
   await page.getByLabel("Record scope").selectOption("general");
   await page.getByLabel("Category", { exact: true }).selectOption("TradingView");
   await page.getByLabel("Actual amount", { exact: true }).fill("14.95");
-  const demoOption = page.getByLabel("Linked account (optional)").locator("option", { hasText: RENAMED });
-  await page.getByLabel("Linked account (optional)").selectOption((await demoOption.getAttribute("value"))!);
+  await expect(page.getByLabel("Linked account (optional)").locator("option", { hasText: REAL })).toHaveCount(1);
+  await expect(page.getByLabel("Linked account (optional)").locator("option", { hasText: RENAMED })).toHaveCount(0);
+  await expect(page.getByLabel("Linked account (optional)")).toHaveValue("");
   await page.getByRole("button", { name: "Save financial record" }).click();
   await expect(page.getByRole("status")).toContainText("Financial record saved.");
 
@@ -201,7 +219,11 @@ test("financial records persist: an initial fee, a demo-linked general expense, 
   await page.getByRole("button", { name: "Add financial record" }).click();
   await page.getByLabel("Record scope").selectOption("account");
   await expect(page.getByLabel("Trading account").locator("option", { hasText: RENAMED })).toHaveCount(0);
+  // A prop account offers prop fees, payouts and refunds, never a deposit; only its expenses take a deductibility review.
+  await expect(page.getByLabel("Record type / category").locator("option", { hasText: /deposit|withdrawal/i })).toHaveCount(0);
+  await expect(page.getByLabel("Deductibility review")).toBeVisible();
   await page.getByLabel("Record type / category").selectOption({ label: "Payout pending (not received)" });
+  await expect(page.getByLabel("Deductibility review")).toHaveCount(0);
   await page.getByLabel("Actual amount (USD)").fill("300");
   await page.getByRole("button", { name: "Save financial record" }).click();
   await expect(page.getByRole("status")).toContainText("Financial record saved.");
@@ -213,7 +235,7 @@ test("financial records persist: an initial fee, a demo-linked general expense, 
   await page.getByRole("button", { name: "Confirm received" }).click();
   await expect(page.getByRole("status")).toContainText("Payout marked received.");
 
-  // Saved on the server: the totals survive a reload, the demo-linked expense counts once, nothing is in browser storage.
+  // Saved on the server: the totals survive a reload, the general expense counts once, nothing is in browser storage.
   await page.reload();
   await financeScope("All Finances");
   await expect(page.getByText("$149.00 prop · $14.95 other")).toBeVisible();

@@ -278,7 +278,7 @@ describe("payout settlement", () => {
 });
 
 describe("demo and real isolation", () => {
-  test("a demo account takes no account cash; a real expense linked to it stays real and counts once", async () => {
+  test("a demo account takes no account cash and no new general link; a historical link is kept and counts once", async () => {
     const { viewer, workspace } = await newUser();
     const demo = await addAccount(viewer, { environment: "demo", stage: "Free Trial" });
     for (const type of ["expense|Evaluation fee", "payout|Payout", "pending|Payout", "refund|Refund"]) {
@@ -287,10 +287,37 @@ describe("demo and real isolation", () => {
     // The create action validates an initial fee with this rule before the account transaction starts.
     const { parseInitialRecords } = await import("@/lib/accounts/initial-records");
     expect(parseInitialRecords({ feeType: "Evaluation fee", fee: "1" }, values({ environment: "demo", stage: "Free Trial" }))).toHaveProperty("error");
-    await create(viewer, general({ category: "VPS and hosting", amount: "20", accountId: demo }));
+    await expect(create(viewer, general({ category: "VPS and hosting", amount: "20", accountId: demo }))).rejects.toMatchObject({ code: "invalid" });
+    expect(await rows(workspace)).toHaveLength(0);
+
+    // History: an expense linked to an account that was real then, as the ACG account was before it was classified demo.
+    const former = await addAccount(viewer);
+    const vps = await create(viewer, general({ category: "VPS and hosting", amount: "20", accountId: former }));
+    await admin.query("UPDATE app.accounts SET environment = 'demo', stage = 'Free Trial' WHERE id = $1", [former]);
     await create(viewer, general({ amount: "14.95" }));
+    expect(await engine(viewer)).toMatchObject({ general: 34.95, payouts: 0, expenses: 34.95 });
+    // Its correction keeps the link and the full amount; moving it to another demo account is refused; nothing is unlinked.
+    const kept = await ledger.updateLedgerEntry(viewer, vps.id, general({ category: "VPS and hosting", amount: "20", accountId: former, deductibility: "non" }), TODAY);
+    expect(kept.record).toMatchObject({ account: former, amount: 20, deductibility: "non" });
+    await expect(ledger.updateLedgerEntry(viewer, vps.id, general({ category: "VPS and hosting", amount: "20", accountId: demo }), TODAY)).rejects.toMatchObject({ code: "invalid" });
     expect(await rows(workspace)).toHaveLength(2);
     expect(await engine(viewer)).toMatchObject({ general: 34.95, payouts: 0, expenses: 34.95 });
+  });
+
+  test("a deductibility review is corrected in place and never changes the saved amount or the totals", async () => {
+    const { viewer } = await newUser();
+    const live = await addAccount(viewer, { type: "Personal Live", provider: "Broker", label: "Live 1", size: "", openingBalance: "" });
+    const fee = await create(viewer, { scope: "account", fields: { accountId: live, type: "liveExpense|Broker platform fee", amount: "33.33", date: "2026-12-05", reference: "", deductibility: "" } });
+    await create(viewer, forAccount(live, "transfer|Deposit", "1000"));
+    const software = await create(viewer, general({ amount: "14.95", deductibility: "" }));
+    expect(fee).not.toHaveProperty("deductibility");
+    expect(software).not.toHaveProperty("deductibility");
+    const before = await engine(viewer);
+    for (const review of ["potential", "partial", "non", "unreviewed"]) {
+      const saved = await ledger.updateLedgerEntry(viewer, software.id, general({ amount: "14.95", deductibility: review }), TODAY);
+      expect(saved.record).toMatchObject({ amount: 14.95, deductibility: review });
+      expect(await engine(viewer)).toEqual(before);
+    }
   });
 
   test("deleting an account keeps its general expenses unlinked and removes its own records", async () => {

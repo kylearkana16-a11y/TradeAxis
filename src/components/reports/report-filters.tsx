@@ -1,4 +1,5 @@
 import { accountLabel } from "@/components/common/filters";
+import { isDemo } from "@/lib/accounts/environment";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -6,7 +7,7 @@ import { recordYears } from "@/lib/analytics/monthly";
 import type { Account, CashRecord, Strategy, Trade } from "@/lib/domain/types";
 import { CURRENCIES, deductibilityOptions } from "@/lib/finance/general";
 import { firmNames } from "@/lib/finance/scope";
-import { GROUP_NAMES, inReport, isTradingReport, periodOf, rangeOf, REPORT_FILTERS, REPORT_TYPES, type ReportFilter, type ReportType } from "@/lib/report-builder";
+import { financeScopeOf, GROUP_NAMES, inReport, isTradingReport, periodOf, rangeOf, REPORT_FILTERS, REPORT_TYPES, type ReportFilter, type ReportType } from "@/lib/report-builder";
 import type { ReportSettings } from "@/lib/reports";
 import { updateReport } from "@/state/ui-store";
 
@@ -46,9 +47,11 @@ export function ReportFilters({ settings, data }: ReportFiltersProps) {
   const recorded = recordYears([...data.trades, ...data.cash]);
   const years = [...new Set([...recorded, ...(year === null ? [] : [year])])].map(String);
   const groups = unique(records.map((r) => r.group)) as (keyof typeof GROUP_NAMES)[];
+  /** Financial reports hold actual money only, so they offer real accounts; trading reports keep demo accounts. */
+  const choices = isTradingReport(type) ? data.accounts : data.accounts.filter((a) => !isDemo(a));
   const options: Record<ReportFilter, Options> = {
     strategyId: withAll("All strategies", data.strategies.map((s) => ({ value: s.id, label: s.name }))),
-    firm: withAll("All prop firms", named(firmNames(data.accounts))),
+    firm: withAll("All prop firms", named(firmNames(choices))),
     accountType: withAll("All account types", named(ACCOUNT_TYPES)),
     category: withAll("All categories", named(unique(records.map((r) => r.kind)))),
     group: withAll("All transaction types", groups.map((value) => ({ value, label: GROUP_NAMES[value] }))),
@@ -87,8 +90,8 @@ export function ReportFilters({ settings, data }: ReportFiltersProps) {
       <Field label="Accounts" htmlFor="reportScope">
         <NativeSelect
           id="reportScope"
-          value={settings.scope}
-          options={[...SCOPES, ...data.accounts.map((a) => ({ value: a.id, label: accountLabel(a) }))]}
+          value={isTradingReport(type) ? settings.scope : financeScopeOf(data.accounts, settings.scope)}
+          options={[...SCOPES, ...choices.map((a) => ({ value: a.id, label: accountLabel(a) }))]}
           onValueChange={(scope) => updateReport({ scope })}
         />
       </Field>

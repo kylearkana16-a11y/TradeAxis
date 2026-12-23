@@ -2,8 +2,9 @@ import { describe, expect, test } from "vitest";
 import { parseInitialRecords } from "@/lib/accounts/initial-records";
 import { buildManualAccount } from "@/lib/accounts/manual-account";
 import type { Account, CashRecord } from "@/lib/domain/types";
-import { buildGeneralRecord } from "@/lib/finance/general";
-import { buildFinancialRecord, DEMO_CASH, recordPhrase } from "@/lib/finance/records";
+import { buildGeneralRecord, DEMO_LINK } from "@/lib/finance/general";
+import { buildFinancialRecord, DEMO_CASH, recordPhrase, recordTypeOptions } from "@/lib/finance/records";
+import { financeScopeOf } from "@/lib/report-builder";
 import { cashInScope } from "@/lib/finance/scope";
 import { applySettlements, buildSettlement } from "@/lib/finance/settlement";
 import { financialSummary } from "@/lib/finance/summary";
@@ -78,13 +79,52 @@ describe("validation shared by the forms and the server", () => {
     expect(buildFinancialRecord({ accountId: "real", type: "expense|Evaluation fee", amount: "10", date: "2026-12-05", reference: "" }, accounts, "x")).toHaveProperty("record");
   });
 
-  test("a real general expense may link a demo account and stays a real expense", () => {
+  test("a new general expense cannot link a demo account; a historical link is kept when the record is corrected", () => {
     const input = {
       type: "expense", category: "VPS and hosting", customCategory: "", description: "Testing VPS", amount: "20", currency: "USD", status: "Paid",
       date: "2026-12-05", accountId: "demo", recurring: "", deductibility: "", reference: "",
     };
-    const built = buildGeneralRecord(input, accounts, "g");
-    expect(built).toMatchObject({ record: { group: "overhead", account: "demo", amount: 20 } });
+    expect(buildGeneralRecord(input, accounts, "g")).toEqual({ error: DEMO_LINK });
+    expect(buildGeneralRecord(input, accounts, "g", undefined, undefined, "real")).toEqual({ error: DEMO_LINK });
+    expect(buildGeneralRecord(input, accounts, "g", undefined, undefined, "demo")).toMatchObject({ record: { group: "overhead", account: "demo", amount: 20 } });
+    // The same cost without an account, or linked to a real account, is an actual expense.
+    expect(buildGeneralRecord({ ...input, accountId: "" }, accounts, "g")).toMatchObject({ record: { account: "", amount: 20 } });
+    expect(buildGeneralRecord({ ...input, accountId: "live" }, accounts, "g")).toMatchObject({ record: { account: "live" } });
+    expect(buildGeneralRecord({ ...input, accountId: "other-workspace" }, [], "g")).toHaveProperty("error");
+  });
+
+  test("the account type decides the transaction types; a manual, not connected real account is eligible", () => {
+    const labels = (a: Account) => recordTypeOptions(a).map((o) => o.label);
+    expect(labels(real)).toEqual(expect.arrayContaining(["Evaluation fee", "Reset fee", "Other prop expense", "Payout pending (not received)", "Payout received", "Refund received"]));
+    expect(labels(real).some((l) => /deposit|withdrawal/i.test(l))).toBe(false);
+    expect(labels(live)).toEqual(expect.arrayContaining(["Personal broker deposit", "Personal broker withdrawal", "Broker platform fee"]));
+    expect(labels(live).some((l) => /payout|evaluation/i.test(l))).toBe(false);
+    // Incompatible types are refused: a deposit on a prop account, a payout on a live account.
+    expect(buildFinancialRecord({ accountId: "real", type: "transfer|Deposit", amount: "10", date: "2026-12-05", reference: "" }, accounts, "x")).toHaveProperty("error");
+    expect(buildFinancialRecord({ accountId: "live", type: "payout|Payout", amount: "10", date: "2026-12-05", reference: "" }, accounts, "x")).toHaveProperty("error");
+    const manual = account("manual", { connection: { method: "manual", status: "never", lastSuccessAt: null } });
+    expect(buildFinancialRecord({ accountId: "manual", type: "expense|Reset fee", amount: "10", date: "2026-12-05", reference: "" }, [manual], "x")).toHaveProperty("record");
+  });
+
+  test("deductibility is kept on expenses only and never changes an amount or a total", () => {
+    const base = { accountId: "live", amount: "250.10", date: "2026-12-05", reference: "", deductibility: "partial" };
+    const deposit = buildFinancialRecord({ ...base, type: "transfer|Deposit" }, accounts, "d");
+    expect(deposit).toHaveProperty("record");
+    expect(deposit).not.toHaveProperty("record.deductibility");
+    expect(buildFinancialRecord({ ...base, accountId: "real", type: "payout|Payout" }, accounts, "p")).not.toHaveProperty("record.deductibility");
+    const fee = buildFinancialRecord({ ...base, type: "liveExpense|Broker platform fee" }, accounts, "f");
+    expect(fee).toMatchObject({ record: { amount: 250.1, deductibility: "partial" } });
+    const ledger = [rec("a", { amount: 149.99 }), rec("b", { group: "payout", kind: "Payout", status: "Received", amount: 300 })];
+    const totals = ["unreviewed", "potential", "partial", "non", undefined].map((d) =>
+      financialSummary(cashInScope([...ledger, rec("c", { account: "", group: "overhead", kind: "TradingView", amount: 14.95, deductibility: d as CashRecord["deductibility"] })], accounts, "all")),
+    );
+    for (const t of totals) expect(t).toEqual(totals[0]);
+  });
+
+  test("a financial report or filter left on a demo account reads as all accounts", () => {
+    expect(financeScopeOf(accounts, "demo")).toBe("all");
+    expect(financeScopeOf(accounts, "real")).toBe("real");
+    expect(financeScopeOf(accounts, "prop")).toBe("prop");
   });
 
   test("the server's today bounds paid general expenses and settlements", () => {

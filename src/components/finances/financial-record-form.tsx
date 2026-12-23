@@ -3,7 +3,8 @@
 import { Card } from "@/components/ui/card";
 import { useState, type FormEvent } from "react";
 import { accountOptions } from "@/components/common/filters";
-import { Button } from "@/components/ui/button";
+import { Notice } from "@/components/common/primitives";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { Field, formText, TextField } from "@/components/ui/field";
 import { NativeSelect, toOptions } from "@/components/ui/native-select";
 import { CERTIFICATE_ACCEPT, MAX_CERTIFICATE_MB, readEvidence } from "@/lib/certificates";
@@ -53,14 +54,24 @@ export function FinancialRecordForm({ record, template, accountId, general, onSa
   const { accounts, cash } = useWorkspace();
   const initial = record ?? template;
   const selectable = accounts.filter((a) => isActive(a) || a.id === initial?.account);
-  /** A demo account's money is virtual: it takes general expenses only (DEMO_CASH). */
+  /** Finances hold actual money only: demo accounts are never offered (DEMO_CASH, DEMO_LINK). */
   const cashAccounts = selectable.filter((a) => !isDemo(a));
+  /** A general expense saved with a demo link before this rule keeps it while it is corrected. */
+  const linkable = selectable.filter((a) => !isDemo(a) || a.id === record?.account);
   const [scope, setScope] = useState((initial ? isGeneral(initial) : general || !cashAccounts.length) ? "general" : "account");
   const [chosen, setChosen] = useState(initial?.account || accountId);
   const account = cashAccounts.find((a) => a.id === chosen) ?? cashAccounts[0];
+  const typeOptions = account ? recordTypeOptions(account) : [];
+  const [chosenType, setChosenType] = useState(initial && !isGeneral(initial) ? recordTypeId(initial) : "");
+  const accountType = typeOptions.find((o) => o.value === chosenType)?.value ?? typeOptions[0]?.value ?? "";
+  const [generalType, setGeneralType] = useState(record?.group === "overheadRefund" ? "refund" : "expense");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const isGeneralScope = scope === "general";
+  /** No eligible real account: the account-specific form cannot be filled in. */
+  const noAccount = !isGeneralScope && !account;
+  /** Only expenses are reviewed; deposits, withdrawals, payouts and refunds are not. */
+  const reviewable = isGeneralScope ? generalType === "expense" : /^(expense|liveExpense)\|/.test(accountType);
   const custom = initial && isGeneral(initial) && !EXPENSE_CATEGORIES.includes(initial.kind);
   const [category, setCategory] = useState(custom ? CUSTOM_CATEGORY : initial && isGeneral(initial) ? initial.kind : EXPENSE_CATEGORIES[0]);
   /** A settled payout keeps its account and type; only its receipt details can be corrected. */
@@ -99,14 +110,14 @@ export function FinancialRecordForm({ record, template, accountId, general, onSa
     };
     const accountFields = {
       accountId: account?.id ?? "",
-      type: settled ? recordTypeId(record!) : text("financialKind"),
+      type: settled ? recordTypeId(record!) : accountType,
       amount: text("financialAmount"),
       date: text("financialDate"),
       reference: text("financialRef"),
       deductibility: text("financialDeductibility"),
     };
     const result = isGeneralScope
-      ? buildGeneralRecord(generalFields, accounts, id, receipt)
+      ? buildGeneralRecord(generalFields, accounts, id, receipt, undefined, record?.account)
       : buildFinancialRecord(accountFields, accounts, id, receipt);
     if ("error" in result) return setError(result.error);
     const saved = result.record;
@@ -162,12 +173,7 @@ export function FinancialRecordForm({ record, template, accountId, general, onSa
           {isGeneralScope ? (
             <>
               <Field label="Transaction type" htmlFor="generalType">
-                <NativeSelect
-                  id="generalType"
-                  name="generalType"
-                  defaultValue={record?.group === "overheadRefund" ? "refund" : "expense"}
-                  options={GENERAL_TYPES}
-                />
+                <NativeSelect id="generalType" name="generalType" value={generalType} onValueChange={setGeneralType} options={GENERAL_TYPES} />
               </Field>
               <Field label="Category" htmlFor="generalCategory">
                 <NativeSelect
@@ -193,89 +199,103 @@ export function FinancialRecordForm({ record, template, accountId, general, onSa
                   options={PAYMENT_STATUSES}
                 />
               </Field>
-              <Field label="Linked account (optional)" htmlFor="generalAccount" help="Counts the expense toward that account’s finances.">
-                <NativeSelect
-                  id="generalAccount"
-                  name="generalAccount"
-                  defaultValue={initial?.account ?? ""}
-                  options={[{ value: "", label: "None · whole business" }, ...accountOptions(selectable)]}
-                />
-              </Field>
+              {linkable.length > 0 && (
+                <Field label="Linked account (optional)" htmlFor="generalAccount" help="Real accounts only. Counts the expense toward that account’s finances.">
+                  <NativeSelect
+                    id="generalAccount"
+                    name="generalAccount"
+                    defaultValue={linkable.some((a) => a.id === initial?.account) ? initial?.account : ""}
+                    options={[{ value: "", label: "None · whole business" }, ...accountOptions(linkable)]}
+                  />
+                </Field>
+              )}
               <Field label="Repeats" htmlFor="generalRecurring" help="Shows a reminder. A reminder never counts as paid.">
                 <NativeSelect id="generalRecurring" name="generalRecurring" defaultValue={initial?.recurring ?? ""} options={recurrenceOptions} />
               </Field>
             </>
+          ) : account ? (
+            <>
+              <Field label="Trading account" htmlFor="financialAccount" help="Real accounts only, connected or not.">
+                <NativeSelect
+                  id="financialAccount"
+                  value={account.id}
+                  options={accountOptions(cashAccounts)}
+                  onValueChange={(next) => {
+                    setChosen(next);
+                    setChosenType("");
+                  }}
+                  disabled={settled}
+                />
+              </Field>
+              <Field label="Record type / category" htmlFor="financialKind">
+                <NativeSelect id="financialKind" name="financialKind" value={accountType} onValueChange={setChosenType} options={typeOptions} disabled={settled} />
+              </Field>
+            </>
           ) : (
-            account && (
-              <>
-                <Field label="Trading account" htmlFor="financialAccount">
-                  <NativeSelect id="financialAccount" value={account.id} options={accountOptions(cashAccounts)} onValueChange={setChosen} disabled={settled} />
-                </Field>
-                <Field label="Record type / category" htmlFor="financialKind">
+            <Notice className="full finance-empty">
+              <strong>No eligible real accounts</strong>
+              <span>Demo accounts are excluded from actual financial records.</span>
+              <ButtonLink size="small" href="/accounts">Go to Accounts</ButtonLink>
+            </Notice>
+          )}
+          {!noAccount && (
+            <>
+              <TextField
+                id="financialAmount"
+                label={isGeneralScope ? "Actual amount" : "Actual amount (USD)"}
+                type="number"
+                min="0.01"
+                step="0.01"
+                required
+                placeholder="149.00"
+                defaultValue={initial?.amount}
+              />
+              <TextField
+                id="financialDate"
+                label={isGeneralScope ? "Paid, received or due date" : "Paid / received date"}
+                type="date"
+                required
+                defaultValue={record?.date ?? template?.due ?? DEMO_TODAY}
+              />
+              {reviewable && (
+                <Field label="Deductibility review" htmlFor="financialDeductibility" help="Optional, your own classification. Not tax advice; the full amount is kept.">
                   <NativeSelect
-                    key={account.id}
-                    id="financialKind"
-                    name="financialKind"
-                    options={recordTypeOptions(account)}
-                    defaultValue={record ? recordTypeId(record) : undefined}
-                    disabled={settled}
+                    id="financialDeductibility"
+                    name="financialDeductibility"
+                    defaultValue={initial ? deductibilityOf(initial) : "unreviewed"}
+                    options={deductibilityOptions}
                   />
                 </Field>
-              </>
-            )
+              )}
+              <TextField
+                id="financialReceipt"
+                label="Receipt or invoice (optional)"
+                type="file"
+                accept={CERTIFICATE_ACCEPT}
+                disabled={PERSONAL}
+                help={
+                  PERSONAL
+                    ? "Not available yet: receipt files are saved from a later phase. Note the receipt reference below."
+                    : `${record?.receipt ? `Saved: ${record.receipt.name}. A new file replaces it. ` : ""}PDF or image, up to ${MAX_CERTIFICATE_MB} MB, kept in this browser only.`
+                }
+              />
+              {!PERSONAL && record?.receipt && (
+                <label className="switch full">
+                  <input type="checkbox" name="removeReceipt" /> Remove the saved receipt
+                </label>
+              )}
+              <TextField
+                id="financialRef"
+                label="Reference / notes (optional)"
+                full
+                maxLength={160}
+                placeholder="Receipt reference or reason"
+                defaultValue={record?.reference}
+              />
+            </>
           )}
-          <TextField
-            id="financialAmount"
-            label={isGeneralScope ? "Actual amount" : "Actual amount (USD)"}
-            type="number"
-            min="0.01"
-            step="0.01"
-            required
-            placeholder="149.00"
-            defaultValue={initial?.amount}
-          />
-          <TextField
-            id="financialDate"
-            label={isGeneralScope ? "Paid, received or due date" : "Paid / received date"}
-            type="date"
-            required
-            defaultValue={record?.date ?? template?.due ?? DEMO_TODAY}
-          />
-          <Field label="Deductibility review" htmlFor="financialDeductibility" help="Your own review for expenses. Not tax advice.">
-            <NativeSelect
-              id="financialDeductibility"
-              name="financialDeductibility"
-              defaultValue={initial ? deductibilityOf(initial) : "unreviewed"}
-              options={deductibilityOptions}
-            />
-          </Field>
-          <TextField
-            id="financialReceipt"
-            label="Receipt or invoice (optional)"
-            type="file"
-            accept={CERTIFICATE_ACCEPT}
-            disabled={PERSONAL}
-            help={
-              PERSONAL
-                ? "Not available yet: receipt files are saved from a later phase. Note the receipt reference below."
-                : `${record?.receipt ? `Saved: ${record.receipt.name}. A new file replaces it. ` : ""}PDF or image, up to ${MAX_CERTIFICATE_MB} MB, kept in this browser only.`
-            }
-          />
-          {!PERSONAL && record?.receipt && (
-            <label className="switch full">
-              <input type="checkbox" name="removeReceipt" /> Remove the saved receipt
-            </label>
-          )}
-          <TextField
-            id="financialRef"
-            label="Reference / notes (optional)"
-            full
-            maxLength={160}
-            placeholder="Receipt reference or reason"
-            defaultValue={record?.reference}
-          />
           <div className="full financial-actions">
-            <Button variant="primary" type="submit" disabled={saving || (!isGeneralScope && !account)}>
+            <Button variant="primary" type="submit" disabled={saving || noAccount}>
               {PERSONAL && saving ? "Saving…" : "Save financial record"}
             </Button>
             <Button onClick={onCancel}>Cancel</Button>

@@ -1,3 +1,4 @@
+import { isDemo } from "@/lib/accounts/environment";
 import { monthsBefore } from "@/lib/analytics/periods";
 import { DEMO_TODAY, isValidIsoDate } from "@/lib/dates";
 import type { Account, CashRecord, Deductibility, EvidenceFile, Recurrence } from "@/lib/domain/types";
@@ -10,9 +11,14 @@ export const EXPENSE_CATEGORIES = [
 export const CUSTOM_CATEGORY = "Custom category";
 export const CURRENCIES = ["USD", "PHP", "EUR", "GBP", "AUD", "SGD", "JPY"];
 
+/**
+ * The owner's own review of an expense, never a tax determination. The stored values stay those of the database check
+ * `ledger_entries_deductibility_check`; "potential" is shown as Deductible. A partial review holds no amount or percentage, so the full
+ * amount is always kept and no deductible portion is ever derived.
+ */
 export const DEDUCTIBILITY: Record<Deductibility, string> = {
-  unreviewed: "Unreviewed",
-  potential: "Potentially deductible",
+  unreviewed: "Needs review",
+  potential: "Deductible",
   partial: "Partially deductible",
   non: "Non-deductible",
 };
@@ -27,6 +33,11 @@ export const recurrenceOptions = [{ value: "", label: "Does not repeat" }, ...Ob
 export const deductibilityOptions = Object.entries(DEDUCTIBILITY).map(([value, label]) => ({ value, label }));
 
 export const deductibilityOf = (record: CashRecord): Deductibility => record.deductibility ?? "unreviewed";
+/**
+ * A new general expense may not link a demo account: Finances hold actual money only. A link saved before this rule is kept as it is.
+ */
+export const DEMO_LINK = "Demo accounts are excluded from actual financial records. Leave the linked account as None · whole business.";
+
 /** Records whose tax treatment can be reviewed. */
 export const isExpense = (record: CashRecord) => ["expense", "liveExpense", "overhead"].includes(record.group);
 
@@ -62,6 +73,8 @@ export function buildGeneralRecord(
   id: string,
   receipt?: EvidenceFile,
   today = DEMO_TODAY,
+  /** The account the record being corrected already links; a historical demo link may stay. */
+  keptAccount = "",
 ): { error: string } | { record: CashRecord } {
   const refund = input.type === "refund";
   const unpaid = !refund && input.status === "Unpaid";
@@ -71,7 +84,9 @@ export function buildGeneralRecord(
   if (!cents || !CURRENCIES.includes(input.currency)) return { error: "Enter an amount greater than zero, with two decimals maximum, and its currency." };
   if (!isValidIsoDate(input.date)) return { error: "Enter a valid date." };
   if (!unpaid && input.date > today) return { error: `A ${refund ? "received refund" : "paid expense"} cannot be dated after ${today}. Enter it as unpaid instead.` };
-  if (input.accountId && !accounts.some((a) => a.id === input.accountId)) return { error: "The linked account no longer exists." };
+  const linked = input.accountId ? accounts.find((a) => a.id === input.accountId) : undefined;
+  if (input.accountId && !linked) return { error: "The linked account no longer exists." };
+  if (linked && isDemo(linked) && linked.id !== keptAccount) return { error: DEMO_LINK };
   return {
     record: {
       id,

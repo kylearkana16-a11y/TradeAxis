@@ -139,7 +139,7 @@ test("a general expense is created, edited and deleted without an account", asyn
   await expect(metrics(page).first()).toHaveText("$1,424.00");
 
   await page.getByRole("button", { name: "View FX Replay of 2026-12-10" }).click();
-  await expect(page.getByRole("dialog")).toContainText("Potentially deductible");
+  await expect(page.getByRole("dialog").getByText("Deductible", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Close detail" }).click();
 
   await page.getByRole("button", { name: "Delete FX Replay of 2026-12-10" }).click();

@@ -79,12 +79,16 @@ Design, blockers and owner decisions: `docs/backend/implementation-plan.md`.
 | P2C | Authentication, protected routes, demo and personal mode | Complete; Gmail SMTP and the owner's real sign-in verified 2026-12-23 (P2C-R2) |
 | P2D | Accounts, prop firms and manual account connections saved on the server, with audit lines | Complete: accepted by the owner with P2D-R, 2026-12-23 |
 | P2D-R | Owner account verified; Demo/Real and Free Trial saved per account; connection status shown apart from lifecycle; demo results out of real totals; first backup and restore test | Complete 2026-12-23: migration applied, ACG account classified Demo / Free Trial, Real/Demo/All filter; PR #14, main `82bfec9`; owner smoke checks passed (P2D_ACCOUNTS_PROP_FIRMS_PERSISTENCE_COMPLETE) |
-| P2E | Persistent financial ledger: fees, deposits, withdrawals, payouts, settlements, general expenses, initial account fee and deposit | Built 2026-12-23 without a migration; owner acceptance open |
-| Later | Trades, strategies, goals and journal on the server; private file storage | Not started; order set by the owner |
+| P2E | Persistent financial ledger: fees, deposits, withdrawals, payouts, settlements, general expenses, initial account fee and deposit | Built 2026-12-23 without a migration; owner acceptance open (with P2E-R) |
+| P2E-R | Actual-finance-only account selectors (no Demo); account-specific form and its empty state; optional Deductibility Review | Built 2026-12-23 without a migration; owner acceptance open |
+| Removed | Dedicated Paid Prep Expense category | Cancelled by the owner 2026-12-23; existing categories unchanged |
+| P2E.1 | Partial payout settlement, multiple receipt transactions, remaining outstanding amounts, settlement reversal with reasons and audit history, reconciliation safeguards | Not started |
 | P2F | Performance with large workspaces | Not started |
-| P2G | MT5 file import and corrections | Not started |
-| P2H | Read-only MT5 synchronization | Not started |
-| P2I | Production readiness and deployment | Not started |
+| P2G-R | Multi-currency: original currency kept, historical exchange rate per transaction, manual rate entry first, no paid rate API at first | Not started |
+| P2H | Private file attachments: financial receipts, invoices, payout confirmations, deposit and withdrawal proofs, journal screenshots, certificates, profile photos | Not started |
+| P2I | MT5 CSV import and trade correction history | Not started |
+| P2J | Read-only automatic MT5 synchronization: account snapshots, trading history, duplicate prevention, connection status and last synchronized time | Not started |
+| Later | Trades, strategies, goals and journal on the server; production readiness and deployment | Not started; order set by the owner |
 
 ## Deferred to the backend phases
 
