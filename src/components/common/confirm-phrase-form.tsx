@@ -11,14 +11,17 @@ interface ConfirmPhraseFormProps {
   phrase: string;
   action: string;
   /** Runs once. A returned text is shown as the reason nothing was deleted. */
-  onConfirm: () => string | void;
+  onConfirm: () => string | void | Promise<string | void>;
+  /** Not ready to confirm yet, for example while the records are being counted. */
+  disabled?: boolean;
 }
 
 /** Exact-text confirmation of every permanent deletion. Used inside an Alert Dialog. */
-export function ConfirmPhraseForm({ phrase, action, onConfirm }: ConfirmPhraseFormProps) {
+export function ConfirmPhraseForm({ phrase, action, onConfirm, disabled }: ConfirmPhraseFormProps) {
   const [typed, setTyped] = useState("");
   const [copyStatus, setCopyStatus] = useState("");
   const [error, setError] = useState("");
+  const [working, setWorking] = useState(false);
   const submitted = useRef(false);
   const matches = typed === phrase;
 
@@ -31,13 +34,16 @@ export function ConfirmPhraseForm({ phrase, action, onConfirm }: ConfirmPhraseFo
     }
   }
 
-  function submit(e: FormEvent) {
+  async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!matches || submitted.current) return;
+    if (!matches || disabled || submitted.current) return;
     submitted.current = true;
-    const failure = onConfirm();
+    const pending = onConfirm();
+    if (pending instanceof Promise) setWorking(true);
+    const failure = await pending;
     if (!failure) return;
     submitted.current = false;
+    setWorking(false);
     setError(failure);
   }
 
@@ -78,8 +84,8 @@ export function ConfirmPhraseForm({ phrase, action, onConfirm }: ConfirmPhraseFo
         <AlertDialogCancel asChild>
           <Button>Cancel</Button>
         </AlertDialogCancel>
-        <Button variant="destructive" type="submit" disabled={!matches}>
-          {action}
+        <Button variant="destructive" type="submit" disabled={!matches || disabled || working}>
+          {working ? "Deleting…" : action}
         </Button>
       </div>
     </form>

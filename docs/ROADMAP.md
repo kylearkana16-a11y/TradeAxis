@@ -77,8 +77,9 @@ Design, blockers and owner decisions: `docs/backend/implementation-plan.md`.
 | P2B.2R-FIX | Official Supabase project corrected and inspected read-only | Project verified, no app tables; policy and role check open |
 | P2B.3 | Prisma schema, first migration, RLS, isolation tests, backup procedure | Complete; first migration applied to the official project on 2026-12-21 |
 | P2C | Authentication, protected routes, demo and personal mode | Complete; Gmail SMTP and the owner's real sign-in verified 2026-12-23 (P2C-R2) |
-| P2D | Server-backed records and audit history | Not started |
-| P2E | Private file storage | Not started |
+| P2D | Accounts, prop firms and manual account connections saved on the server, with audit lines | Built and tested; awaiting the owner's verification |
+| P2E | Persistent financial ledger: fees, deposits, withdrawals, payouts, settlements (named by the owner in the P2D instruction) | Not started |
+| Later | Trades, strategies, goals and journal on the server; private file storage | Not started; order set by the owner |
 | P2F | Performance with large workspaces | Not started |
 | P2G | MT5 file import and corrections | Not started |
 | P2H | Read-only MT5 synchronization | Not started |
@@ -91,7 +92,7 @@ Design, blockers and owner decisions: `docs/backend/implementation-plan.md`.
 - MT5 CSV compatibility.
 - Imported trade correction and audit history.
 - Financial rounding policy (half-cent averages differ from V13 by 1 cent).
-- Production authentication and persistence.
+- Persistence of trades, strategies, goals, journal records, certificates and financial records (accounts and prop firms: P2D).
 
 These gates still apply when that work begins:
 

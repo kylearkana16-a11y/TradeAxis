@@ -8,11 +8,14 @@ import { Badge, Notice, PageFooter, PageHeader, PanelHead } from "@/components/c
 import { Button, ButtonLink } from "@/components/ui/button";
 import { isActive, type Account } from "@/lib/domain/types";
 import { useOpen } from "@/state/use-open";
-import { useWorkspace } from "@/state/workspace-store";
+import { PERSONAL } from "@/lib/mode";
+import { useWorkspace, useWorkspaceStatus } from "@/state/workspace-store";
+import { WorkspaceEmpty } from "./workspace-empty";
 import { ConnectionForm } from "./connection-form";
 
 export function ConnectionsView() {
   const { accounts } = useWorkspace();
+  const status = useWorkspaceStatus();
   const [adding, setAdding] = useState(false);
   const [message, setMessage] = useState("");
   const onSaved = (text: string) => {
@@ -36,6 +39,9 @@ export function ConnectionsView() {
       />
       <div role="status">{message && <Notice>{message}</Notice>}</div>
       {adding && <ConnectionForm onSaved={onSaved} onCancel={() => setAdding(false)} />}
+      {PERSONAL && (
+        <WorkspaceEmpty status={status} empty={!accounts.filter(isActive).length} text="No account connections yet. Add one with Add connection." />
+      )}
       <Card className="panel conn-list">
         <PanelHead title="Trading accounts and sync status" description="Saved accounts remain available even while disconnected." />
         {accounts.filter(isActive).map((a) => (

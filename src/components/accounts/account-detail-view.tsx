@@ -17,6 +17,7 @@ import { TradeActivity } from "@/components/common/trade-explorer";
 import { TradeTable } from "@/components/common/trade-table";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { isProp, type Account, type Trade } from "@/lib/domain/types";
+import { PERSONAL } from "@/lib/mode";
 import { accountData, type AccountData } from "@/lib/finance/account";
 import { byDateDesc, monthsDesc, tradeStats } from "@/lib/finance/trading";
 import { formatPercent, formatRatio, formatUsd, toneOf } from "@/lib/format";
@@ -40,13 +41,13 @@ const TAB_IDS = TABS.map(([id]) => id);
 
 export function AccountDetailView({ accountId }: { accountId: string }) {
   const { period } = useUi("period");
-  const { accounts, trades, cash, hydrated } = useWorkspace();
+  const { accounts, trades, cash, hydrated, accountsStatus } = useWorkspace();
   const [params, update] = useQueryState();
   const account = accounts.find((a) => a.id === accountId);
 
   if (!account) {
-    // Owner-added accounts are known only after browser storage has loaded.
-    if (!hydrated) return null;
+    // Owner-added accounts are known only after browser storage has loaded. An unread personal workspace is not proof of absence.
+    if (!hydrated || accountsStatus !== "ready") return null;
     return (
       <PageHeader
         title="Account not found"
@@ -198,12 +199,16 @@ function ConnectionTab({ account }: { account: Account }) {
   return (
     <Card className="panel info-card">
       <h2>MT5 connection</h2>
-      <p>This sample account is not connected. Connection identity and broker/server support must be verified before sync.</p>
+      <p>
+        {PERSONAL
+          ? "Registered manually. Nothing is synchronized from the broker, and no password is stored."
+          : "This sample account is not connected. Connection identity and broker/server support must be verified before sync."}
+      </p>
       <DetailPair label="Provider" value={account.broker} />
       <DetailPair label="Trading login" value={account.login} />
       <DetailPair label="Server" value={account.server} />
       <DetailPair label="Platform" value={account.platform} />
-      <DetailPair label="Permission model" value="Read-only" />
+      <DetailPair label={PERSONAL ? "Setup" : "Permission model"} value={PERSONAL ? "Manual" : "Read-only"} />
       <DetailPair label="Sync state" value={<Badge label="Not connected" tone="neutral" />} />
       <ButtonLink variant="primary" style={{ marginTop: 15 }} href="/accounts/connections">
         Manage connections <Glyph char="›" />

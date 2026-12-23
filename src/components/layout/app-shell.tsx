@@ -5,7 +5,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { TraderProfile } from "@/lib/domain/types";
 import { hydratePreferences, isDemoSignedOut, setUi, startClock } from "@/state/ui-store";
 import { NavigationProvider, usePendingHref, usePreparedRoutes } from "@/state/navigation";
-import { hydrateWorkspace } from "@/state/workspace-store";
+import { hydrateWorkspace, type AccountStart } from "@/state/workspace-store";
+import { AccountsUnavailable } from "./accounts-unavailable";
 import { PageSkeleton } from "./page-skeleton";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
@@ -19,7 +20,10 @@ function Main({ children }: { children: ReactNode }) {
   return (
     <main className="main" aria-busy={pending !== null || undefined}>
       {pending !== null && <PageSkeleton href={pending} />}
-      <div inert={pending !== null}>{children}</div>
+      <div inert={pending !== null}>
+        <AccountsUnavailable />
+        {children}
+      </div>
     </main>
   );
 }
@@ -28,6 +32,8 @@ function Main({ children }: { children: ReactNode }) {
 export interface PersonalStart {
   today: string;
   profile: Partial<TraderProfile>;
+  /** Saved accounts and prop firms, or why they could not be read. */
+  accounts: AccountStart;
 }
 
 export function AppShell({ personal, children }: { personal?: PersonalStart; children: ReactNode }) {
@@ -39,7 +45,7 @@ export function AppShell({ personal, children }: { personal?: PersonalStart; chi
   }, [router, personal]);
   useEffect(() => {
     hydratePreferences();
-    hydrateWorkspace(personal?.profile);
+    hydrateWorkspace(personal?.profile, personal?.accounts);
     if (personal) document.documentElement.dataset.workspace = "true";
     // Effects run once hydration has committed, so the page now responds to input. Browser tests wait for this.
     document.documentElement.dataset.hydrated = "true";

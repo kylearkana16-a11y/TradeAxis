@@ -1,7 +1,9 @@
 # Backend plan and progress
 
-- **Phase:** P2C, private authentication. Built and tested against a disposable stack; the owner's real sign-in and email receipt are recorded below.
-- **Before it:** P2B.3, database foundation: Prisma schema, first migration, security, tests and CI. Complete: applied to the official project on 2026-12-21.
+- **Phase:** P2D, accounts, prop firms and account connections saved on the server. Built and tested on disposable databases; the owner's
+  verification on the official project is open (below).
+- **Before it:** P2C, private authentication. Complete: the owner's real sign-in and Gmail delivery verified on 2026-12-23.
+  P2B.3, database foundation: applied to the official project on 2026-12-21.
 - **Earlier:** P2B.2R-FIX, official Supabase project corrected and verified. Complete. P2B.2R, old server commit superseded. Complete. P2B.1-2, CI. Complete. P2A, architecture and audit. Documentation only. Complete.
 - **Frontend baseline:** `31e7cc2a3892341d3d6caca21801587690d3634e` on `main`.
 - **Documents:** `architecture.md`, `database-schema.md` (with the entity diagram and data mapping), `financial-precision.md`, `security.md`,
@@ -143,6 +145,49 @@ Read-only findings on the official project and in the app's log:
   one refused request (`over_email_send_rate_limit`): a second request 44 seconds after the first, inside the one-a-minute rule.
 - Supabase's own Auth log was not read: the CLI has no log command. Evidence is the Auth tables and the app's log.
 
+## P2D: accounts, prop firms and account connections, 2026-12-23
+
+Owner instruction "Proceed with P2D", narrowed to accounts and prop firms. **No migration:** the existing `prop_firms`, `accounts`,
+`account_connections` and `audit_events` tables, keys and policies hold every approved field.
+
+Built:
+
+- `src/server/dal/accounts.ts`: every query runs in `withUser` as `tradeaxis_app`, and the workspace comes from the verified user id, never
+  from input. Ids from the browser only select records inside that workspace; an id of another workspace answers "no longer exists".
+- `src/server/actions/accounts.ts`: server actions start with `requireUser()`, validate again on the server (`src/lib/accounts/account-input.ts`),
+  and answer with a typed result. Faults log only a code (`db: ...` lines) and tell the owner that nothing was changed.
+  The repository has no Zod; validation follows the existing hand-written convention.
+- Amounts travel as exact decimal text from the form to `numeric(20, 2)` and back; the UI converts to numbers for display only.
+- The workspace layout reads accounts and firms on the server. A failed read is shown as an alert on every page, never as an empty
+  workspace, and nothing synthetic takes its place. Pages show loading and empty states.
+- Prop firms: a saved row. Added on the Prop Firms page or found by name when a prop account is saved; names that differ only in letter case
+  or spacing are one firm (`name_key`). Renaming a firm renames it on its accounts. A firm with any account, archived included, is never
+  deleted; the owner moves or deletes the accounts first. Editing an account's firm name moves it to that firm.
+- Accounts: create, view, edit (id unchanged; prop and live never switch), archive, restore, and permanent deletion. Each new account gets an
+  `account_connections` row, `method = manual`, `status = never`; the pages say "manual / not connected".
+- Permanent deletion: one transaction locks the account, counts its records again, compares them and the exact text `DELETE <label>` with
+  what the owner confirmed, unlinks general expenses, deletes the account's ledger entries, then the account (cascade). Any difference deletes
+  nothing. Records of the current visit that are not saved yet are counted with the saved ones and removed in the browser.
+- Audit: one line per change with the changed field names only, never values, so nothing has to be erased after a deletion (the app role
+  cannot change audit lines). Deletion keeps ids and counts, the owner's recommended rule.
+- Fee and deposit fields of the account form are disabled in personal mode until the P2E ledger; nothing is dropped or claimed as saved.
+  The demo keeps them.
+- Not saved yet, so still for the visit only in personal mode: trades, financial records, strategies and their account plans, goals,
+  journal, certificates, profile edits. Balances and equity stay unknown until snapshots exist.
+
+Verified on 2026-12-23, read-only on the official project: owner account and personal workspace exist; registration and anonymous sign-in off
+(`supabase/config.toml`); 22 tables, all with row level security; no browser grants; `tradeaxis_app` without bypass or superuser; one applied
+migration; no firm, account, connection, trade, ledger entry or audit line.
+
+Backup readiness: the procedure is in `operations.md`. This computer has no `pg_dump` 17, so the first manual backup needs the PostgreSQL 17
+client tools. The project holds no record yet; make the first backup once the first real accounts exist.
+
+Tests: unit 176 (9 new), database 124 (16 new: CRUD, exact decimals, duplicates, archive, deletion with recount and rollback, firm rules,
+another user's reads, writes and links refused, restricted role). Personal browser tests in CI (`tests/auth/workspace-accounts.spec.ts`)
+sign in, create, edit, reload, sign out and in, archive, refuse a firm deletion, delete with the exact text, and leave nothing behind.
+
+Open: the owner's acceptance on the official project (steps in the P2D report).
+
 ## Exact next task
 
-P2D, only after the owner authorizes it. Then P2D, after owner authorization.
+P2D owner verification. P2E (financial ledger) only after the owner authorizes it.

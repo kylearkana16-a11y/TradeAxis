@@ -5,6 +5,8 @@ export interface Account {
   id: string;
   /** Prop firm or broker display name. */
   name: string;
+  /** Saved prop firm of a personal workspace. Absent in the demo, which groups firms by name. */
+  firmId?: string | null;
   label: string;
   type: AccountType;
   status: AccountStatus;
