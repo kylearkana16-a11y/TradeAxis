@@ -84,7 +84,7 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
             </div>
           </div>
         </div>
-        <PageFilters trades={data.trades} withAccount={false} fileName={`axis-${account.id}-sample-trades.csv`} />
+        <PageFilters trades={data.trades} withAccount={false} fileName={PERSONAL ? `tradeaxis-${account.id}-trades.csv` : `axis-${account.id}-sample-trades.csv`} />
       </div>
       {PERSONAL ? (
         // A saved account: its real connection state. Nothing here comes from the broker until a synchronization succeeds.
@@ -114,7 +114,7 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
           id={`account-${account.id}`}
           title="Closed trade history"
           trades={data.trades}
-          aside={<Badge label={`${data.stats.count} sample trades`} tone="neutral" />}
+          aside={<Badge label={`${data.stats.count} ${PERSONAL ? "saved" : "sample"} trades`} tone="neutral" />}
         />
       )}
       {tab === "monthly" && <MonthlyPerformance account={account} trades={data.allTrades} />}

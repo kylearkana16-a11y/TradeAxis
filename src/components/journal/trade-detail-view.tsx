@@ -365,10 +365,10 @@ const costs = (trade: Trade) =>
 
 /** A short word for the journal footer; the full source is in the stat list. */
 const journalKind = (trade: Trade) =>
-  trade.source === "Manual" ? "Historical manual" : trade.source === "Sync" ? "Synced" : trade.source === "CSV" || trade.ticket ? "Imported" : "Synthetic";
+  trade.source === "Manual" ? "Historical manual" : trade.source === "Sync" ? "Synced" : trade.source === "CSV" || trade.ticket ? "Imported" : PERSONAL ? "Saved" : "Synthetic";
 
 function sourceLabel(trade: Trade): string {
   if (trade.source === "Manual") return "Manual entry (historical)";
   if (trade.source === "Sync") return "Broker sync";
-  return trade.source === "CSV" || trade.ticket ? "CSV import · not verified" : "Synthetic data";
+  return trade.source === "CSV" || trade.ticket ? "CSV import · not verified" : PERSONAL ? "Saved record" : "Synthetic data";
 }

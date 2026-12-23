@@ -133,7 +133,7 @@ async function assignmentsOf(db: Db, workspaceId: string): Promise<StrategyAssig
   return out;
 }
 
-async function tradingOf(db: Db, workspaceId: string): Promise<TradingData> {
+export async function tradingOf(db: Db, workspaceId: string): Promise<TradingData> {
   const [trades, strategies, journal] = await Promise.all([
     db.trade.findMany({ where: { workspaceId, voidedAt: null }, orderBy: [{ tradingDay: "asc" }, { closedAt: "asc" }, { createdAt: "asc" }], select: TRADE }),
     db.strategy.findMany({ where: { workspaceId }, orderBy: { createdAt: "asc" }, select: STRATEGY }),

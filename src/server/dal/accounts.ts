@@ -26,13 +26,14 @@ const MISSING_ACCOUNT = "This account no longer exists. It may have been deleted
 const FIRM = { id: true, name: true, code: true } as const satisfies Prisma.PropFirmSelect;
 const firmOf = ({ id, name, code }: FirmRecord): FirmRecord => ({ id, name, code });
 
-/** Every prop firm and account of the workspace, archived ones included. */
-export function listAccountData(viewer: VerifiedClaims): Promise<{ firms: FirmRecord[]; accounts: AccountRecord[] }> {
-  return inWorkspace(viewer, async (db, workspaceId) => {
-    const firms = await db.propFirm.findMany({ where: { workspaceId }, orderBy: { name: "asc" }, select: FIRM });
-    return { firms, accounts: await accountRecords(db, workspaceId) };
-  });
+/** Firms and accounts read inside an open workspace transaction. */
+export async function accountDataOf(db: Db, workspaceId: string): Promise<{ firms: FirmRecord[]; accounts: AccountRecord[] }> {
+  const firms = await db.propFirm.findMany({ where: { workspaceId }, orderBy: { name: "asc" }, select: FIRM });
+  return { firms, accounts: await accountRecords(db, workspaceId) };
 }
+
+/** Every prop firm and account of the workspace, archived ones included. */
+export const listAccountData = (viewer: VerifiedClaims) => inWorkspace(viewer, accountDataOf);
 
 /** The firm with this name, or a new one. Names differing only in case or spacing are the same firm. */
 async function firmNamed(db: Db, workspaceId: string, name: string, nameKey: string): Promise<FirmRecord & { created: boolean }> {

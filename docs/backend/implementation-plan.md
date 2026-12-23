@@ -427,12 +427,43 @@ synchronization or supported broker CSV imports. Journal annotations remain edit
 - **Tests:** database tests use synthetic trades inserted by the test administrator; the personal browser spec inserts them into the
   disposable CI stack through `LOCAL_URL`. No test-only endpoint exists.
 
-## Exact next task
-
-P2F-R released and accepted (2026-12-23): migration `20261223200000_journal_improvements` applied to the official project with the
-owner's approval (checksum `ac46ab00…d828`); backup `pre-p2f-r` taken and restore-tested first; trades, journal entries, strategies,
-accounts and audit lines unchanged (content hashes), 22/22 tables with RLS, policies and grants unchanged; PR #23 merged, release main
-`e82e094`. The owner accepted P2F and P2F-R. Manual trade creation stays removed; the owner automation requirements in `CLAUDE.md` and
+**Released and accepted (2026-12-23):** migration `20261223200000_journal_improvements` applied to the official project with the owner's
+approval (checksum `ac46ab00…d828`); backup `pre-p2f-r` taken and restore-tested first; trades, journal entries, strategies, accounts and
+audit lines unchanged (content hashes), 22/22 tables with RLS, policies and grants unchanged; PR #23 merged, release main `e82e094`. The
+owner accepted P2F and P2F-R (closeout PR #24). Manual trade creation stays removed; the owner automation requirements in `CLAUDE.md` and
 `mt5-integration.md` stay in force.
 
-Next: P2G (database analytics), authorized by the owner 2026-12-23. Any P2G migration still needs separate owner approval.
+## P2G: database-powered analytics, 2026-12-23
+
+Audit result: in personal mode every page already computed from saved records. The personal build replaces the demo fixtures with an empty
+module (`next.config.ts`), the workspace layout reads the records on the server under row level security, and Overview, Calendar,
+Monthly Analytics, Accounts, Prop Firms, Strategies, Analytics and Reports all run the one shared engine on them. P2G therefore tightened
+that path instead of adding a second engine or new tables.
+
+- **One read** (`src/server/dal/analytics.ts`, `loadWorkspaceRecords`): firms, accounts, the ledger with settlements and reversals, closed
+  trades with risk and strategy, strategies, plans and journal notes in one transaction (was three), so every view computes from one
+  consistent moment. Workspace from the verified user id; `tradeaxis_app` role; reads only. A failure shows the workspace as not loaded,
+  never empty and never sample data.
+- **Snapshots:** an account's balance, equity and snapshot time come only from its newest row in `account_snapshots` (none exist before
+  P2J). Without one they stay unknown (N/A); nothing is derived from P&L.
+- **Reports:** trading reports now offer Real (default) / Demo / All when a demo account exists, with the environment named in the report
+  ("Simulated results", or "Mixed results … capital and returns are not combined"). Financial reports stay real only. Personal exports no
+  longer carry `_DEMO` in file names; the portfolio CSV status is `SAVED_RECORDS_NOT_BROKER_VERIFIED`; the methodology says saved records.
+- **Labels:** the account "Sample" badge, "sample trades" count, "Synthetic / manual" data source, trade source "Synthetic data" and the
+  export button title no longer appear in personal mode. Demo texts are unchanged.
+- **Unchanged:** formulas and metric definitions (realized R per trade and summed, N/A without risk, planned and achieved RR apart, costs
+  counted once inside the recorded net), finance rules of P2E and P2E.1, the UI design, and the automation-only journal (no trade creation).
+- **Invalidation:** a confirmed save replaces the record in the one client store, and every view recomputes from it; a reload reads the
+  database again. No cache is shared between users or workspaces.
+- **Tests:** database `tests/db/analytics.test.ts` (one read equals the separate reads and writes nothing; December P&L identical on
+  Calendar weeks and month, Monthly Analytics, Overview and report CSVs; signed R sum, coverage, different risks, break-even and partial
+  loss; Real/Demo/All and account scopes; general expense once, pending and partial payout, reversed receipt, no ledger rows from trades,
+  EUR kept apart; snapshots; journal risk and strategy updates; another workspace reads nothing; empty and missing workspace). Unit
+  `tests/unit/database-analytics.test.ts` (report environments, financial reports real only, report labels, snapshot mapping).
+- **Migration:** none.
+- **Not in P2G:** currency conversion (P2G-R; other currencies stay separate), stored screenshots and files (P2H), CSV import (P2I),
+  broker balance, equity, margin, open positions, floating P&L and MAE/MFE (P2J; shown as unavailable).
+
+## Exact next task
+
+P2G owner acceptance. P2G-R starts only when the owner approves it.

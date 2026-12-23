@@ -36,6 +36,8 @@ export const ACCOUNT = {
   environment: true,
   stage: true,
   connection: { select: { method: true, status: true, lastSuccessAt: true } },
+  // Only the newest snapshot: the pages show the latest recorded balance and never a history that was not recorded.
+  snapshots: { orderBy: [{ observedAt: "desc" }, { createdAt: "desc" }], take: 1, select: { observedAt: true, balance: true, equity: true } },
 } as const satisfies Prisma.AccountSelect;
 
 export type AccountRow = Prisma.AccountGetPayload<{ select: typeof ACCOUNT }>;
@@ -69,6 +71,13 @@ export function toRecord(row: AccountRow): AccountRecord {
       status: row.connection.status as AccountConnectionState["status"],
       lastSuccessAt: row.connection.lastSuccessAt?.toISOString() ?? null,
     },
+    ...(row.snapshots[0] && {
+      snapshot: {
+        observedAt: row.snapshots[0].observedAt.toISOString(),
+        balance: row.snapshots[0].balance.toFixed(2),
+        equity: row.snapshots[0].equity?.toFixed(2) ?? null,
+      },
+    }),
   };
 }
 

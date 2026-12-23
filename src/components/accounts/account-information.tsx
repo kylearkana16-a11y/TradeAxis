@@ -67,7 +67,7 @@ function Information({ data: { account, analysis, stats, highest, live, prop } }
         </>
       )}
       <Row label="Snapshot taken" value={account.observedAt ?? "No snapshot"} />
-      <Row label="Data source" value="Synthetic / manual" />
+      <Row label="Data source" value={PERSONAL ? "Saved records. Balance and equity only from a recorded snapshot" : "Synthetic / manual"} />
     </>
   );
 }

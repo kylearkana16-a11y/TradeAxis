@@ -164,6 +164,15 @@ export interface AccountRecord {
   stage: AccountStage | null;
   /** Manual setup only; nothing is synchronized yet. */
   connection: AccountConnectionState | null;
+  /** The newest recorded balance snapshot, when one exists. None is ever made up; P2J records them from the broker. */
+  snapshot?: AccountSnapshotRecord;
+}
+
+/** A recorded balance snapshot. Equity is absent when the source did not report it. */
+export interface AccountSnapshotRecord {
+  observedAt: string;
+  balance: string;
+  equity: string | null;
 }
 
 export interface FirmRecord {
@@ -173,8 +182,8 @@ export interface FirmRecord {
 }
 
 /**
- * The UI's account. Balance and equity stay unknown: they come from snapshots, and none are recorded yet. A missing opening balance stays
- * missing, never zero.
+ * The UI's account. Balance and equity come only from the newest recorded snapshot; without one they stay unknown. A missing opening
+ * balance stays missing, never zero.
  */
 export function toAccount(record: AccountRecord): Account {
   return {
@@ -185,14 +194,14 @@ export function toAccount(record: AccountRecord): Account {
     type: record.type,
     status: record.status,
     size: record.size === null ? null : Number(record.size),
-    equity: null,
-    balance: null,
+    equity: record.snapshot?.equity == null ? null : Number(record.snapshot.equity),
+    balance: record.snapshot ? Number(record.snapshot.balance) : null,
     code: record.code,
     login: record.login,
     broker: record.broker,
     server: record.server,
     platform: record.platform,
-    observedAt: null,
+    observedAt: record.snapshot?.observedAt ?? null,
     openedOn: record.openedOn,
     openingBalance: record.openingBalance === null ? null : Number(record.openingBalance),
     addedAt: record.createdOn,

@@ -4,7 +4,7 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { recordYears } from "@/lib/analytics/monthly";
-import type { Account, CashRecord, Strategy, Trade } from "@/lib/domain/types";
+import type { Account, CashRecord, EnvironmentScope, Strategy, Trade } from "@/lib/domain/types";
 import { CURRENCIES, deductibilityOptions } from "@/lib/finance/general";
 import { firmNames } from "@/lib/finance/scope";
 import { financeScopeOf, GROUP_NAMES, inReport, isTradingReport, periodOf, rangeOf, REPORT_FILTERS, REPORT_TYPES, type ReportFilter, type ReportType } from "@/lib/report-builder";
@@ -17,6 +17,16 @@ const SCOPES = [
   { value: "live", label: "Live trading accounts" },
 ];
 const ACCOUNT_TYPES = ["Prop Funded", "Prop Evaluation", "Personal Live"];
+const ENVIRONMENTS = [
+  { value: "real", label: "Real accounts" },
+  { value: "demo", label: "Demo accounts" },
+  { value: "all", label: "Real and demo" },
+];
+/** How a trading report names its environment. Real, the default, needs no line. */
+const ENVIRONMENT_TEXT: Record<string, string> = {
+  demo: "Environment: Demo accounts · Simulated results",
+  all: "Environment: Real and demo · Mixed results, simulated ones included; capital and returns are not combined",
+};
 const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2026, i, 1).toLocaleString("en-US", { month: "long" }));
 const FILTER_LABELS: Record<ReportFilter, string> = {
   strategyId: "Strategy filter",
@@ -101,6 +111,16 @@ export function ReportFilters({ settings, data }: ReportFiltersProps) {
       <Field label="To" htmlFor="reportTo">
         <Input id="reportTo" type="date" value={settings.to} onChange={(e) => updateReport({ to: e.target.value })} />
       </Field>
+      {isTradingReport(type) && data.accounts.some(isDemo) && (
+        <Field label="Environment" htmlFor="reportEnvironment">
+          <NativeSelect
+            id="reportEnvironment"
+            value={settings.environment ?? "real"}
+            options={ENVIRONMENTS}
+            onValueChange={(value) => updateReport({ environment: value as EnvironmentScope })}
+          />
+        </Field>
+      )}
       {REPORT_FILTERS[type].map((key) => (
         <Field key={key} label={FILTER_LABELS[key]} htmlFor={`report-${key}`}>
           <NativeSelect id={`report-${key}`} value={settings[key]} options={options[key]} onValueChange={(value) => updateReport({ [key]: value })} />
@@ -122,5 +142,7 @@ export function filterText(settings: ReportSettings, strategies: readonly Strate
       : value;
     return [`${key === "strategyId" ? "Strategy" : FILTER_LABELS[key]}: ${name ?? value}`];
   });
+  const environment = isTradingReport(settings.type) ? ENVIRONMENT_TEXT[settings.environment ?? "real"] : undefined;
+  if (environment) used.push(environment);
   return used.length ? `${used.join(" · ")}${isTradingReport(settings.type) && settings.strategyId !== "all" ? " · Only primary-tagged trades" : ""}` : null;
 }
