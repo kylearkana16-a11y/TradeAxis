@@ -206,6 +206,27 @@ Design: docs/backend/. These rules are permanent.
 18. `main` on GitHub is the only source of truth. The old Manus server workspace and its commit `db1b2f3` are superseded by the owner:
     never try to recover them.
 
+## Owner Automation Requirements (P2H, P2I, P2J)
+
+Permanent owner requirements, recorded 2026-12-23 for future phases. Do not build P2J early; keep the agreed sequence and the approved design.
+Contract: docs/backend/mt5-integration.md ("Owner automation requirements").
+
+1. A connected MT5 account needs no manual trade entry. P2J syncs read-only: balance, equity, floating P&L, margin, free margin, open positions,
+   orders where available, closed trades and deals, entry/exit prices, timestamps, direction, volume, commission, swap, execution costs,
+   broker identifiers and source provenance. It creates or updates the trade and journal records and recalculates Overview, Accounts,
+   Calendar, Analytics, Strategies and Reports. Trading P&L stays separate from the financial ledger.
+2. Risk: keep the original stop loss and take profit when available. Original monetary risk and planned RR only from sufficient inputs.
+   Realized R = net P&L / original monetary risk. Never infer an unknown initial risk.
+3. Screenshots: P2H stores captured and uploaded trade screenshots privately. P2J evaluates automatic chart capture at entry and exit, only
+   after checking ACG and broker compatibility; it keeps account ID, trade/deal ids, symbol, timeframe and capture time; never captures other
+   desktop content or credentials; never fabricates a historical screenshot; records capture and upload failures as they happened.
+4. Manual entry stays for unsupported, unconnected and historical accounts. A manual trade that later matches CSV or synced data is not
+   duplicated, and its annotations are never silently overwritten.
+5. Broker-sourced financial and execution fields are protected from ordinary edits; corrections only through audited overrides where
+   supported. Strategy, journal notes, lessons, reviews, extra images and supported risk annotations stay editable. A sync never erases journal content.
+6. Connection safety: read-only connector; no order placement, change or close; no broker master password in Supabase; no fake Connected
+   status; show the real last sync time and offline, stale and failed states.
+
 ## Personal Authentication Rules
 
 Flows and reasons: docs/backend/security.md. These rules are permanent.

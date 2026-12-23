@@ -112,6 +112,7 @@ Indexes beyond keys: `trades (workspace_id, trading_day)`, `trades (account_id, 
 | Recurring definitions | `reminders()` derives them from the latest payment. Stored copies could be counted |
 | Calculated metrics and goal progress | Always derived |
 | Open positions, pending orders | Added with automated synchronization (`mt5-integration.md`) |
+| Original stop and target, screenshot capture metadata, manual-to-broker trade links, field overrides | Planned for P2H to P2J under the owner automation requirements (`mt5-integration.md`); shape decided with those migrations |
 | Exchange rates | Added when conversion is approved: base, quote, rate_date, rate, source; unique on all but the rate |
 
 ## Frontend to database
