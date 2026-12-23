@@ -192,7 +192,7 @@ function TradeReview({ trade, account }: { trade: Trade; account: Account }) {
             />
             <div className="journal-actions">
               <span className="muted" style={{ fontSize: 11 }}>
-                {`Manual journal · ${sourceLabel(trade).toLowerCase()} trade`}
+                {`Manual journal · ${journalKind(trade)} trade`}
               </span>
               <Button
                 variant="primary"
@@ -311,6 +311,10 @@ const costs = (trade: Trade) =>
   trade.commission === undefined && trade.swap === undefined && trade.otherFees === undefined
     ? "Not supplied"
     : [trade.commission, trade.swap, trade.otherFees].map((v) => (v === undefined ? "—" : formatUsd(v))).join(" / ");
+
+/** A short word for the journal footer; the full source is in the stat list. */
+const journalKind = (trade: Trade) =>
+  trade.source === "Manual" ? "manual" : trade.source === "Sync" ? "synced" : trade.source === "CSV" || trade.ticket ? "imported" : "synthetic";
 
 function sourceLabel(trade: Trade): string {
   if (trade.source === "Manual") return "Manual entry";
