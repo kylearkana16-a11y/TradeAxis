@@ -211,10 +211,11 @@ test("a change on one page shows on the others without a reload", async ({ page 
   await expect(net).toHaveText("+$3,279.78");
   await page.getByRole("button", { name: /^View 2026-12-01 / }).click();
   await page.getByRole("button", { name: "Open journal for T-1001" }).click();
-  await page.getByLabel("Net realized P&L (USD)").fill("280");
   await page.getByLabel("Primary trade strategy").selectOption("breakout");
-  await page.getByRole("button", { name: "Save strategy" }).click();
-  await page.getByRole("button", { name: "Save risk" }).click();
+  await page.getByRole("button", { name: "Save journal" }).click();
+  await page.getByLabel("Net realized P&L (USD)").fill("280");
+  await page.getByRole("button", { name: "Save correction" }).click();
+  await expect(page.getByText("Net result correction saved.")).toBeVisible();
   await page.locator("#sidebar").getByRole("link", { name: "Overview", exact: true }).click();
   await expect(net).toHaveText("+$3,379.78");
   await expect(page.locator(".calendar-summary")).toContainText("+$3,379.78");

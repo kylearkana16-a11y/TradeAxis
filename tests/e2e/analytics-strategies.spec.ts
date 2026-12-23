@@ -25,8 +25,8 @@ test.afterEach(() => expect(problems).toEqual([]));
 async function attribute(page: Page, tradeId: string, strategy: string) {
   await open(page, `/journal/${tradeId}`);
   await page.getByLabel("Primary trade strategy").selectOption(strategy);
-  await page.getByRole("button", { name: "Save strategy" }).click();
-  await expect(page.getByText("Primary strategy updated.")).toBeVisible();
+  await page.getByRole("button", { name: "Save journal" }).click();
+  await expect(page.getByText("Saved locally in this preview.")).toBeVisible();
 }
 
 test("analytics filters by account, period, instrument and strategy", async ({ page }) => {

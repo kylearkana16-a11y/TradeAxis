@@ -1,30 +1,24 @@
 "use client";
 
-import { useState } from "react";
-import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Glyph } from "@/components/ui/glyph";
 import { EnvironmentSelect, PageFilters } from "@/components/common/filters";
 import { TradingMetrics } from "@/components/common/metrics";
-import { Badge, PageFooter, PageHeader, SectionTitle } from "@/components/common/primitives";
+import { Badge, PageFooter, PageHeader, SectionTitle, StatLine } from "@/components/common/primitives";
 import { TradeExplorer } from "@/components/common/trade-explorer";
 import { SimulatedNotice } from "@/components/common/simulated-notice";
-import { isDemo } from "@/lib/accounts/environment";
+import { connectionLabel, isDemo } from "@/lib/accounts/environment";
+import { manilaTime } from "@/lib/dates";
 import { accountsInScope, forAccounts, inPeriod, mixesEnvironments } from "@/lib/finance/scope";
 import { tradeStats } from "@/lib/finance/trading";
 import { isReviewed } from "@/lib/journal";
 import { PERSONAL } from "@/lib/mode";
-import { useOpen } from "@/state/use-open";
-import { ManualTradeForm } from "./manual-trade-form";
 import { useUi } from "@/state/ui-store";
 import { useWorkspace } from "@/state/workspace-store";
+import type { Account } from "@/lib/domain/types";
 
 export function JournalView() {
   const { period, accountFilter, environment } = useUi("period", "accountFilter", "environment");
   const workspace = useWorkspace();
-  const open = useOpen();
-  const [adding, setAdding] = useState(false);
-  const [notice, setNotice] = useState("");
   const { accounts, journal } = workspace;
   // Real accounts by default; a demo account chosen alone shows its own trades.
   const shown = accountsInScope(accounts, accountFilter, environment);
@@ -40,46 +34,56 @@ export function JournalView() {
         actions={
           <PageFilters trades={trades} fileName={PERSONAL ? "tradeaxis-trades.csv" : undefined}>
             <EnvironmentSelect label="Journal environment" />
-            {PERSONAL && !adding && (
-              <Button variant="primary" onClick={() => setAdding(true)}>
-                <Glyph char="+" /> Add trade
-              </Button>
-            )}
           </PageFilters>
         }
       />
-      {adding && (
-        <ManualTradeForm
-          onSaved={(text, id) => {
-            setAdding(false);
-            setNotice(text);
-            open.trade(id);
-          }}
-          onCancel={() => setAdding(false)}
-        />
-      )}
-      {notice && (
-        <div className="profile-status" role="status">
-          {notice}
-        </div>
-      )}
       <SimulatedNotice simulated={shown.some(isDemo)} mixed={mixesEnvironments(shown)} />
       <TradingMetrics stats={tradeStats(trades)} dashWhenEmpty={false} />
       <SectionTitle title="Trade review">
         <small>{`${reviewed} reviewed · ${images} images`}</small>
       </SectionTitle>
-      <TradeExplorer id="journal" title="Trade history" description="Select a trade to add screenshots and notes." trades={trades} />
-      <Card className="panel info-card page-panel">
-        <h2>Automatic screenshot capture</h2>
-        <p>
-          Planned MT5 chart capture on entry and exit, linked by execution identity. Requires a verified read-only terminal-side integration
-          that is permitted by the broker or prop firm. Manual uploads remain available.
-        </p>
-        <Badge label="Not connected" tone="neutral" />
-      </Card>
+      <TradeExplorer
+        id="journal"
+        title="Trade history"
+        description="Select a trade to edit its journal."
+        trades={trades}
+        emptyText={PERSONAL && !workspace.trades.length ? NO_TRADES : undefined}
+      />
+      {PERSONAL && <SyncStatus accounts={shown} />}
       <PageFooter>
-        TradeAxis · Synthetic trade data and local-only journal attachments.
+        {PERSONAL
+          ? "TradeAxis · Trades come from broker synchronization or supported broker CSV imports. Journal annotations remain editable."
+          : "TradeAxis · Synthetic trade data and local-only journal attachments."}
       </PageFooter>
     </>
+  );
+}
+
+const NO_TRADES = "No trades available. Connect your trading platform to synchronize your trading history.";
+
+/**
+ * Where trades come from (P2F-R): broker synchronization or supported CSV imports, never manual entry. Until MT5 synchronization (P2J)
+ * exists no account is connected, and no connection action is offered. Connected is shown only after a successful synchronization.
+ */
+function SyncStatus({ accounts }: { accounts: readonly Account[] }) {
+  const synced = accounts.some((a) => connectionLabel(a).synced);
+  return (
+    <Card className="panel info-card page-panel">
+      <h2>Trading platform synchronization</h2>
+      <p>
+        {synced
+          ? "Trades are synchronized read-only from your trading platform."
+          : "Automatic synchronization is not available yet. Trades will come from MT5 synchronization or supported MT5 CSV imports."}
+      </p>
+      {accounts.length ? (
+        accounts.map((a) => {
+          const { label } = connectionLabel(a);
+          const last = a.connection?.lastSuccessAt;
+          return <StatLine key={a.id} label={a.label} value={last ? `${label} · last sync ${manilaTime(last)}` : label} />;
+        })
+      ) : (
+        <Badge label="No trading account" tone="neutral" />
+      )}
+    </Card>
   );
 }

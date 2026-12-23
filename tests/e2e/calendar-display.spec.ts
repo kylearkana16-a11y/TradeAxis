@@ -17,7 +17,7 @@ async function saveRisk(page: Page, trade: string, rr: string, risk: string) {
   await open(page, `/journal/${trade}`);
   await page.getByLabel("Planned risk : reward").fill(rr);
   await page.getByLabel("Initial risk (USD)").fill(risk);
-  await page.getByRole("button", { name: "Save risk" }).click();
+  await page.getByRole("button", { name: "Save journal" }).click();
 }
 
 test("trade risk is validated, saved and drives realized R", async ({ page }) => {
@@ -48,8 +48,12 @@ test("quick ratios, planned amounts and a corrected result recalculate R everywh
   await expect(preset).toHaveValue("custom");
   await preset.selectOption("5");
   await page.getByLabel("Initial risk (USD)").fill("100");
+  await page.getByRole("button", { name: "Save journal" }).click();
+  await expect(page.getByText("Saved locally in this preview.")).toBeVisible();
+  // The net result is a separate, audited correction: Save Journal never changes it.
+  await expect(page.locator(".metric-val").first()).toHaveText("+$180.00");
   await page.getByLabel("Net realized P&L (USD)").fill("350");
-  await page.getByRole("button", { name: "Save risk" }).click();
+  await page.getByRole("button", { name: "Save correction" }).click();
   // Planned 1:5, earned 350 on 100: +3.5R, not +5R.
   await expect(page.locator(".metric-val").first()).toHaveText("+$350.00");
   await expect(page.locator(".metric-val").last()).toHaveText("+3.5R");
@@ -62,14 +66,14 @@ test("quick ratios, planned amounts and a corrected result recalculate R everywh
   }
   await open(page, "/journal/T-1001");
   await page.getByLabel("Net realized P&L (USD)").fill("180");
-  await page.getByRole("button", { name: "Save risk" }).click();
+  await page.getByRole("button", { name: "Save correction" }).click();
   await expect(page.locator(".metric-val").first()).toHaveText("+$180.00");
   await expect(page.getByText(/^Corrected/)).toHaveCount(0);
 });
 
 test("the display choice persists and applies to every trading calendar", async ({ page }) => {
   await saveRisk(page, "T-1001", "1:2", "72");
-  await expect(page.getByText("Trade risk saved.")).toBeVisible();
+  await expect(page.getByText("Saved locally in this preview.")).toBeVisible();
 
   await open(page, "/calendar");
   const first = day(page, "2026-12-01");

@@ -3,7 +3,7 @@
 import { Label, Textarea } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Glyph } from "@/components/ui/glyph";
-import { useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Metric, MetricGrid } from "@/components/common/metrics";
 import { Badge, PageFooter, PageHeader, StatLine } from "@/components/common/primitives";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -11,26 +11,26 @@ import { NativeSelect } from "@/components/ui/native-select";
 import type { Account, Trade } from "@/lib/domain/types";
 import { isAssigned, strategyName } from "@/lib/finance/attribution";
 import { roundCents } from "@/lib/finance/money";
-import { realizedR } from "@/lib/finance/r-multiple";
+import { formatPlannedRr, parseTradeRisk, realizedR } from "@/lib/finance/r-multiple";
+import { REALIZED_R_MISSING } from "@/lib/finance/trading";
 import { formatNumber, formatPrice, formatR, formatUsd, toneOf } from "@/lib/format";
 import { MAX_IMAGES, readTradeImages } from "@/lib/journal";
 import { manilaTime } from "@/lib/dates";
 import { PERSONAL } from "@/lib/mode";
-import { saveAttribution, saveNotes as saveSavedNotes } from "@/state/trading-saves";
+import { achievedRr, riskPercent, tradeOutcome } from "@/lib/trades/journal-figures";
+import { saveJournalEntry } from "@/state/trading-saves";
 import { safeReturnPath } from "@/state/use-open";
 import { useQueryState } from "@/state/use-query-state";
-import { attributeTrade, emptyJournal, newId, updateJournal, useWorkspace } from "@/state/workspace-store";
-import { ManualTradeForm, RemoveTradeButton } from "./manual-trade-form";
-import { TradeRiskForm } from "./trade-risk-form";
+import { attributeTrade, emptyJournal, newId, saveTradeRisk, updateJournal, useWorkspace } from "@/state/workspace-store";
+import { RemoveTradeButton, TradeCorrectionForm } from "./trade-correction-form";
+import { NetCorrectionForm, riskDraftOf, RiskAnnotationFields, type RiskDraft } from "./trade-risk-form";
 import { TradeScreenshots } from "./trade-screenshots";
 
 const UNASSIGNED = "unassigned";
 const SESSION_ONLY = "Saved for this session only; browser storage is unavailable or full.";
 /** Personal mode: screenshots wait for private file storage (P2H). */
 const NO_FILE_STORAGE = "Screenshots are not saved yet: private file storage comes in a later phase. Images added now stay for this visit only.";
-
-/** Saves the typed notes; true when saved, or the reason nothing was saved. */
-export type SaveNotes = () => Promise<true | string>;
+const UNSAVED = "You have unsaved journal changes. Leave without saving?";
 
 function returnLabel(path: string) {
   if (path.startsWith("/calendar/")) return "daily overview";
@@ -43,6 +43,7 @@ export function TradeDetailView({ tradeId }: { tradeId: string }) {
   const [params] = useQueryState();
   const [correcting, setCorrecting] = useState(false);
   const [notice, setNotice] = useState("");
+  const [dirty, setDirty] = useState(false);
   const trade = trades.find((t) => t.id === tradeId);
   const account = accounts.find((a) => a.id === trade?.account);
 
@@ -61,7 +62,17 @@ export function TradeDetailView({ tradeId }: { tradeId: string }) {
   const r = realizedR(trade);
   return (
     <>
-      <ButtonLink size="small" className="back-button" href={back}>
+      <ButtonLink
+        size="small"
+        className="back-button"
+        href={back}
+        onClick={(e) => {
+          if (dirty && !window.confirm(UNSAVED)) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }}
+      >
         <Glyph char="‹" /> Back to {returnLabel(back)}
       </ButtonLink>
       <PageHeader
@@ -77,7 +88,7 @@ export function TradeDetailView({ tradeId }: { tradeId: string }) {
         }
       />
       {correcting && (
-        <ManualTradeForm
+        <TradeCorrectionForm
           trade={trade}
           onSaved={(text) => {
             setCorrecting(false);
@@ -103,181 +114,193 @@ export function TradeDetailView({ tradeId }: { tradeId: string }) {
           context={r === null ? "Initial risk not provided" : `${formatUsd(trade.initialRisk)} initial risk`}
         />
       </MetricGrid>
-      <TradeReview trade={trade} account={account} />
+      <EditJournal key={trade.id} trade={trade} account={account} onDirty={setDirty} />
       <PageFooter>{PERSONAL ? "TradeAxis · Saved trade journal. Screenshots are not stored yet." : "TradeAxis · Browser-only journal demo."}</PageFooter>
     </>
   );
 }
 
-/** Strategy, screenshots and notes. As in V13, every save here also keeps the text typed so far. */
-function TradeReview({ trade, account }: { trade: Trade; account: Account }) {
-  const { journal, storageAvailable } = useWorkspace();
-  const entry = journal[trade.id] ?? emptyJournal;
-  const [draft, setDraft] = useState<{ notes?: string; lesson?: string }>({});
-  const [status, setStatus] = useState("");
-  const { notes, lesson } = { ...entry, ...draft };
+interface JournalForm extends RiskDraft {
+  strategy: string;
+  notes: string;
+  lesson: string;
+  improvements: string;
+}
 
-  /** Demo: browser storage. Personal: the server, and only when something was typed. */
-  const saveNotes: SaveNotes = async () => {
-    if (!PERSONAL) return updateJournal(trade.id, (current) => ({ ...current, ...draft })) || SESSION_ONLY;
-    if (!("notes" in draft) && !("lesson" in draft)) return true;
-    const result = await saveSavedNotes(trade.id, notes, lesson);
-    if (!result.ok) return result.error;
-    setDraft({});
-    return true;
+/**
+ * The unified Edit Journal form (P2F-R): read-only trade information, editable annotations, screenshots and one Save Journal. Saving
+ * writes strategy, notes, lessons, improvements and risk annotations together, and never an execution value.
+ */
+function EditJournal({ trade, account, onDirty }: { trade: Trade; account: Account; onDirty: (dirty: boolean) => void }) {
+  const { journal, storageAvailable, strategies, assignments } = useWorkspace();
+  const entry = journal[trade.id] ?? emptyJournal;
+  const saved: JournalForm = {
+    strategy: trade.strategyId ?? UNASSIGNED,
+    notes: entry.notes,
+    lesson: entry.lesson,
+    improvements: entry.improvements ?? "",
+    ...riskDraftOf(trade),
   };
+  const [edits, setEdits] = useState<JournalForm | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState({ error: false, text: "" });
+  const [imageStatus, setImageStatus] = useState("");
+  const form = edits ?? saved;
+  const dirty = edits !== null && (Object.keys(saved) as (keyof JournalForm)[]).some((k) => edits[k] !== saved[k]);
+
+  useEffect(() => {
+    onDirty(dirty);
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty, onDirty]);
+
+  const set = (patch: Partial<JournalForm>) => {
+    setEdits({ ...form, ...patch });
+    setMessage({ error: false, text: "" });
+  };
+  const text = (key: "notes" | "lesson" | "improvements") => ({
+    value: form[key],
+    disabled: saving,
+    onChange: (e: { target: { value: string } }) => set({ [key]: e.target.value }),
+  });
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (saving) return;
+    if (!dirty) return setMessage({ error: false, text: "No changes to save." });
+    const risk = parseTradeRisk(form);
+    if ("error" in risk) return setMessage({ error: true, text: risk.error });
+    const strategyId = form.strategy === UNASSIGNED ? null : form.strategy;
+    setSaving(true);
+    setMessage({ error: false, text: "Saving…" });
+    if (PERSONAL) {
+      const result = await saveJournalEntry(trade.id, form, strategyId);
+      setSaving(false);
+      if (!result.ok) return setMessage({ error: true, text: `Not saved. ${result.error}` });
+    } else {
+      // Demo: browser storage. A net correction made separately is kept.
+      const stored = [
+        updateJournal(trade.id, (current) => ({ ...current, notes: form.notes, lesson: form.lesson, improvements: form.improvements })),
+        attributeTrade(trade.id, strategyId),
+        saveTradeRisk(trade.id, { ...risk.risk, ...(trade.recordedNet !== undefined && { net: trade.net }) }),
+      ].every(Boolean);
+      setSaving(false);
+      if (!stored) {
+        setEdits(null);
+        return setMessage({ error: true, text: SESSION_ONLY });
+      }
+    }
+    setEdits(null);
+    setMessage({ error: false, text: PERSONAL ? "Journal saved." : "Saved locally in this preview." });
+  }
 
   async function attach(files: File[], category: string) {
-    await saveNotes();
     const { images, errors } = await readTradeImages(files, { category, room: MAX_IMAGES - entry.images.length, newId });
-    const stored = updateJournal(trade.id, (current) => ({
-      ...current,
-      images: [...current.images, ...images].slice(0, MAX_IMAGES),
-    }));
-    const saved = PERSONAL
+    const stored = updateJournal(trade.id, (current) => ({ ...current, images: [...current.images, ...images].slice(0, MAX_IMAGES) }));
+    const note = PERSONAL
       ? NO_FILE_STORAGE
       : stored
       ? "Accepted images saved in this browser."
       : "Images are available in this session only; local storage is full or unavailable.";
-    setStatus([...errors, ...(images.length ? [saved] : [])].join(" "));
+    setImageStatus([...errors, ...(images.length ? [note] : [])].join(" "));
   }
 
   function remove(imageId: string) {
-    const stored = updateJournal(trade.id, (current) => ({
-      ...current,
-      ...draft,
-      images: current.images.filter((i) => i.id !== imageId),
-    }));
-    setStatus(stored || PERSONAL ? "Image removed." : `Image removed. ${SESSION_ONLY}`);
+    const stored = updateJournal(trade.id, (current) => ({ ...current, images: current.images.filter((i) => i.id !== imageId) }));
+    setImageStatus(stored || PERSONAL ? "Image removed." : `Image removed. ${SESSION_ONLY}`);
   }
 
   return (
-    <>
-      <StrategyEditor trade={trade} account={account} saveNotes={saveNotes} />
-      <div className="jour-layout page-panel">
-        <div>
-          <TradeScreenshots
-            images={entry.images}
-            onAttach={attach}
-            onRemove={remove}
-            status={
-              status ||
-              (PERSONAL
-                ? NO_FILE_STORAGE
-                : storageAvailable
-                ? "Images and notes remain in this browser only; no cloud upload."
-                : "Local storage is unavailable; this session only.")
-            }
-          />
-          <Card className="panel info-card page-panel">
-            <h2>Journal notes</h2>
-            <p>Document your setup, entry rationale, execution and lessons.</p>
-            <Label htmlFor="tradeNotes" className="block">Trade notes</Label>
-            <Textarea
-              id="tradeNotes"
-              className="mt-1.5 min-h-32"
-              placeholder="What was your setup and trade rationale?"
-              value={notes}
-              onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
+    <div className="jour-layout page-panel">
+      <div>
+        <Card className="panel info-card">
+          <h2>Edit journal</h2>
+          <p>Strategy, notes, lessons and risk annotations. Execution values come from the trade record and cannot be changed here.</p>
+          <form onSubmit={submit} autoComplete="off" noValidate aria-label="Edit journal">
+            <Label htmlFor="tradeStrategySelect" className="block">Primary trade strategy</Label>
+            <NativeSelect
+              id="tradeStrategySelect"
+              className="mt-1.5"
+              value={form.strategy}
+              disabled={saving}
+              onValueChange={(strategy) => set({ strategy })}
+              options={[
+                { value: UNASSIGNED, label: "Unassigned / needs review" },
+                // An archived strategy is offered only to the trade that already has it.
+                ...strategies
+                  .filter((s) => !s.archivedAt || s.id === trade.strategyId)
+                  .map((s) => ({
+                    value: s.id,
+                    label: s.name + (s.archivedAt ? " (archived)" : isAssigned(assignments, s.id, account.id) ? " · assigned" : " · not currently assigned"),
+                  })),
+              ]}
             />
-            <Label htmlFor="tradeLesson" className="mt-4 block">
-              Lessons & improvements
-            </Label>
-            <Textarea
-              id="tradeLesson"
-              className="mt-1.5 min-h-32"
-              placeholder="What went well? What should change next time?"
-              value={lesson}
-              onChange={(e) => setDraft({ ...draft, lesson: e.target.value })}
-            />
+            <span className="help muted" style={{ fontSize: 11 }}>
+              Exactly one primary strategy counts toward performance. Changing it does not change realized P&L.
+            </span>
+            <Label htmlFor="tradeNotes" className="mt-4 block">Trade notes</Label>
+            <Textarea id="tradeNotes" className="mt-1.5 min-h-28" placeholder="What was your setup and trade rationale?" {...text("notes")} />
+            <Label htmlFor="tradeLesson" className="mt-4 block">Lessons learned</Label>
+            <Textarea id="tradeLesson" className="mt-1.5 min-h-24" placeholder="What went well? What went wrong?" {...text("lesson")} />
+            <Label htmlFor="tradeImprovements" className="mt-4 block">Improvements</Label>
+            <Textarea id="tradeImprovements" className="mt-1.5 min-h-24" placeholder="What will you change next time?" {...text("improvements")} />
+            <h3 className="mt-4">Risk annotations</h3>
+            <RiskAnnotationFields draft={form} disabled={saving} onChange={(risk) => set(risk)} />
             <div className="journal-actions">
-              <span className="muted" style={{ fontSize: 11 }}>
-                {`Manual journal · ${journalKind(trade)} trade`}
+              <span role={message.error ? "alert" : "status"} className={message.error ? "text-xs text-negative" : "text-xs text-muted-foreground"}>
+                {message.text || (dirty ? "Unsaved changes." : `${journalKind(trade)} trade · execution values are protected`)}
               </span>
-              <Button
-                variant="primary"
-                onClick={async () => {
-                  const saved = await saveNotes();
-                  setStatus(saved !== true ? saved : PERSONAL ? "Journal saved." : "Saved locally in this preview.");
-                }}
-              >
-                Save journal
-              </Button>
-            </div>
-          </Card>
-        </div>
-        <div>
-          <TradeRiskForm key={trade.id} trade={trade} saveNotes={saveNotes} />
-          <ExecutionDetails trade={trade} account={account} />
-          <Card className="panel info-card page-panel">
-            <h2>Automatic screenshots</h2>
-            <p>
-              Future optional capture on qualifying MT5 entry/exit execution events. Requires terminal-side capture and secure upload; not a
-              feature of this preview.
-            </p>
-            <Badge label="Setup pending" tone="neutral" />
-            {["Entry image", "Exit image"].map((title) => (
-              <div key={title} className="step-box">
-                <h3>{title}</h3>
-                <p>Not captured</p>
+              <div className="strat-actions">
+                <Button
+                  type="button"
+                  disabled={saving || !dirty}
+                  onClick={() => {
+                    setEdits(null);
+                    setMessage({ error: false, text: "Changes discarded." });
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" variant="primary" disabled={saving}>
+                  {saving ? "Saving…" : "Save journal"}
+                </Button>
               </div>
-            ))}
-          </Card>
-        </div>
-      </div>
-    </>
-  );
-}
-
-function StrategyEditor({ trade, account, saveNotes }: { trade: Trade; account: Account; saveNotes: SaveNotes }) {
-  const { strategies, assignments } = useWorkspace();
-  const [choice, setChoice] = useState<string | null>(null);
-  const [status, setStatus] = useState(
-    "Exactly one primary strategy counts toward performance. Changing this label does not change realized P&L.",
-  );
-  const value = choice ?? trade.strategyId ?? UNASSIGNED;
-
-  async function save() {
-    const notesStored = await saveNotes();
-    const updated = "Primary strategy updated. Account and strategy analytics are recalculated.";
-    if (PERSONAL) {
-      const result = await saveAttribution(trade.id, value === UNASSIGNED ? null : value);
-      if (!result.ok) return setStatus(result.error);
-      setChoice(null);
-      return setStatus(notesStored === true ? updated : `${updated} ${notesStored}`);
-    }
-    const stored = attributeTrade(trade.id, value === UNASSIGNED ? null : value);
-    setChoice(null);
-    setStatus(notesStored === true && stored ? updated : `${updated} ${SESSION_ONLY}`);
-  }
-
-  return (
-    <Card className="panel strategy-tag-editor">
-      <Label htmlFor="tradeStrategySelect">Primary trade strategy</Label>
-      <div className="strat-actions">
-        <NativeSelect
-          id="tradeStrategySelect"
-          value={value}
-          onValueChange={setChoice}
-          options={[
-            { value: UNASSIGNED, label: "Unassigned / needs review" },
-            // An archived strategy is offered only to the trade that already has it.
-            ...strategies
-              .filter((s) => !s.archivedAt || s.id === trade.strategyId)
-              .map((s) => ({
-                value: s.id,
-                label: s.name + (s.archivedAt ? " (archived)" : isAssigned(assignments, s.id, account.id) ? " · assigned" : " · not currently assigned"),
-              })),
-          ]}
+            </div>
+          </form>
+        </Card>
+        <TradeScreenshots
+          images={entry.images}
+          onAttach={attach}
+          onRemove={remove}
+          status={
+            imageStatus ||
+            (PERSONAL
+              ? NO_FILE_STORAGE
+              : storageAvailable
+              ? "Images and notes remain in this browser only; no cloud upload."
+              : "Local storage is unavailable; this session only.")
+          }
         />
-        <Button size="small" variant="primary" onClick={save}>
-          Save strategy
-        </Button>
       </div>
-      <div className="status-message" role="status">
-        {status}
+      <div>
+        <TradeInformation trade={trade} account={account} />
+        <RiskCalculations trade={trade} account={account} />
+        {trade.source !== "Manual" && <NetCorrectionForm trade={trade} />}
+        <Card className="panel info-card page-panel">
+          <h2>Automatic screenshots</h2>
+          <p>Entry and exit charts are captured automatically once MT5 synchronization exists. Automatic capture is not available yet.</p>
+          <Badge label="Not available yet" tone="neutral" />
+          {["Entry chart", "Exit chart"].map((title) => (
+            <div key={title} className="step-box">
+              <h3>{title}</h3>
+              <p>Not captured</p>
+            </div>
+          ))}
+        </Card>
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -285,23 +308,51 @@ function StrategyEditor({ trade, account, saveNotes }: { trade: Trade; account: 
 const pair = (a: number | undefined, b: number | undefined) =>
   a === undefined && b === undefined ? "Not supplied" : [a, b].map((v) => (v === undefined ? "—" : formatPrice(v))).join(" / ");
 
-function ExecutionDetails({ trade, account }: { trade: Trade; account: Account }) {
+/** Read-only execution record. Nothing here is edited by Save Journal. */
+function TradeInformation({ trade, account }: { trade: Trade; account: Account }) {
   const { strategies } = useWorkspace();
+  const gross = trade.fees === null ? null : roundCents(trade.net + trade.fees);
+  return (
+    <Card className="panel info-card">
+      <h2>Trade information</h2>
+      <StatLine label="Trading account" value={`${account.label} · #${account.login}`} />
+      <StatLine label="Broker / server" value={account.server || "Not supplied"} />
+      <StatLine label="Trade ID" value={trade.id} />
+      <StatLine label="Broker ticket" value={trade.ticket ?? "Not supplied"} />
+      <StatLine label="Instrument" value={trade.symbol} />
+      <StatLine label="Direction" value={trade.direction} />
+      <StatLine label="Position volume" value={trade.lots === undefined ? "Not supplied" : `${formatNumber(trade.lots)} lots`} />
+      <StatLine
+        label="Open / close time"
+        value={trade.openedAt || trade.closedAt ? [trade.openedAt, trade.closedAt].map((t) => (t ? manilaTime(t) : "—")).join(" / ") : `Closed ${trade.date}`}
+      />
+      <StatLine label="Entry / exit price" value={pair(trade.entryPrice, trade.exitPrice)} />
+      <StatLine label="Original SL / TP" value={pair(trade.stopLoss, trade.takeProfit)} />
+      <StatLine label="Commission / swap / other" value={costs(trade)} />
+      <StatLine label="Execution costs" value={formatUsd(trade.fees)} />
+      <StatLine label="Gross P&L" value={formatUsd(gross, true)} tone={toneOf(gross)} />
+      <StatLine label="Net P&L" value={formatUsd(trade.net, true)} tone={toneOf(trade.net)} />
+      <StatLine label="Outcome" value={tradeOutcome(trade.net)} />
+      <StatLine label="Strategy" value={strategyName(strategies, trade.strategyId)} />
+      <StatLine label="Source" value={sourceLabel(trade)} />
+    </Card>
+  );
+}
+
+/** Automatic risk and R figures from the saved values. A missing initial risk is N/A, never 0R and never inferred from the result. */
+function RiskCalculations({ trade, account }: { trade: Trade; account: Account }) {
+  const r = realizedR(trade);
+  const achieved = achievedRr(trade);
+  const percent = riskPercent(trade, account);
   return (
     <Card className="panel info-card page-panel">
-      <h2>Execution details</h2>
-      <StatLine label="Trade date" value={trade.date} />
-      <StatLine label="Account" value={account.label} />
-      <StatLine label="Account number" value={`#${account.login}`} />
-      <StatLine label="Direction" value={trade.direction} />
-      <StatLine label="Strategy" value={strategyName(strategies, trade.strategyId)} />
-      <StatLine label="Symbol" value={trade.symbol} />
-      <StatLine label="Entry / exit price" value={pair(trade.entryPrice, trade.exitPrice)} />
-      <StatLine label="Stop loss / take profit" value={pair(trade.stopLoss, trade.takeProfit)} />
-      <StatLine label="Lot size" value={trade.lots === undefined ? "Not supplied" : formatNumber(trade.lots)} />
-      {PERSONAL && <StatLine label="Open / close time" value={trade.openedAt || trade.closedAt ? [trade.openedAt, trade.closedAt].map((t) => (t ? manilaTime(t) : "—")).join(" / ") : "Not supplied"} />}
-      {PERSONAL && <StatLine label="Commission / swap / other" value={costs(trade)} />}
-      <StatLine label="Source" value={sourceLabel(trade)} />
+      <h2>Risk & realized R</h2>
+      <StatLine label="Initial risk" value={trade.initialRisk ? formatUsd(trade.initialRisk) : "N/A"} />
+      <StatLine label="Risk % of account size" value={percent === null ? "N/A" : `${formatNumber(Number(percent.toFixed(2)))}%`} />
+      <StatLine label="Planned RR" value={formatPlannedRr(trade.plannedRr)} />
+      <StatLine label="Achieved RR" value={achieved === null ? "N/A" : `1:${formatNumber(Number(achieved.toFixed(2)))}`} />
+      <StatLine label="Realized R" value={r === null ? REALIZED_R_MISSING : formatR(r)} tone={toneOf(r)} />
+      <StatLine label="Net realized P&L" value={formatUsd(trade.net, true)} tone={toneOf(trade.net)} />
     </Card>
   );
 }
@@ -314,10 +365,10 @@ const costs = (trade: Trade) =>
 
 /** A short word for the journal footer; the full source is in the stat list. */
 const journalKind = (trade: Trade) =>
-  trade.source === "Manual" ? "manual" : trade.source === "Sync" ? "synced" : trade.source === "CSV" || trade.ticket ? "imported" : "synthetic";
+  trade.source === "Manual" ? "Historical manual" : trade.source === "Sync" ? "Synced" : trade.source === "CSV" || trade.ticket ? "Imported" : "Synthetic";
 
 function sourceLabel(trade: Trade): string {
-  if (trade.source === "Manual") return "Manual entry";
+  if (trade.source === "Manual") return "Manual entry (historical)";
   if (trade.source === "Sync") return "Broker sync";
   return trade.source === "CSV" || trade.ticket ? "CSV import · not verified" : "Synthetic data";
 }

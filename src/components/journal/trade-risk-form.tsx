@@ -1,38 +1,41 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { StatLine } from "@/components/common/primitives";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, TextField } from "@/components/ui/field";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { Trade } from "@/lib/domain/types";
-import { formatPlannedRr, parseRatio, parseTradeRisk, ratioOf, realizedR, RR_PRESETS } from "@/lib/finance/r-multiple";
-import { REALIZED_R_MISSING } from "@/lib/finance/trading";
-import { formatR, formatUsd, toneOf } from "@/lib/format";
+import { formatPlannedRr, parseRatio, ratioOf, RR_PRESETS } from "@/lib/finance/r-multiple";
+import { signedCents } from "@/lib/trades/manual-trade";
+import { formatUsd } from "@/lib/format";
 import { PERSONAL } from "@/lib/mode";
-import { saveRisk } from "@/state/trading-saves";
+import { correctNet } from "@/state/trading-saves";
 import { saveTradeRisk } from "@/state/workspace-store";
-import type { SaveNotes } from "./trade-detail-view";
 
 const CUSTOM = "custom";
 const PRESETS = [...RR_PRESETS.map((rr) => ({ value: String(rr), label: `1:${rr}` })), { value: CUSTOM, label: "Custom" }];
 
+export interface RiskDraft {
+  initialRisk: string;
+  plannedRr: string;
+  plannedRisk: string;
+  plannedReward: string;
+}
+
 const amountText = (value: number | null | undefined) => (value ? value.toFixed(2) : "");
-const draftOf = (trade: Trade) => ({
+export const riskDraftOf = (trade: Trade): RiskDraft => ({
   plannedRr: trade.plannedRr ? formatPlannedRr(trade.plannedRr) : "",
   plannedRisk: amountText(trade.plannedRisk),
   plannedReward: amountText(trade.plannedReward),
   initialRisk: amountText(trade.initialRisk),
-  net: trade.net.toFixed(2),
 });
-type Draft = ReturnType<typeof draftOf>;
 
 /** Typed amount above zero; null while it is empty or incomplete. */
 const typedAmount = (text: string) => (/^\d+(\.\d{1,2})?$/.test(text.trim()) && Number(text) > 0 ? Number(text) : null);
 
 /** Keeps the ratio and the planned amounts in step: a new reward sets the ratio, a new risk or ratio sets the reward. */
-function withPlan(draft: Draft, changed: keyof Draft): Draft {
+function withPlan(draft: RiskDraft, changed: keyof RiskDraft): RiskDraft {
   const [risk, reward, ratio] = [typedAmount(draft.plannedRisk), typedAmount(draft.plannedReward), parseRatio(draft.plannedRr)];
   if (risk === null) return draft;
   if (changed === "plannedReward" && reward !== null) return { ...draft, plannedRr: formatPlannedRr(ratioOf(risk, reward)) };
@@ -40,72 +43,90 @@ function withPlan(draft: Draft, changed: keyof Draft): Draft {
   return draft;
 }
 
-/** Plan, initial risk and actual result of one trade. Realized R comes only from the saved initial risk and the actual net P&L. */
-export function TradeRiskForm({ trade, saveNotes }: { trade: Trade; saveNotes: SaveNotes }) {
-  const [message, setMessage] = useState({ error: false, text: "" });
-  const [edits, setEdits] = useState<Draft | null>(null);
-  const draft = edits ?? draftOf(trade);
-  const r = realizedR(trade);
-  const recorded = trade.recordedNet ?? trade.net;
+/**
+ * Risk annotations inside the Edit Journal form. They supplement a trade whose original monetary risk is unavailable; realized R comes
+ * only from the saved initial risk and the actual net P&L, never from the result alone.
+ */
+export function RiskAnnotationFields({ draft, onChange, disabled }: { draft: RiskDraft; onChange: (next: RiskDraft) => void; disabled?: boolean }) {
   const ratio = parseRatio(draft.plannedRr);
   const preset = PRESETS.find((p) => p.value === String(ratio))?.value ?? CUSTOM;
-  const change = (key: keyof Draft, value: string) => setEdits(withPlan({ ...draft, [key]: value }, key));
-  const field = (key: keyof Draft) => ({ value: draft[key], onChange: (e: { target: { value: string } }) => change(key, e.target.value) });
+  const change = (key: keyof RiskDraft, value: string) => onChange(withPlan({ ...draft, [key]: value }, key));
+  const field = (key: keyof RiskDraft) => ({ value: draft[key], disabled, onChange: (e: { target: { value: string } }) => change(key, e.target.value) });
+  return (
+    <div className="mt-3 grid grid-cols-2 items-start gap-3">
+      <TextField
+        id="tradeInitialRisk"
+        label="Initial risk (USD)"
+        inputMode="decimal"
+        placeholder="Not recorded"
+        help="Original monetary risk. Enter it only when the source did not record it."
+        {...field("initialRisk")}
+      />
+      <Field label="Quick ratio" htmlFor="tradeRrPreset">
+        <NativeSelect id="tradeRrPreset" value={preset} options={PRESETS} disabled={disabled} onValueChange={(v) => change("plannedRr", v === CUSTOM ? "" : `1:${v}`)} />
+      </Field>
+      <TextField id="tradePlannedRr" label="Planned risk : reward" placeholder="1:2.35" {...field("plannedRr")} />
+      <TextField id="tradePlannedRisk" label="Planned risk (USD)" inputMode="decimal" placeholder="100.00" {...field("plannedRisk")} />
+      <TextField id="tradePlannedReward" label="Planned reward (USD)" inputMode="decimal" placeholder="200.00" {...field("plannedReward")} />
+    </div>
+  );
+}
 
-  const submit = async (e: FormEvent<HTMLFormElement>) => {
+/**
+ * The audited net correction of an imported, synchronized or synthetic trade. The recorded broker value stays visible; the correction
+ * is its own save, never part of Save Journal. A manual record is corrected with Correct trade.
+ */
+export function NetCorrectionForm({ trade }: { trade: Trade }) {
+  const recorded = trade.recordedNet ?? trade.net;
+  const [net, setNet] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState({ error: false, text: "" });
+  const value = net ?? trade.net.toFixed(2);
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const result = parseTradeRisk(draft, recorded);
-    if ("error" in result) return setMessage({ error: true, text: result.error });
-    const notesStored = await saveNotes();
+    if (saving) return;
+    const cents = signedCents(value.replace("\u2212", "-"));
+    if (cents === undefined) return setMessage({ error: true, text: "Net realized P&L must be a USD amount with two decimals maximum, e.g. -83.33." });
+    setSaving(true);
     if (PERSONAL) {
-      // The server validates the same text again and stores it exactly; the page shows its saved version.
-      const saved = await saveRisk(trade.id, draft);
-      if (!saved.ok) return setMessage({ error: true, text: saved.error });
-      setEdits(null);
-      return setMessage({ error: notesStored !== true, text: notesStored === true ? "Trade risk saved." : `Trade risk saved. ${notesStored}` });
+      const result = await correctNet(trade.id, value);
+      setSaving(false);
+      if (!result.ok) return setMessage({ error: true, text: result.error });
+    } else {
+      const amount = cents / 100;
+      const stored = saveTradeRisk(trade.id, {
+        initialRisk: trade.initialRisk ?? null,
+        plannedRr: trade.plannedRr ?? null,
+        plannedRisk: trade.plannedRisk,
+        plannedReward: trade.plannedReward,
+        ...(amount !== recorded && { net: amount }),
+      });
+      setSaving(false);
+      if (!stored) return setMessage({ error: true, text: "Saved for this session only; browser storage is unavailable or full." });
     }
-    const stored = saveTradeRisk(trade.id, result.risk);
-    setEdits(null);
-    setMessage({
-      error: false,
-      text: notesStored === true && stored ? "Trade risk saved." : "Saved for this session only; browser storage is unavailable or full.",
-    });
-  };
+    setNet(null);
+    setMessage({ error: false, text: "Net result correction saved." });
+  }
 
   return (
-    <Card className="panel info-card">
-      <h2>Risk & realized R</h2>
+    <Card className="panel info-card page-panel">
+      <h2>Correct net result</h2>
       <form onSubmit={submit} autoComplete="off" noValidate>
-        <div className="mt-3 grid grid-cols-2 items-start gap-3">
-          <Field label="Quick ratio" htmlFor="tradeRrPreset">
-            <NativeSelect
-              id="tradeRrPreset"
-              value={preset}
-              options={PRESETS}
-              onValueChange={(v) => change("plannedRr", v === CUSTOM ? "" : `1:${v}`)}
-            />
-          </Field>
-          <TextField id="tradePlannedRr" label="Planned risk : reward" placeholder="1:2.35" {...field("plannedRr")} />
-          <TextField id="tradePlannedRisk" label="Planned risk (USD)" inputMode="decimal" placeholder="100.00" {...field("plannedRisk")} />
-          <TextField id="tradePlannedReward" label="Planned reward (USD)" inputMode="decimal" placeholder="200.00" {...field("plannedReward")} />
-          <TextField id="tradeInitialRisk" label="Initial risk (USD)" inputMode="decimal" placeholder="100.00" {...field("initialRisk")} />
-          <TextField
-            id="tradeNet"
-            label="Net realized P&L (USD)"
-            help={trade.recordedNet === undefined ? "After costs." : `Corrected. Recorded: ${formatUsd(recorded, true)}`}
-            {...field("net")}
-          />
-        </div>
-        <div className="mt-2">
-          <StatLine label="Planned RR" value={formatPlannedRr(trade.plannedRr)} />
-          <StatLine label="Realized R" value={r === null ? REALIZED_R_MISSING : formatR(r)} tone={toneOf(r)} />
-        </div>
+        <TextField
+          id="tradeNet"
+          label="Net realized P&L (USD)"
+          help={trade.recordedNet === undefined ? "After costs. A separate, audited correction." : `Corrected. Recorded: ${formatUsd(recorded, true)}`}
+          value={value}
+          disabled={saving}
+          onChange={(e) => setNet(e.target.value)}
+        />
         <div className="mt-3 flex items-center justify-between gap-3">
           <span role={message.error ? "alert" : "status"} className={message.error ? "text-xs text-negative" : "text-xs text-muted-foreground"}>
             {message.text}
           </span>
-          <Button variant="primary" size="small" type="submit" className="ml-auto">
-            Save risk
+          <Button variant="primary" size="small" type="submit" className="ml-auto" disabled={saving}>
+            {saving ? "Saving…" : "Save correction"}
           </Button>
         </div>
       </form>

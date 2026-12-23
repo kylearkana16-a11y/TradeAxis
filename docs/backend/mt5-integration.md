@@ -73,6 +73,12 @@ Tables added then: `open_positions` and `pending_orders`, keyed by (account, tic
 
 Recorded 2026-12-23 as permanent requirements for P2H, P2I and P2J (summary in `CLAUDE.md`). They extend Stage A and Stage B above.
 
+**Permanent owner decision (P2F-R, 2026-12-23).** "TradeAxis does not support manual trade creation. Trading execution records originate from authorized broker synchronization or supported broker CSV imports. Journal annotations remain editable." This supersedes every
+earlier proposal that kept manual trade creation as a fallback, including the "manual entry" rule below as first recorded. Trades saved by hand
+before P2F-R keep their ids, journal, strategy, risk, audit history and Manual source; they are never relabelled as MT5 records, and only an
+explicitly approved cleanup may remove them. P2I (CSV) and P2J (sync) are the only approved ingestion paths: each validates ownership, account
+identity, source provenance and broker identifiers, and follows the duplicate rules below. No other trade endpoint may be added.
+
 **Synchronized data (P2J).** Once a connection is live the owner records no trade by hand. The agent sends, read-only:
 
 | Data | Lands in |
@@ -109,8 +115,8 @@ never 0R.
 - With neither an authoritative nor a verified derived value, the figure shows N/A, never 0 and never an estimate.
 - Each value keeps its synchronization time, and stale data is marked as stale.
 
-**Manual entry and duplicates (owner clarification 2026-12-23).** Manual trades stay available for unsupported, unconnected and historical
-accounts. Duplicate matching works in this order:
+**Duplicates (owner clarification 2026-12-23).** Manual trade entry is cancelled (P2F-R, above). Historical manual records may still meet
+imported or synchronized trades. Duplicate matching works in this order:
 
 1. Authoritative broker identifiers (deal, order and position tickets) decide a match, always scoped to the same account login and broker server.
 2. Individual deals, positions, partial closes and multiple executions stay distinct: one position with several deals is not one duplicate.
@@ -124,7 +130,7 @@ accounts. Duplicate matching works in this order:
 | Field | Rule |
 | --- | --- |
 | Broker-sourced financial and execution values (prices, times, volume, direction, P&L, costs, tickets) | Protected from ordinary edits; changed only through an audited correction or override where supported, with the source value kept |
-| Strategy assignment, journal notes, lessons learned, trade reviews, extra images, supported risk annotations | Always editable |
+| Strategy assignment, journal notes, lessons learned, improvements, trade reviews, extra images, supported risk annotations | Always editable, through one Save Journal (P2F-R) that never writes an execution value |
 
 A sync of an existing trade updates only broker-sourced fields and never erases or replaces journal content.
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { accountLabel } from "@/components/common/filters";
 import { ConfirmPhraseForm } from "@/components/common/confirm-phrase-form";
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -11,33 +11,26 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { isActive, type Trade } from "@/lib/domain/types";
 import { realizedR } from "@/lib/finance/r-multiple";
 import { formatR, formatUsd } from "@/lib/format";
-import { MANUAL_TRADE_KEYS, manualTradeDraft, parseManualTrade, removalPhrase, type ManualTradeInput } from "@/lib/trades/manual-trade";
+import { manualTradeDraft, parseManualTrade, removalPhrase, type ManualTradeInput } from "@/lib/trades/manual-trade";
 import { useNavigate } from "@/state/navigation";
-import { correctTrade, createTrade, formId, removeSavedTrade } from "@/state/trading-saves";
+import { correctTrade, removeSavedTrade } from "@/state/trading-saves";
 import { useWorkspace } from "@/state/workspace-store";
 
-const UNASSIGNED = "unassigned";
-const empty = Object.fromEntries(MANUAL_TRADE_KEYS.map((k) => [k, ""])) as unknown as ManualTradeInput;
-
 /**
- * Manual trade entry and correction (personal mode, P2F). The server validates the same text again with the same rules and stores
- * exact decimals. Values left empty stay unknown; nothing is filled in. No broker identifier is ever invented for a manual trade.
+ * The audited correction of a historical manual trade (personal mode). TradeAxis no longer creates trades by hand (P2F-R); records
+ * saved before that keep this correction. It changes the existing row only: the id, journal and strategy stay. The server validates
+ * the same text again and stores exact decimals. Values left empty stay unknown; no broker identifier is ever invented.
  */
-export function ManualTradeForm({ trade, onSaved, onCancel }: { trade?: Trade; onSaved: (message: string, id: string) => void; onCancel: () => void }) {
-  const { accounts, strategies } = useWorkspace();
-  const choices = accounts.filter((a) => isActive(a) || a.id === trade?.account);
-  const [draft, setDraft] = useState<ManualTradeInput>(() =>
-    trade ? manualTradeDraft(trade) : { ...empty, accountId: choices[0]?.id ?? "", direction: "Buy", pnlBasis: "net" },
-  );
-  const [strategyId, setStrategyId] = useState(UNASSIGNED);
+export function TradeCorrectionForm({ trade, onSaved, onCancel }: { trade: Trade; onSaved: (message: string) => void; onCancel: () => void }) {
+  const { accounts } = useWorkspace();
+  const choices = accounts.filter((a) => isActive(a) || a.id === trade.account);
+  const [draft, setDraft] = useState<ManualTradeInput>(() => manualTradeDraft(trade));
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  // Chosen once when the form opens, so a repeated submission saves one trade.
-  const id = useRef(trade?.id ?? formId());
 
   const set = (key: keyof ManualTradeInput) => (e: { target: { value: string } }) => setDraft({ ...draft, [key]: e.target.value });
   const field = (key: keyof ManualTradeInput) => ({ value: draft[key], onChange: set(key) });
-  const preview = parseManualTrade(draft, accounts, new Date(), trade?.account);
+  const preview = parseManualTrade(draft, accounts, new Date(), trade.account);
   const net = "columns" in preview ? Number(preview.columns.recordedNet) : null;
   const risk = "columns" in preview && preview.columns.initialRisk ? Number(preview.columns.initialRisk) : null;
   const r = net === null ? null : realizedR({ net, initialRisk: risk });
@@ -48,29 +41,17 @@ export function ManualTradeForm({ trade, onSaved, onCancel }: { trade?: Trade; o
     if ("error" in preview) return setError(preview.error);
     setError("");
     setSaving(true);
-    const result = trade
-      ? await correctTrade(trade.id, draft)
-      : await createTrade(id.current, draft, strategyId === UNASSIGNED ? null : strategyId);
+    const result = await correctTrade(trade.id, draft);
     setSaving(false);
     if (!result.ok) return setError(result.error);
-    onSaved(trade ? "Trade corrected. Its journal notes and strategy are unchanged; every figure is recalculated." : "Manual trade saved.", result.data.trade.id);
-  }
-
-  if (!choices.length) {
-    return (
-      <Card className="panel strategy-form page-panel">
-        <h2>Add manual trade</h2>
-        <p className="muted">Add a trading account first. A trade always belongs to one of your accounts.</p>
-        <Button onClick={onCancel}>Close</Button>
-      </Card>
-    );
+    onSaved("Trade corrected. Its journal notes and strategy are unchanged; every figure is recalculated.");
   }
 
   return (
     <Card className="panel strategy-form page-panel">
-      <h2>{trade ? "Correct manual trade" : "Add manual trade"}</h2>
+      <h2>Correct manual trade</h2>
       <p className="muted" style={{ fontSize: 12 }}>
-        A closed trade entered by hand. Empty optional fields stay unknown. Trading P&L never creates a financial record.
+        An audited correction of this historical manual record. Empty optional fields stay unknown. Trading P&L never creates a financial record.
       </p>
       <form onSubmit={submit} autoComplete="off" noValidate>
         <div className="strat-field-list">
@@ -107,16 +88,6 @@ export function ManualTradeForm({ trade, onSaved, onCancel }: { trade?: Trade; o
           <TextField id="tradeOtherFees" label="Other fees (USD)" inputMode="decimal" placeholder="Optional" {...field("otherFees")} />
           <TextField id="tradeInitialRiskEntry" label="Initial risk (USD, optional)" inputMode="decimal" placeholder="50.00" {...field("initialRisk")} />
           <TextField id="tradePlannedRrEntry" label="Planned risk : reward (optional)" placeholder="1:2" {...field("plannedRr")} />
-          {!trade && (
-            <Field label="Primary strategy" htmlFor="tradeStrategyEntry">
-              <NativeSelect
-                id="tradeStrategyEntry"
-                value={strategyId}
-                onValueChange={setStrategyId}
-                options={[{ value: UNASSIGNED, label: "Unassigned / needs review" }, ...strategies.filter((s) => !s.archivedAt).map((s) => ({ value: s.id, label: s.name }))]}
-              />
-            </Field>
-          )}
         </div>
         <p className="muted" style={{ fontSize: 12 }} role="status">
           {`Net P&L ${net === null ? "—" : formatUsd(net, true)} · Realized R ${r === null ? "N/A (initial risk not supplied)" : formatR(r)}`}
@@ -126,7 +97,7 @@ export function ManualTradeForm({ trade, onSaved, onCancel }: { trade?: Trade; o
         </div>
         <div className="strat-actions" style={{ marginTop: 12 }}>
           <Button type="submit" variant="primary" disabled={saving}>
-            {saving ? "Saving…" : trade ? "Save correction" : "Save trade"}
+            {saving ? "Saving…" : "Save correction"}
           </Button>
           <Button onClick={onCancel} disabled={saving}>
             Cancel

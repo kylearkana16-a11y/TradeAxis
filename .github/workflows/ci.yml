@@ -76,6 +76,11 @@ jobs:
       - name: No server settings in browser code
         run: |
           ! grep -rlE 'tradeaxis_app|DATABASE_URL|DIRECT_URL|sb_secret_' .next/static
+      # P2F-R: TradeAxis creates no trade by hand. No server action that creates a trade may exist in a build.
+      - name: No manual trade creation action
+        run: |
+          grep -rlq 'saveJournalEntryAction' .next/server --include=server-reference-manifest.json
+          ! grep -rlqiE '(create|add|record)(Manual)?TradeAction' .next/server --include=server-reference-manifest.json
       # A tar file keeps the links that Next.js creates inside .next.
       - run: tar --exclude=.next/cache -czf next-build.tgz .next
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

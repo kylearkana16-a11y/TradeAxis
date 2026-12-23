@@ -125,7 +125,8 @@ test("a page prefetched before a record changed opens with the new figures", asy
   await page.getByRole("button", { name: "Open journal for T-1001" }).click();
   const before = Number(await page.getByLabel("Net realized P&L (USD)").inputValue());
   await page.getByLabel("Net realized P&L (USD)").fill(String(before + 100));
-  await page.getByRole("button", { name: "Save risk" }).click();
+  await page.getByRole("button", { name: "Save correction" }).click();
+  await expect(page.getByText("Net result correction saved.")).toBeVisible();
   await page.goBack();
   await expect(net).toHaveText("+$441.67");
   await page.getByRole("link", { name: "Back to calendar" }).click();

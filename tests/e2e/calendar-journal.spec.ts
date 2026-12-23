@@ -128,15 +128,25 @@ test("the trade explorer filters, sorts, pages and shows every execution field",
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
 });
 
-test("strategy attribution keeps typed notes, persists, and supports Unassigned", async ({ page }) => {
+test("one Save Journal keeps strategy, notes, lessons and improvements together, and supports Unassigned", async ({ page }) => {
   await open(page, "/journal/T-1001");
   const strategy = page.getByLabel("Primary trade strategy");
   await expect(strategy).toHaveValue("snr");
-  await page.getByLabel("Trade notes").fill("Clean retest.");
-  await strategy.selectOption("unassigned");
-  await page.getByRole("button", { name: "Save strategy" }).click();
-  await expect(page.getByText("Primary strategy updated.")).toBeVisible();
-  await page.getByLabel("Lessons & improvements").fill("Hold longer.");
+  // No separate strategy or risk save remains.
+  await expect(page.getByRole("button", { name: /^Save (strategy|risk)$/ })).toHaveCount(0);
+  const fill = async () => {
+    await page.getByLabel("Trade notes").fill("Clean retest.");
+    await strategy.selectOption("unassigned");
+    await page.getByLabel("Lessons learned").fill("Hold longer.");
+    await page.getByLabel("Improvements").fill("Trail the stop.");
+  };
+  await fill();
+  await expect(page.getByText("Unsaved changes.")).toBeVisible();
+  // Cancel restores the saved values.
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(strategy).toHaveValue("snr");
+  await expect(page.getByLabel("Trade notes")).toHaveValue("");
+  await fill();
   await page.getByRole("button", { name: "Save journal" }).click();
   await expect(page.getByText("Saved locally in this preview.")).toBeVisible();
 
@@ -144,7 +154,8 @@ test("strategy attribution keeps typed notes, persists, and supports Unassigned"
   await expect(strategy).toHaveValue("unassigned");
   await expect(page.locator(".stat-line", { hasText: "Strategy" })).toContainText("Unassigned");
   await expect(page.getByLabel("Trade notes")).toHaveValue("Clean retest.");
-  await expect(page.getByLabel("Lessons & improvements")).toHaveValue("Hold longer.");
+  await expect(page.getByLabel("Lessons learned")).toHaveValue("Hold longer.");
+  await expect(page.getByLabel("Improvements")).toHaveValue("Trail the stop.");
   await expect(metrics(page).first()).toHaveText("+$180.00");
 
   await open(page, "/journal");
@@ -166,6 +177,9 @@ test("screenshots attach by category, preview, persist and can be removed", asyn
   await page.getByLabel("Screenshot type").selectOption("Exit");
   await upload.setInputFiles(image("exit.png"));
   await expect(cards.locator("small")).toHaveText(["Manual upload · Entry", "Manual upload · Entry", "Manual upload · Exit"]);
+  // An upload never saves typed text: only Save Journal does.
+  await page.getByRole("button", { name: "Save journal" }).click();
+  await expect(page.getByText("Saved locally in this preview.")).toBeVisible();
 
   await page.reload();
   await expect(cards).toHaveCount(3);
@@ -209,5 +223,15 @@ test("mobile layouts do not overflow", async ({ page }) => {
   for (const path of ["/calendar", "/calendar/2026-12-03", "/journal", "/journal/T-1001"]) {
     await open(page, path);
     expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBe(390);
+  }
+});
+
+test("no page offers manual trade creation (P2F-R)", async ({ page }) => {
+  for (const path of ["/", "/journal", "/calendar", "/accounts", "/accounts/acg", "/analytics", "/strategies", "/journal/T-1001"]) {
+    await open(page, path);
+    await expect(page.getByRole("heading", { level: 1 }), path).toBeVisible();
+    await expect(page.getByRole("button", { name: /add (manual )?trade|new trade|record trade/i }), path).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /add (manual )?trade|new trade/i }), path).toHaveCount(0);
+    await expect(page.getByText(/add manual trade/i), path).toHaveCount(0);
   }
 });
