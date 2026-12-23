@@ -83,6 +83,15 @@ async function imagesLoaded(selector: string, count: number) {
 const ready = (name: string) => page.locator(`.upload-item[data-phase="ready"]`).filter({ hasText: name });
 const failed = () => page.locator(`.upload-item[data-phase="failed"]`);
 
+/** The app is dark unless a light theme was saved (layout.tsx sets <html data-theme> before first paint). */
+async function theme(mode: "light" | "dark") {
+  await page.evaluate((m) => {
+    if (m === "light") localStorage.setItem("tradeaxis.theme", "light");
+    else localStorage.removeItem("tradeaxis.theme");
+    document.documentElement.dataset.theme = m;
+  }, mode);
+}
+
 async function shot(name: string) {
   mkdirSync(OUT, { recursive: true });
   await page.screenshot({ path: join(OUT, `${name}.png`), fullPage: false });
@@ -149,7 +158,7 @@ test("A, N, P: two screenshots survive saving notes, a reload and a new sign-in;
   const first = png(1);
   const second = png(2);
   await page.getByLabel("Screenshot type").selectOption("Entry");
-  await time("upload 2 images (s)", async () => {
+  await time("upload 2 images (ms)", async () => {
     await page.locator("#tradeScreenshotUpload").setInputFiles([file("entry.png", first), file("exit.png", second)]);
     await expect(ready("entry.png")).toBeVisible({ timeout: 30_000 });
     await expect(ready("exit.png")).toBeVisible({ timeout: 30_000 });
@@ -172,7 +181,7 @@ test("A, N, P: two screenshots survive saving notes, a reload and a new sign-in;
     await imagesLoaded(screenshotCards, 2);
   });
   await expect(page.getByText("Manual upload · Entry").first()).toBeVisible();
-  await shot("journal-desktop-light");
+  await shot("journal-desktop-dark");
 
   await signOut();
   await signIn();
@@ -204,13 +213,13 @@ test("C: an image over 3 MB is refused and nothing is reserved", async () => {
 
 test("H, O: a failed upload never says Saved; Retry stores it once", async () => {
   await journal();
-  await page.route("**/storage/v1/object/upload/sign/**", (route) => route.abort("failed"));
+  await page.route("**/api/files/**", (route) => route.abort("failed"));
   await page.locator("#tradeScreenshotUpload").setInputFiles([file("retry.png", png(3))]);
   await expect(failed()).toContainText("The connection was lost");
   await expect(ready("retry.png")).toHaveCount(0);
   expect(await readyFiles("journal")).toBe(2);
   expect(Number((await sql<{ n: string }>("SELECT count(*) AS n FROM app.files WHERE status = 'pending'"))[0].n)).toBe(1);
-  await page.unroute("**/storage/v1/object/upload/sign/**");
+  await page.unroute("**/api/files/**");
   await page.getByRole("button", { name: "Retry" }).click();
   await expect(ready("retry.png")).toBeVisible({ timeout: 30_000 });
   // The same reservation was reused: one file, no pending leftover.
@@ -249,15 +258,15 @@ test("K: removing one screenshot deletes its object and row, and leaves the trad
 
 test("I: an object stored for a trade that disappears before completion is removed, not left unlinked", async () => {
   await open(page, `/journal/${ids.trade2}`);
-  await page.route("**/storage/v1/object/upload/sign/**", async (route) => {
-    const response = await route.fetch();
-    // The record goes away after the bytes are stored and before the server saves the link.
+  await page.route("**/api/files/**", async (route) => {
+    // The record goes away after the reservation and before the server stores and links the bytes: the server validates and writes them,
+    // then cannot link them, so it ends the file as failed and removes the object it wrote.
     await sql("UPDATE app.trades SET voided_at = now() WHERE id = $1", [ids.trade2]);
-    await route.fulfill({ response });
+    await route.continue();
   });
   await page.locator("#tradeScreenshotUpload").setInputFiles([file("orphan.png", png(9))]);
   await expect(failed()).toContainText("This trade no longer exists");
-  await page.unroute("**/storage/v1/object/upload/sign/**");
+  await page.unroute("**/api/files/**");
   expect(await sql("SELECT 1 FROM app.files WHERE original_name = 'orphan.png'")).toEqual([]);
   expect(await sql("SELECT 1 FROM storage.objects o WHERE o.bucket_id = $1 AND NOT EXISTS (SELECT 1 FROM app.files f WHERE f.object_key = o.name)", [BUCKET])).toEqual([]);
   await sql("UPDATE app.trades SET voided_at = NULL WHERE id = $1", [ids.trade2]);
@@ -313,15 +322,18 @@ test("E, J: a certificate is saved with its file; a failed replacement keeps the
   const accountBefore = await sql("SELECT status, stage, environment FROM app.accounts WHERE id = $1", [ids.account]);
   await page.reload();
   await imagesLoaded("img.cert-thumb", 1);
-  await shot("certificates-desktop-light");
+  await shot("certificates-desktop-dark");
 
   await page.getByRole("button", { name: "View Funded Trader Certificate" }).click();
-  // J: bytes that are not the declared PDF reach Storage; the server refuses them and the original stays.
-  await page.route("**/storage/v1/object/upload/sign/**", (route) => route.continue({ postData: Buffer.from("%PDF-1.4 truncated, no end marker") }));
+  // J: bytes that are not the declared PDF reach the server; it refuses them before anything is written, and the original stays.
+  const objectsBefore = await objects("certificate");
+  await page.route("**/api/files/**", (route) => route.continue({ postData: Buffer.from("%PDF-1.4 truncated, no end marker") }));
   await page.locator(`#replaceCert-${cert.id}`).setInputFiles([file("replacement.pdf", PDF, "application/pdf")]);
   await expect(failed()).toContainText("The PDF is incomplete or damaged");
-  await page.unroute("**/storage/v1/object/upload/sign/**");
+  await page.unroute("**/api/files/**");
   expect((await sql<{ file_id: string }>("SELECT file_id FROM app.certificates WHERE id = $1", [cert.id]))[0].file_id).toBe(cert.file_id);
+  expect(await objects("certificate")).toBe(objectsBefore);
+  expect(await sql("SELECT status, failure_reason FROM app.files WHERE original_name = 'replacement.pdf'")).toEqual([]);
   expect(await objectOf(cert.file_id)).toBe(true);
   await page.locator(`#replaceCert-${cert.id}`).setInputFiles([file("replacement.pdf", PDF, "application/pdf")]);
   await expect(ready("replacement.pdf")).toBeVisible({ timeout: 30_000 });
@@ -363,7 +375,7 @@ test("G: the profile photo is uploaded, replaced and removed; the sidebar follow
   await page.locator("#profilePhotoUpload").setInputFiles([file("me-2.png", png(41, 200, 200))]);
   await expect(page.getByRole("status").filter({ hasText: "Profile photo replaced." })).toBeVisible({ timeout: 30_000 });
   expect(await sql("SELECT 1 FROM app.files WHERE id = $1", [first.photo_file_id])).toEqual([]);
-  await shot("settings-desktop-light");
+  await shot("settings-desktop-dark");
   page.once("dialog", accepting);
   await page.getByRole("button", { name: "Remove photo" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Profile photo removed." })).toBeVisible();
@@ -406,23 +418,27 @@ test("S: backup and restore of the actual binary files, with checksums; previews
   }
 });
 
-test("responsive and dark: no page-level horizontal overflow on pages with files", async () => {
-  for (const [width, height, label] of [[390, 844, "mobile"], [820, 1180, "tablet"], [1440, 900, "desktop"]] as const) {
-    await page.setViewportSize({ width, height });
-    for (const path of [`/journal/${ids.trade}`, "/certificates", "/settings"]) {
-      await open(page, path);
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-      expect(overflow, `${label} ${path}`).toBeLessThanOrEqual(0);
+test("responsive, light and dark: attachment controls at 390, 768 and 1440 px, with no page-level horizontal overflow", async () => {
+  for (const mode of ["light", "dark"] as const) {
+    for (const [width, height, label] of [[390, 844, "390"], [768, 1024, "768"], [1440, 900, "1440"]] as const) {
+      await page.setViewportSize({ width, height });
+      for (const [path, name] of [[`/journal/${ids.trade}`, "journal"], ["/certificates", "certificates"], ["/settings", "settings"]] as const) {
+        await open(page, path);
+        await theme(mode);
+        await page.reload();
+        expect(await page.evaluate(() => document.documentElement.dataset.theme), `${mode} ${label} ${path}`).toBe(mode);
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        expect(overflow, `${mode} ${label} ${path}`).toBeLessThanOrEqual(0);
+        if (name === "journal") {
+          await imagesLoaded(screenshotCards, 7);
+          await page.getByRole("heading", { name: "Trade screenshots" }).scrollIntoViewIfNeeded();
+        }
+        await shot(`${name}-${label}-${mode}`);
+      }
     }
   }
-  await page.emulateMedia({ colorScheme: "dark" });
-  await page.evaluate(() => document.documentElement.classList.add("dark"));
-  await page.setViewportSize({ width: 390, height: 844 });
-  await journal();
-  await imagesLoaded(screenshotCards, 7);
-  await shot("journal-mobile-dark");
+  await theme("dark");
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.emulateMedia({ colorScheme: "light" });
 });
 
 test("L: permanently deleting the account removes its screenshots and certificate files, and nothing unrelated", async () => {

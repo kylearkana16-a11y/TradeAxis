@@ -1,15 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { inspectFile, type FilePurpose } from "@/lib/attachments";
+import { inspectFile, UPLOAD_HEADER, uploadPath, type FilePurpose } from "@/lib/attachments";
 import type { Result } from "@/server/actions/results";
-import { cancelUploadAction, completeUploadAction, fileAddressesAction, reserveUploadAction } from "@/server/actions/files";
+import { cancelUploadAction, fileAddressesAction, reserveUploadAction } from "@/server/actions/files";
 import type { CertificateDetails, Completed } from "@/server/dal/files";
 import { callServer } from "./saved-records";
 
 /**
- * P2H browser side of private files. The bytes go straight to Storage with a one-time address from the server; the server then reads
- * them back and decides. Nothing here ever says Saved before the server's completion answer.
+ * P2H browser side of private files. The bytes go to this app's server, never straight to Storage, and the browser holds no Storage
+ * upload authorization (P2H-R). Nothing here ever says Saved before the server's answer for a validated, stored file.
  */
 
 export type UploadPhase = "pending" | "uploading" | "validating" | "ready" | "failed";
@@ -38,25 +38,34 @@ export async function checkLocally(file: File, purpose: FilePurpose): Promise<st
   }
 }
 
-function put(url: string, file: File, onProgress: (fraction: number) => void, signal?: AbortSignal): Promise<"ok" | "aborted" | number> {
+type Sent = { status: "answered"; result: Result<Completed> } | { status: "aborted" } | { status: "lost" };
+
+/** Sends the bytes to this app's server (never to Storage), with upload progress. */
+function send(fileId: string, file: File, onProgress: (fraction: number) => void, signal?: AbortSignal): Promise<Sent> {
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("PUT", url);
-    xhr.setRequestHeader("apikey", process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "");
-    xhr.setRequestHeader("content-type", file.type);
-    xhr.setRequestHeader("x-upsert", "false");
-    // Private evidence: no shared cache may keep it.
-    xhr.setRequestHeader("cache-control", "no-store");
+    xhr.open("POST", uploadPath(fileId));
+    xhr.setRequestHeader(UPLOAD_HEADER, "1");
+    xhr.setRequestHeader("content-type", "application/octet-stream");
+    xhr.responseType = "json";
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
-    xhr.onload = () => resolve(xhr.status >= 200 && xhr.status < 300 ? "ok" : xhr.status);
-    xhr.onerror = () => resolve(0);
-    xhr.onabort = () => resolve("aborted");
+    xhr.onload = () => {
+      const body = xhr.response as Result<Completed> | null;
+      if (body && typeof body === "object" && typeof body.ok === "boolean") resolve({ status: "answered", result: body });
+      else if (xhr.status === 401 || xhr.responseURL.includes("/login")) resolve({ status: "answered", result: fail("Your session ended. Sign in again. Nothing was saved.", "unavailable") });
+      else resolve({ status: "lost" });
+    };
+    xhr.onerror = () => resolve({ status: "lost" });
+    xhr.onabort = () => resolve({ status: "aborted" });
     signal?.addEventListener("abort", () => xhr.abort(), { once: true });
     xhr.send(file);
   });
 }
 
-/** One upload, start to finish. Cancelling removes the reservation and any partial object. */
+/**
+ * One upload, start to finish. The server validates the bytes it receives, stores exactly those and answers with the saved file; only
+ * that answer counts as Saved. Cancelling before the bytes arrive removes the reservation.
+ */
 export async function uploadFile(request: UploadRequest): Promise<Result<Completed>> {
   const { purpose, targetId, file, clientKey, onPhase, signal } = request;
   onPhase?.("pending");
@@ -66,24 +75,20 @@ export async function uploadFile(request: UploadRequest): Promise<Result<Complet
     reserveUploadAction({ purpose, targetId, clientKey, name: file.name, mime: file.type, size: file.size, category: request.category, certificate: request.certificate }),
   );
   if (!reserved.ok) return reserved;
+  // When an earlier attempt already saved this chosen file ("done"), the server answers with that file and stores nothing.
   const { fileId } = reserved.data;
-  if ("uploadUrl" in reserved.data) {
-    onPhase?.("uploading", 0);
-    const sent = await put(reserved.data.uploadUrl, file, (f) => onPhase?.("uploading", f), signal);
-    if (sent === "aborted") {
-      await callServer(() => cancelUploadAction(fileId));
-      return fail("Upload cancelled. Nothing was saved.");
+  onPhase?.("uploading", 0);
+  const sent = await send(fileId, file, (fraction) => onPhase?.(fraction >= 1 ? "validating" : "uploading", fraction), signal);
+  if (sent.status === "aborted") {
+    const cancelled = await callServer(() => cancelUploadAction(fileId));
+    if (cancelled.ok && !cancelled.data.cancelled && cancelled.data.status !== "gone") {
+      return fail("The file had already reached the server and may have been saved. Reload the page to see it.");
     }
-    // 409: the object already exists from an earlier attempt of this same submission; completion checks it.
-    if (sent !== "ok" && sent !== 409) {
-      const reason = sent === 413 ? "Storage refused the file: it is too large or the storage space is full." : sent === 0 ? "The connection was lost." : `Storage answered ${sent}.`;
-      return fail(`${reason} Nothing was saved. Try again.`, sent === 413 ? "invalid" : "unavailable");
-    }
+    return fail("Upload cancelled. Nothing was saved.");
   }
-  onPhase?.("validating");
-  const done = await callServer(() => completeUploadAction(fileId, request.certificate));
-  onPhase?.(done.ok ? "ready" : "failed");
-  return done;
+  if (sent.status === "lost") return fail("The connection was lost. Nothing was saved. Try again.", "unavailable");
+  onPhase?.(sent.result.ok ? "ready" : "failed");
+  return sent.result;
 }
 
 /* Short-lived read addresses. Kept in memory only, never in browser storage, and asked for again shortly before they expire. */

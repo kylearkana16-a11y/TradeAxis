@@ -10,7 +10,7 @@ import { describeFailure, type Result } from "./results";
 /*
  * P2H private files. Same rules as every other action: the verified session first, the workspace found on the server, and ids that only
  * select inside it. The browser never names a workspace, a bucket or a storage path; object keys are generated on the server from ids.
- * Only metadata passes through these actions: the bytes go straight to Storage with a one-time upload address.
+ * Only metadata passes through these actions; the bytes go to the upload route (src/app/api/files/[id]/route.ts).
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -44,7 +44,10 @@ function certificateDetails(raw: unknown): dal.CertificateDetails | undefined {
   };
 }
 
-/** Reserves one file and returns a one-time upload address for it, or `done` when this submission was already saved. */
+/**
+ * Reserves one file, or answers `done` when this submission was already saved. No Storage address is returned: the browser sends the
+ * bytes to this server (`/api/files/{id}`), which validates and stores them (P2H-R).
+ */
 export async function reserveUploadAction(input: unknown) {
   return run("reserve file", (viewer) => {
     const source = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
@@ -63,11 +66,7 @@ export async function reserveUploadAction(input: unknown) {
   });
 }
 
-/** Validates the uploaded object and links it. Only after this answer may a page say Saved. */
-export async function completeUploadAction(fileId: string, certificate?: unknown) {
-  return run("complete file", (viewer) => dal.completeFile(viewer, knownId(fileId), certificateDetails(certificate)));
-}
-
+/** Cancels a reservation whose bytes were not sent. Once validation started, the server finishes it and says so. */
 export async function cancelUploadAction(fileId: string) {
   return run("cancel file", (viewer) => dal.cancelFile(viewer, knownId(fileId)));
 }

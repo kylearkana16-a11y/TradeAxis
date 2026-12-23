@@ -525,6 +525,12 @@ model File {
   width         Int?           @db.Integer
   height        Int?           @db.Integer
   validatedAt   DateTime?      @map("validated_at") @db.Timestamptz(6)
+  /// P2H-R: Storage accepts the server's write only while `validating` and before this time; the purge drops the row only after it.
+  uploadDeadline   DateTime? @map("upload_deadline") @db.Timestamptz(6)
+  /// SHA-256 of the one-time write token, present only while `validating`. The token itself is never stored.
+  writeTokenSha256 String?   @map("write_token_sha256") @db.Text
+  /// Why a file was rejected, failed or expired: content, write, verify, record, interrupted, abandoned.
+  failureReason    String?   @map("failure_reason") @db.Text
   /// Capture provenance of an mt5_capture file. Unknown values stay null; an upload has none.
   capturedAt         DateTime? @map("captured_at") @db.Timestamptz(6)
   captureAccountId   String?   @map("capture_account_id") @db.Uuid

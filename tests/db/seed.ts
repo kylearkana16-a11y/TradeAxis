@@ -31,7 +31,7 @@ export async function seedWorkspace(db: Client, external_key = "T1") {
   const ws = { workspace_id: workspace };
   const file = async (purpose: string) => {
     const id = randomUUID();
-    const object_key = `${workspace}/${purpose}/${id}`;
+    const object_key = `${workspace}/${purpose}/${randomUUID()}`;
     await insert(db, "files", { id, ...ws, purpose, object_key, original_name: "x.png", mime: "image/png", byte_size: 10, uploaded_by: user });
     return id;
   };

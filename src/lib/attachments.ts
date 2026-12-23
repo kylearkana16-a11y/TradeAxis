@@ -1,7 +1,7 @@
 /**
- * P2H attachment rules, shared by the browser (early feedback) and the server (the decision). The server reads the stored object back and
- * applies `inspectFile` to its actual bytes; the file name and the browser's declared type only have to agree with what the bytes are.
- * Limits are the approved ones of the app. 1 MB = 1,048,576 bytes.
+ * P2H attachment rules, shared by the browser (early feedback) and the server (the decision). The server applies `inspectFile` to the
+ * bytes it received, writes exactly those bytes and reads them back (P2H-R); the file name and the browser's declared type only have to
+ * agree with what the bytes are. Limits are the approved ones of the app. 1 MB = 1,048,576 bytes.
  */
 
 export const MB = 1024 * 1024;
@@ -30,6 +30,11 @@ export const PURPOSE_RULES: Record<FilePurpose, PurposeRule> = {
 /** Images larger than this in either direction, or with more pixels in total, are refused before anything decodes them. */
 export const MAX_SIDE = 16384;
 export const MAX_PIXELS = 40_000_000;
+
+/** Header the browser's upload request carries (P2H-R); a plain cross-site form cannot send it. */
+export const UPLOAD_HEADER = "x-tradeaxis-upload";
+/** The address the browser sends one reserved file's bytes to. */
+export const uploadPath = (fileId: string) => `/api/files/${encodeURIComponent(fileId)}`;
 
 /** Lifetime of a signed read address. It works as a bearer link until then. */
 export const READ_SECONDS = 300;
