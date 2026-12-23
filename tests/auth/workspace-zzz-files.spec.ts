@@ -347,6 +347,7 @@ test("F: strategy images stay through archive and restore, and attribution does 
   await page.getByRole("button", { name: /^Archived \(/ }).click();
   await page.getByRole("button", { name: `Restore ${STRATEGY}` }).click();
   await open(page, `/strategies/${ids.strategy}`);
+  await page.getByRole("button", { name: "Strategy rules" }).click();
   await imagesLoaded(".strategy-images img", 2);
   expect((await sql<{ strategy_id: string }>("SELECT strategy_id FROM app.trades WHERE id = $1", [ids.trade2]))[0].strategy_id).toBe(ids.strategy);
 });
