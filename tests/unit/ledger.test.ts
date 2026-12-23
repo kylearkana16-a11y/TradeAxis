@@ -6,7 +6,7 @@ import { buildGeneralRecord, DEMO_LINK } from "@/lib/finance/general";
 import { buildFinancialRecord, DEMO_CASH, recordPhrase, recordTypeOptions } from "@/lib/finance/records";
 import { financeScopeOf } from "@/lib/report-builder";
 import { cashInScope } from "@/lib/finance/scope";
-import { applySettlements, buildSettlement } from "@/lib/finance/settlement";
+import { applySettlements, buildReceipt } from "@/lib/finance/settlement";
 import { financialSummary } from "@/lib/finance/summary";
 
 const account = (id: string, patch: Partial<Account> = {}): Account => ({
@@ -112,8 +112,10 @@ describe("validation shared by the forms and the server", () => {
     expect(deposit).toHaveProperty("record");
     expect(deposit).not.toHaveProperty("record.deductibility");
     expect(buildFinancialRecord({ ...base, accountId: "real", type: "payout|Payout" }, accounts, "p")).not.toHaveProperty("record.deductibility");
-    const fee = buildFinancialRecord({ ...base, type: "liveExpense|Broker platform fee" }, accounts, "f");
-    expect(fee).toMatchObject({ record: { amount: 250.1, deductibility: "partial" } });
+    expect(buildFinancialRecord({ ...base, type: "liveExpense|Broker platform fee" }, accounts, "f")).toHaveProperty("error");
+    const fee = buildFinancialRecord({ ...base, type: "liveExpense|Broker platform fee", deductibleValue: "100.05", deductibleUnit: "amount" }, accounts, "f");
+    expect(fee).toMatchObject({ record: { amount: 250.1, deductibility: "partial", deductibleAmount: 100.05 } });
+    expect(buildFinancialRecord({ ...base, type: "liveExpense|Broker platform fee", deductibleValue: "250.10" }, accounts, "f")).toHaveProperty("error");
     const ledger = [rec("a", { amount: 149.99 }), rec("b", { group: "payout", kind: "Payout", status: "Received", amount: 300 })];
     const totals = ["unreviewed", "potential", "partial", "non", undefined].map((d) =>
       financialSummary(cashInScope([...ledger, rec("c", { account: "", group: "overhead", kind: "TradingView", amount: 14.95, deductibility: d as CashRecord["deductibility"] })], accounts, "all")),
@@ -135,8 +137,9 @@ describe("validation shared by the forms and the server", () => {
     expect(buildGeneralRecord(input, accounts, "g", undefined, "2026-12-22")).toHaveProperty("error");
     expect(buildGeneralRecord(input, accounts, "g", undefined, "2026-12-23")).toHaveProperty("record");
     const pending = [rec("p", { group: "pending", kind: "Payout", status: "Pending" })];
-    expect(buildSettlement("p", { receivedDate: "2026-12-23", recordId: "" }, pending, "2026-12-22")).toHaveProperty("error");
-    expect(buildSettlement("p", { receivedDate: "2026-12-23", recordId: "" }, pending, "2026-12-23")).toEqual({ settlement: { receivedDate: "2026-12-23" } });
+    const receipt = { id: "r", amount: String(pending[0].amount), receivedDate: "2026-12-23", recordId: "", reference: "", notes: "" };
+    expect(buildReceipt("p", receipt, pending, {}, "2026-12-22")).toHaveProperty("error");
+    expect(buildReceipt("p", receipt, pending, {}, "2026-12-23", "T")).toEqual({ receipt: { id: "r", receivedDate: "2026-12-23", amount: pending[0].amount, createdAt: "T" } });
   });
 
   test("the delete phrase names the type and the exact amount", () => {
@@ -198,10 +201,10 @@ describe("financial calculations on saved records", () => {
   test("a settled pending payout counts once, in either settlement form", () => {
     const pending = rec("p", { group: "pending", kind: "Payout", amount: 300, status: "Pending", date: "2026-12-11" });
     const receipt = rec("r", { group: "payout", kind: "Payout", amount: 300, status: "Received", date: "2026-12-15" });
-    const marked = applySettlements([pending], { p: { receivedDate: "2026-12-14" } });
+    const marked = applySettlements([pending], { p: [{ receivedDate: "2026-12-14" }] });
     expect(financialSummary(marked)).toMatchObject({ payouts: 300, pending: 0 });
     expect(marked[0]).toMatchObject({ date: "2026-12-14", pendingSince: "2026-12-11" });
-    const linked = applySettlements([pending, receipt], { p: { receivedDate: "2026-12-15", recordId: "r" } });
+    const linked = applySettlements([pending, receipt], { p: [{ receivedDate: "2026-12-15", recordId: "r" }] });
     expect(financialSummary(linked)).toMatchObject({ payouts: 300, pending: 0 });
   });
 

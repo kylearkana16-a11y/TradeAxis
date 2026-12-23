@@ -15,8 +15,8 @@ const action = (onSettle: (record: CashRecord) => void): Column<CashRecord> => (
   header: "Action",
   cell: (r) =>
     r.group === "pending" && (
-      <Button size="small" aria-label={`Mark payout of ${formatUsd(r.amount)} received`} onClick={() => onSettle(r)}>
-        Mark received
+      <Button size="small" aria-label={`Record payment for payout of ${formatUsd(r.amount)}`} onClick={() => onSettle(r)}>
+        Record payment
       </Button>
     ),
 });
@@ -32,11 +32,13 @@ const rowActions = ({ onView, onEdit, onDelete }: RowActions): Column<CashRecord
   numeric: true,
   cell: (r) => {
     const name = `${r.kind} of ${r.date}`;
+    // Receipts and their reversals are reviewed and reversed on their payout; a payout with receipts keeps its history.
+    const history = Boolean(r.receiptOf || r.requested);
     return (
       <div className="inline-flex items-center gap-0.5">
         <ActionButton icon={Eye} tip="View" label={`View ${name}`} onClick={() => onView(r)} />
-        <ActionButton icon={Pencil} tip="Edit" label={`Edit ${name}`} onClick={() => onEdit(r)} />
-        <ActionButton icon={Trash2} tip="Delete permanently" label={`Delete ${name}`} destructive onClick={() => onDelete(r)} />
+        {!r.derived && !r.requested && <ActionButton icon={Pencil} tip="Edit" label={`Edit ${name}`} onClick={() => onEdit(r)} />}
+        {!history && <ActionButton icon={Trash2} tip="Delete permanently" label={`Delete ${name}`} destructive onClick={() => onDelete(r)} />}
       </div>
     );
   },
@@ -60,14 +62,23 @@ export function LedgerTable({ records, showAccount = true, onSettle, actions }: 
     { header: "Date", cell: (r) => r.date },
     { header: "Activity", cell: (r) => <><strong>{r.kind}</strong>{r.description && <span className="subcell">{r.description}</span>}</> },
     ...(showAccount ? [account] : []),
-    { header: "Status", cell: (r) => <Badge label={r.status} tone={r.group === "pending" || r.group === "payable" ? "pending" : "neutral"} /> },
+    {
+      header: "Status",
+      cell: (r) => (
+        <Badge
+          label={r.requested ? "Partially Received" : r.reversalOf ? "Reversed" : r.status}
+          tone={r.group === "pending" || r.group === "payable" ? "pending" : "neutral"}
+        />
+      ),
+    },
     {
       header: "Source / reference",
       cell: (r) => (
         <>
           {r.source}
           {r.reference && <span className="subcell">{r.reference}</span>}
-          {r.pendingSince && <span className="subcell">{`Pending since ${r.pendingSince}`}</span>}
+          {r.pendingSince && !r.reversalOf && <span className="subcell">{`Pending since ${r.pendingSince}`}</span>}
+          {r.requested !== undefined && <span className="subcell">{`Outstanding of ${formatUsd(r.requested)} requested`}</span>}
         </>
       ),
     },

@@ -39,7 +39,7 @@ test("a permanent deletion removes what only the account owns and nothing else",
     // A sample record the owner moved to this account must not fall back to its original one.
     cashEdits: { "C-2": { ...cash[1], account: "personal" }, "C-3": { ...cash[2], amount: 1 } },
     deletedCash: ["C-4"],
-    settlements: { "M-1": { receivedDate: "2026-12-19" }, "C-8": { receivedDate: "2026-12-19" } },
+    settlements: { "M-1": [{ receivedDate: "2026-12-19" }], "C-8": [{ receivedDate: "2026-12-19" }] },
     trades: [{ ...trades[0], id: "I-1", account: "personal" }, { ...trades[0], id: "I-2", account: "acg" }],
     assignments: { personal: ["snr"], acg: ["snr"] },
     attribution: { "T-1003": "crt", "I-1": "crt", "T-1001": "crt" },

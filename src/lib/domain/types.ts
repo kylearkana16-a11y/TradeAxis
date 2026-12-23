@@ -146,6 +146,16 @@ export interface CashRecord {
   reference?: string;
   /** Original pending date of a payout that was settled later. */
   pendingSince?: string;
+  /** Confirmed deductible part of a partially deductible expense, in its own currency. Absent: not quantified yet. */
+  deductibleAmount?: number;
+  /** Pending payout this received cash (or its reversal) belongs to. Shown, never edited, as a record of its own. */
+  receiptOf?: string;
+  /** Receipt that this negative received payout reverses: money returned after it was received. */
+  reversalOf?: string;
+  /** Shown from a receipt or its reversal, not a stored record: it is reviewed and reversed on its payout, never edited or deleted. */
+  derived?: true;
+  /** Requested amount of a partially received pending payout; `amount` is then the outstanding balance. */
+  requested?: number;
 }
 
 export type GoalKind =
@@ -166,14 +176,38 @@ export interface Goal {
   firmRule?: boolean;
 }
 
-export interface Settlement {
-  receivedDate: string;
-  /** Received payout already in the ledger that this settles; absent when the settlement itself is the receipt. */
-  recordId?: string;
+/**
+ * error: the receipt was recorded by mistake, so it never counts, in any period.
+ * returned: the money was received and later went back; the receipt stays in its own month and the reversal counts on its own date.
+ */
+export type ReversalKind = "error" | "returned";
+
+export interface SettlementReversal {
+  kind: ReversalKind;
+  reason: string;
+  /** Day the money went back; only for a returned payment. */
+  date?: string;
+  /** When the reversal was recorded. */
+  at: string;
 }
 
-/** Pending payout id -> its receipt. The pending entry keeps its original values. */
-export type Settlements = Record<string, Settlement>;
+/** One receipt of a pending payout. */
+export interface Settlement {
+  /** Stable receipt id. A complete settlement kept by a browser before P2E.1 has none: it is the payout's only receipt. */
+  id?: string;
+  receivedDate: string;
+  /** Received amount. Absent only on such an earlier complete settlement, which received the whole requested amount. */
+  amount?: number;
+  /** Received payout already in the ledger that this receipt is; absent when the receipt itself is the cash. */
+  recordId?: string;
+  reference?: string;
+  notes?: string;
+  createdAt?: string;
+  reversal?: SettlementReversal;
+}
+
+/** Pending payout id -> its receipts, oldest first. The pending entry keeps its original values. */
+export type Settlements = Record<string, Settlement[]>;
 
 export interface StoredImage {
   name: string;

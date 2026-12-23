@@ -60,6 +60,8 @@ export const memoryRepository: WorkspaceRepository = {
   save: () => false,
 };
 
+import { normalizeSettlements } from "@/lib/finance/settlement";
+
 const PREFIX = "tradeaxis.preview.";
 const LISTS = ["accounts", "deletedAccounts", "cash", "deletedCash", "trades", "strategies", "certificates", "goals"];
 const MAPS = ["accountEdits", "archived", "cashEdits", "settlements", "assignments", "attribution", "tradeRisks", "journal", "profile"];
@@ -73,7 +75,8 @@ export const browserRepository: WorkspaceRepository = {
         const raw = localStorage.getItem(PREFIX + key);
         if (!raw) continue;
         const value: unknown = JSON.parse(raw);
-        if (value && typeof value === "object" && Array.isArray(value) === LISTS.includes(key)) records[key] = value;
+        // Settlements saved before P2E.1 hold one complete receipt per payout; they are read as a list of one.
+        if (value && typeof value === "object" && Array.isArray(value) === LISTS.includes(key)) records[key] = key === "settlements" ? normalizeSettlements(value) : value;
       } catch {
         available = false;
       }

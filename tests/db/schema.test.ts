@@ -60,9 +60,10 @@ test("financial columns are exact decimals", async () => {
   const columns = "FROM information_schema.columns WHERE table_schema = 'app' AND table_name <> '_prisma_migrations'";
   expect(await list(`SELECT table_name, column_name ${columns} AND data_type IN ('real', 'double precision', 'money')`)).toEqual([]);
   const types = await list(`SELECT table_name, column_name, numeric_precision, numeric_scale ${columns}
-    AND column_name IN ('amount', 'balance', 'recorded_net', 'initial_risk', 'planned_rr', 'lots', 'profit', 'entry_price')`);
+    AND column_name IN ('amount', 'balance', 'recorded_net', 'initial_risk', 'planned_rr', 'lots', 'profit', 'entry_price', 'deductible_amount')`);
   expect(types.sort()).toEqual([
-    "account_snapshots balance 20 2", "ledger_entries amount 20 2", "trade_deals profit 20 8", "trades entry_price 20 8", "trades initial_risk 20 2",
+    "account_snapshots balance 20 2", "ledger_entries amount 20 2", "ledger_entries deductible_amount 20 2", "payout_settlements amount 20 2",
+    "trade_deals profit 20 8", "trades entry_price 20 8", "trades initial_risk 20 2",
     "trades lots 18 8", "trades planned_rr 6 2", "trades recorded_net 20 2",
   ]);
   expect(await list(`SELECT DISTINCT data_type ${columns} AND data_type LIKE 'timestamp%'`)).toEqual(["timestamp with time zone"]);

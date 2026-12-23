@@ -13,8 +13,9 @@ export const CURRENCIES = ["USD", "PHP", "EUR", "GBP", "AUD", "SGD", "JPY"];
 
 /**
  * The owner's own review of an expense, never a tax determination. The stored values stay those of the database check
- * `ledger_entries_deductibility_check`; "potential" is shown as Deductible. A partial review holds no amount or percentage, so the full
- * amount is always kept and no deductible portion is ever derived.
+ * `ledger_entries_deductibility_check`; "potential" is shown as Deductible. A partial review stores one value, the confirmed deductible
+ * amount (entered as an amount or a percentage); the percentage is always derived from it. A partial review saved before P2E.1 has
+ * none: it stays unquantified and needs completing, and no portion is ever assumed. The full expense amount is always kept.
  */
 export const DEDUCTIBILITY: Record<Deductibility, string> = {
   unreviewed: "Needs review",
@@ -33,6 +34,52 @@ export const recurrenceOptions = [{ value: "", label: "Does not repeat" }, ...Ob
 export const deductibilityOptions = Object.entries(DEDUCTIBILITY).map(([value, label]) => ({ value, label }));
 
 export const deductibilityOf = (record: CashRecord): Deductibility => record.deductibility ?? "unreviewed";
+
+/** How the owner entered the deductible part of a partially deductible expense. Only the amount is stored. */
+export const PORTION_UNITS = [
+  { value: "amount", label: "Amount" },
+  { value: "percent", label: "Percent" },
+];
+
+/**
+ * The confirmed deductible part of a partially deductible expense of `cents`: above zero and below the expense (a full or a zero part is
+ * Deductible or Non-deductible). A percentage is turned into whole cents once, here.
+ */
+export function deductiblePortion(cents: number, value = "", unit = "amount"): { error: string } | { amount: number } {
+  const text = value.trim();
+  if (unit === "percent") {
+    const match = /^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(text);
+    const hundredths = match ? Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0")) : 0;
+    if (hundredths <= 0 || hundredths >= 10000) return { error: "Enter a deductible percentage above 0 and below 100, with two decimals maximum." };
+    const part = Math.round((cents * hundredths) / 10000);
+    if (part <= 0 || part >= cents) return { error: "That percentage gives no deductible amount in whole cents. Enter the amount instead." };
+    return { amount: part / 100 };
+  }
+  const part = parseCents(text);
+  if (!part || part >= cents) return { error: "Enter a deductible amount above zero and below the expense amount, with two decimals maximum." };
+  return { amount: part / 100 };
+}
+
+/** Review fields of an expense, validated. A partially deductible expense needs its deductible part. */
+export function reviewFields(deductibility: string | undefined, cents: number, value?: string, unit?: string): { error: string } | { fields: Partial<CashRecord> } {
+  if (!deductibility || !Object.hasOwn(DEDUCTIBILITY, deductibility)) return { fields: {} };
+  if (deductibility !== "partial") return { fields: { deductibility: deductibility as Deductibility } };
+  const portion = deductiblePortion(cents, value, unit);
+  return "error" in portion ? portion : { fields: { deductibility: "partial", deductibleAmount: portion.amount } };
+}
+
+/** Deductible percentage derived from the stored amount, for display. */
+export const deductiblePercent = (record: CashRecord) =>
+  record.deductibleAmount === undefined ? undefined : Math.round((record.deductibleAmount / record.amount) * 10000) / 100;
+
+/** Review label with the confirmed part, for detail views and reports. */
+export function reviewLabel(record: CashRecord) {
+  const status = deductibilityOf(record);
+  if (status !== "partial") return DEDUCTIBILITY[status];
+  return record.deductibleAmount === undefined
+    ? "Partially deductible · amount missing, needs review"
+    : `Partially deductible · ${record.deductibleAmount.toFixed(2)} (${deductiblePercent(record)}%) deductible`;
+}
 /**
  * A new general expense may not link a demo account: Finances hold actual money only. A link saved before this rule is kept as it is.
  */
@@ -54,6 +101,9 @@ export interface GeneralRecordInput {
   accountId: string;
   recurring: string;
   deductibility: string;
+  /** Deductible part of a partially deductible expense, and whether it is an amount or a percent. */
+  deductibleValue?: string;
+  deductibleUnit?: string;
   reference: string;
 }
 
@@ -87,6 +137,8 @@ export function buildGeneralRecord(
   const linked = input.accountId ? accounts.find((a) => a.id === input.accountId) : undefined;
   if (input.accountId && !linked) return { error: "The linked account no longer exists." };
   if (linked && isDemo(linked) && linked.id !== keptAccount) return { error: DEMO_LINK };
+  const review = refund ? { fields: {} } : reviewFields(input.deductibility, cents, input.deductibleValue, input.deductibleUnit);
+  if ("error" in review) return review;
   return {
     record: {
       id,
@@ -101,7 +153,7 @@ export function buildGeneralRecord(
       ...(input.description && { description: input.description }),
       ...(input.reference && { reference: input.reference }),
       ...(!refund && Object.hasOwn(RECURRENCE, input.recurring) && { recurring: input.recurring as Recurrence }),
-      ...(!refund && Object.hasOwn(DEDUCTIBILITY, input.deductibility) && { deductibility: input.deductibility as Deductibility }),
+      ...review.fields,
       ...(receipt && { receipt }),
     },
   };

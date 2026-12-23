@@ -7,7 +7,7 @@ import { isLive, isProp, type Account, type CashGroup, type CashRecord, type Ded
 import type { toCsv } from "@/lib/files";
 import type { GroupStats } from "@/lib/finance/analytics";
 import { currencyOf, isGeneral, signedAmount } from "@/lib/finance/cash";
-import { DEDUCTIBILITY, deductibilityOf, isExpense, RECURRENCE } from "@/lib/finance/general";
+import { DEDUCTIBILITY, deductibilityOf, isExpense, RECURRENCE, reviewLabel } from "@/lib/finance/general";
 import { roundCents, sumBy } from "@/lib/finance/money";
 import { inRange, portfolioReturns } from "@/lib/analytics/returns";
 import { cashInScope, forAccounts } from "@/lib/finance/scope";
@@ -192,6 +192,23 @@ function reviewTable(expenses: readonly CashRecord[], currency: string): ReportT
   };
 }
 
+/** Confirmed amounts of the owner's review. Classification never changes actual expenses or cash. */
+function confirmedTable(expenses: readonly CashRecord[], currency: string): ReportTable {
+  const totals = deductibilityTotals(expenses, currency);
+  const partial = expenses.filter((r) => deductibilityOf(r) === "partial");
+  return {
+    title: "Confirmed deductibility",
+    columns: [["Amount", "text"], ["Payments", "count"], ["Total", "money"]],
+    rows: [
+      ["Actual expenses (full amounts)", expenses.length, totals.actual],
+      ["Confirmed deductible", expenses.filter((r) => deductibilityOf(r) === "potential").length + partial.filter((r) => r.deductibleAmount !== undefined).length, totals.deductible],
+      ["Confirmed non-deductible", expenses.filter((r) => deductibilityOf(r) === "non").length + partial.filter((r) => r.deductibleAmount !== undefined).length, totals.nonDeductible],
+      ["Needs review", expenses.filter((r) => deductibilityOf(r) === "unreviewed").length, totals.unreviewed],
+      ["Partially deductible, amount missing", partial.filter((r) => r.deductibleAmount === undefined).length, totals.partialMissing],
+    ],
+  };
+}
+
 const recurringTable = (expenses: readonly CashRecord[]): ReportTable => ({
   title: "Recurring expenses",
   columns: [["Category", "text"], ["Description", "text"], ["Repeats", "text"], ["Last payment", "text"], ["Paid", "money"]],
@@ -225,7 +242,7 @@ const ledger = (records: readonly CashRecord[], accounts: readonly Account[]): R
     .sort((a, b) => a.date.localeCompare(b.date))
     .map((r) => [
       r.date, GROUP_NAMES[r.group], r.kind, r.description ?? "", accounts.find((a) => a.id === r.account)?.label ?? "Whole business", r.status,
-      isExpense(r) ? DEDUCTIBILITY[deductibilityOf(r)] : "", currencyOf(r), signedAmount(r),
+      isExpense(r) ? reviewLabel(r) : "", currencyOf(r), signedAmount(r),
     ]),
   empty: "No financial records in this selection.",
 });
@@ -387,12 +404,12 @@ function financeReport(source: ReportSource, chosen: ReportSettings): Omit<Built
       const totals = deductibilityTotals(expenses, currency);
       return {
         figures: [
-          figure("Deductible", totals.potential, "money", "Your review, full amounts"),
-          figure("Partially deductible", totals.partial, "money", "Full amounts, no deductible part stored"),
-          figure("Non-deductible", totals.non, "money", "Your review"),
+          figure("Confirmed deductible", totals.deductible, "money", `Of ${totals.actual.toFixed(2)} actual expenses`),
+          figure("Confirmed non-deductible", totals.nonDeductible, "money", "Your review"),
           figure("Needs review", totals.unreviewed, "money", "Not classified yet"),
+          figure("Partial, amount missing", totals.partialMissing, "money", "Full amounts; complete the review"),
         ],
-        tables: [reviewTable(expenses, currency), categoryTable(expenses), yearlyExpenses(expenses)],
+        tables: [reviewTable(expenses, currency), confirmedTable(expenses, currency), categoryTable(expenses), yearlyExpenses(expenses)],
         notes: [...notes, NOT_TAX],
         detail,
       };

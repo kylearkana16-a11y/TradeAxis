@@ -393,6 +393,8 @@ model LedgerEntry {
   reference     String?           @db.Text
   recurring     String?           @db.Text
   deductibility String?           @db.Text
+  /// Confirmed deductible part of a partially deductible expense; null when not quantified. The full amount stays in `amount`.
+  deductibleAmount Decimal?       @map("deductible_amount") @db.Decimal(20, 2)
   receiptFileId String?           @map("receipt_file_id") @db.Uuid
   source        String            @db.Text
   externalKey   String?           @map("external_key") @db.Text
@@ -401,8 +403,8 @@ model LedgerEntry {
   workspace     Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   account       Account?          @relation(fields: [workspaceId, accountId], references: [workspaceId, id], onDelete: NoAction, onUpdate: NoAction)
   receiptFile   File?             @relation(fields: [workspaceId, receiptFileId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict)
-  settlement    PayoutSettlement? @relation("pending")
-  settles       PayoutSettlement? @relation("receipt")
+  settlements   PayoutSettlement[] @relation("pending")
+  settles       PayoutSettlement?  @relation("receipt")
   importRows    ImportRow[]
 
   @@unique([workspaceId, id])
@@ -414,20 +416,31 @@ model LedgerEntry {
   @@schema("app")
 }
 
+/// One receipt of a pending payout (P2E.1): a request may be received in several. Settlement status is derived, never stored.
+/// A receipt is never deleted on its own; a mistake or returned money is a one-time reversal on the row. Only the approved permanent
+/// deletion of its account (P2D) removes it, with every record of that account.
 model PayoutSettlement {
   id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   workspaceId    String       @map("workspace_id") @db.Uuid
   pendingEntryId String       @map("pending_entry_id") @db.Uuid
   receivedDate   DateTime     @map("received_date") @db.Date
   receiptEntryId String?      @map("receipt_entry_id") @db.Uuid
+  amount         Decimal      @db.Decimal(20, 2)
+  reference      String?      @db.Text
+  notes          String?      @db.Text
+  /// error: recorded by mistake, never counts. returned: received, then money went back on `reversalDate`.
+  reversalKind   String?      @map("reversal_kind") @db.Text
+  reversalReason String?      @map("reversal_reason") @db.Text
+  reversalDate   DateTime?    @map("reversal_date") @db.Date
+  reversedAt     DateTime?    @map("reversed_at") @db.Timestamptz(6)
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   workspace      Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   pendingEntry   LedgerEntry  @relation("pending", fields: [workspaceId, pendingEntryId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
   receiptEntry   LedgerEntry? @relation("receipt", fields: [workspaceId, receiptEntryId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
 
-  @@unique([workspaceId, pendingEntryId])
   @@unique([workspaceId, receiptEntryId])
+  @@index([workspaceId, pendingEntryId])
   @@map("payout_settlements")
   @@schema("app")
 }

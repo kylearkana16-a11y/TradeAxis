@@ -92,6 +92,7 @@ test("every record has one ledger section, and a repeated entry is recognized", 
 test("review statuses split the paid expenses without overlap", () => {
   const records = [...cash, build({ deductibility: "potential" }), build({ deductibility: "non", status: "Unpaid" })];
   const totals = deductibilityTotals(records);
-  expect(totals).toEqual({ unreviewed: 1274, potential: 100, partial: 0, non: 0 });
-  expect(Object.values(totals).reduce((a, b) => a + b)).toBe(financialSummary(records).expenses);
+  expect(totals).toEqual({ unreviewed: 1274, potential: 100, partial: 0, non: 0, actual: 1374, deductible: 100, nonDeductible: 0, partialMissing: 0 });
+  expect(totals.unreviewed + totals.potential + totals.partial + totals.non).toBe(financialSummary(records).expenses);
+  expect(totals.actual).toBe(financialSummary(records).expenses);
 });

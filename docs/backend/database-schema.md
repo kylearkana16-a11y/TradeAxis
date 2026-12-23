@@ -31,7 +31,7 @@ erDiagram
   trades ||--o| journal_entries : reviewed
   trades ||--o{ journal_images : shows
   trades |o--o{ trade_deals : "built from"
-  ledger_entries ||--o| payout_settlements : "pending payout"
+  ledger_entries ||--o{ payout_settlements : "pending payout"
   ledger_entries |o--o| payout_settlements : "existing receipt"
   import_batches ||--o{ import_rows : contains
   import_batches |o--o{ trades : created
@@ -69,7 +69,7 @@ erDiagram
 | `strategy_accounts` | strategy_id, account_id | Primary key on both. A plan only |
 | `journal_entries` | trade_id, notes, lesson | (trade) |
 | `ledger_entries` | account_id?, group, kind, amount, currency, entry_date, status, description?, reference?, recurring?, deductibility?, receipt_file_id?, source, external_key? | (account, external_key). amount > 0; see below |
-| `payout_settlements` | pending_entry_id, received_date, receipt_entry_id? | Each entry id unique; the two differ |
+| `payout_settlements` | pending_entry_id, received_date, receipt_entry_id?, amount, reference?, notes?, reversal_kind?, reversal_reason?, reversal_date?, reversed_at? | One row per receipt (P2E.1). receipt_entry_id unique; amount > 0; reversal all-or-nothing; guard trigger |
 | `goals` | kind, scope_type, account_id?, strategy_id?, target, from_date, to_date, loss_basis?, firm_rule | Scope type matches the filled id; to >= from |
 | `certificates` | account_id, title, type, issued_on, notes, file_id | (file) |
 | `files` | bucket, object_key, purpose, original_name, mime, byte_size, sha256, status | (bucket, object_key) |
@@ -87,7 +87,12 @@ Ledger checks:
 - `account_id` is required for prop, live and transfer groups and optional for `overhead`, `overheadRefund` and `payable`.
 - A transfer's `kind` is exactly Deposit or Withdrawal, because `signedAmount` reads its direction from the kind.
 - Account records are USD. General records keep their own currency. The account's type must allow the group (checked in the transaction).
-- A pending payout is one row. Its settlement either marks it received or points to a receipt already recorded, so cash counts once.
+- A pending payout is one row (the request). Each receipt is a `payout_settlements` row with its own amount and date, or points to a received
+  payout already recorded (same account and amount), so cash counts once. Status is derived from the receipts, never stored.
+- Guard trigger `payout_settlement_guard` (P2E.1) locks the pending row, so concurrent receipts wait, and refuses active receipts above the
+  requested amount, a receipt of anything but a pending payout, and any change except the received date of a linked receipt or one reversal.
+  The app role may update only `received_date` and the reversal columns.
+- `ledger_entries.deductible_amount` holds the confirmed part of a partially deductible expense: null, or above 0 and below `amount`.
 - P2E: a demo account holds no account-specific entry (no column marks simulated cash); the server refuses it. A general entry may link one.
 
 Indexes beyond keys: `trades (workspace_id, trading_day)`, `trades (account_id, trading_day)`, `trades (strategy_id)`,
@@ -145,7 +150,8 @@ A missing optional value is null, never zero or an empty default. The DTO mapper
 
 - The account key on `ledger_entries` uses NO ACTION, not SET NULL: a composite SET NULL would also clear `workspace_id`. The deletion
   transaction removes the account's own entries and unlinks the general ones first.
-- Deleting a ledger entry cascades to its settlement, so a payout it had settled becomes pending again, as today.
+- The foreign keys still cascade, for the account's approved permanent deletion only. The app refuses to delete a pending payout with
+  receipts or a received payout that is a receipt: a reversal corrects them and the history stays (P2E.1).
 - A prop firm is never deleted while an account, archived included, refers to it (`RESTRICT`). Its accounts are moved or deleted first.
 - Removing one imported trade sets `voided_at` and leaves every calculation. Its key stays, so importing the file again does not restore it.
 - `strategy_id` uses RESTRICT on trades. A used strategy cannot be deleted.

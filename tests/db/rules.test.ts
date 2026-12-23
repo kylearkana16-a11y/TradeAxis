@@ -35,8 +35,24 @@ describe("ledger", () => {
     await ledger({ group: "overhead", kind: "Software", account_id: null, currency: "PHP" });
   });
 
-  test("a pending payout is settled once, and is pending again when its receipt is deleted", async () => {
-    await expect(insert(db, "payout_settlements", { ...ws(), pending_entry_id: s.pending, received_date: "2026-12-03" })).rejects.toMatchObject(UNIQUE);
+  test("receipts never exceed the request, a receipt entry settles one request, and the account cascade still removes them", async () => {
+    await expect(insert(db, "payout_settlements", { ...ws(), pending_entry_id: s.pending, received_date: "2026-12-03", amount: "0.01" })).rejects.toMatchObject(CHECK);
+    await expect(insert(db, "payout_settlements", { ...ws(), pending_entry_id: s.pending, received_date: "2026-12-03", amount: "0" })).rejects.toMatchObject(CHECK);
+    await expect(insert(db, "payout_settlements", { ...ws(), pending_entry_id: s.pending, received_date: "2026-12-03" })).rejects.toMatchObject({ code: "23502" });
+    const reverse = (set: string) => db.query(`UPDATE app.payout_settlements SET ${set} WHERE workspace_id = $1`, [s.workspace]);
+    for (const set of [
+      "reversal_kind = 'error', reversed_at = now()", "reversal_kind = 'error', reversal_reason = ' ', reversed_at = now()",
+      "reversal_kind = 'returned', reversal_reason = 'Back', reversed_at = now()", "reversal_kind = 'returned', reversal_reason = 'Back', reversal_date = '2026-12-01', reversed_at = now()",
+      "reversal_kind = 'error', reversal_reason = 'Wrong'", "reversal_kind = 'other', reversal_reason = 'Wrong', reversed_at = now()",
+    ]) await expect(reverse(set), set).rejects.toMatchObject(CHECK);
+    await reverse("reversal_kind = 'error', reversal_reason = 'Wrong', reversed_at = now()");
+    await expect(db.query("UPDATE app.payout_settlements SET reversal_reason = 'Other' WHERE workspace_id = $1", [s.workspace])).rejects.toMatchObject(CHECK);
+    await expect(db.query("UPDATE app.payout_settlements SET reversal_kind = 'returned' WHERE workspace_id = $1", [s.workspace])).rejects.toMatchObject(CHECK);
+    await expect(insert(db, "payout_settlements", { ...ws(), pending_entry_id: s.pending, received_date: "2026-12-03", amount: "1", receipt_entry_id: s.receipt })).rejects.toMatchObject(CHECK);
+    await insert(db, "payout_settlements", { ...ws(), pending_entry_id: s.pending, received_date: "2026-12-03", amount: "500" });
+    await expect(insert(db, "payout_settlements", { ...ws(), pending_entry_id: s.receipt, received_date: "2026-12-03", amount: "1" })).rejects.toMatchObject(CHECK);
+    await expect(db.query("UPDATE app.ledger_entries SET deductible_amount = 1 WHERE id = $1", [s.receipt])).rejects.toMatchObject(CHECK);
+    await db.query("DELETE FROM app.payout_settlements WHERE workspace_id = $1 AND receipt_entry_id IS NULL", [s.workspace]);
     await db.query("UPDATE app.import_rows SET ledger_entry_id = NULL WHERE workspace_id = $1", [s.workspace]);
     await db.query("DELETE FROM app.ledger_entries WHERE id = $1", [s.receipt]);
     expect(await count("payout_settlements")).toBe(0);

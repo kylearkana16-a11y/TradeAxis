@@ -8,7 +8,8 @@ import { DrawerDialog } from "@/components/ui/dialog";
 import type { CashRecord } from "@/lib/domain/types";
 import { downloadUrl, isImageData, openPdf } from "@/lib/files";
 import { currencyOf, isGeneral, signedAmount } from "@/lib/finance/cash";
-import { DEDUCTIBILITY, deductibilityOf, isExpense, RECURRENCE } from "@/lib/finance/general";
+import { DEDUCTIBILITY, deductibilityOf, deductiblePercent, isExpense, RECURRENCE } from "@/lib/finance/general";
+import { hasSettlementHistory } from "@/lib/finance/settlement";
 import { recordPhrase } from "@/lib/finance/records";
 import { formatMoney } from "@/lib/format";
 import { PERSONAL } from "@/lib/mode";
@@ -36,6 +37,17 @@ export function RecordDetails({ record, onClose }: { record: CashRecord; onClose
       <DetailPair label={isGeneral(record) ? "Linked account" : "Account"} value={accountName(record, accounts)} />
       {record.recurring && <DetailPair label="Repeats" value={RECURRENCE[record.recurring].label} />}
       {isExpense(record) && <DetailPair label="Deductibility review" value={DEDUCTIBILITY[deductibilityOf(record)]} />}
+      {isExpense(record) && deductibilityOf(record) === "partial" && (
+        <>
+          <DetailPair
+            label="Deductible amount"
+            value={record.deductibleAmount === undefined ? "Not confirmed · needs review" : `${formatMoney(record.deductibleAmount, currencyOf(record))} (${deductiblePercent(record)}%)`}
+          />
+          {record.deductibleAmount !== undefined && (
+            <DetailPair label="Non-deductible amount" value={formatMoney(Math.round((record.amount - record.deductibleAmount) * 100) / 100, currencyOf(record))} />
+          )}
+        </>
+      )}
       {record.reference && <DetailPair label="Reference / notes" value={record.reference} />}
       <DetailPair label="Source" value={record.source} />
       <DetailPair
@@ -56,14 +68,14 @@ export function RecordDetails({ record, onClose }: { record: CashRecord; onClose
 
 export function DeleteRecordDialog({ record, onClose, onDeleted }: { record: CashRecord; onClose: () => void; onDeleted: (message: string) => void }) {
   const { accounts, settlements } = useWorkspace();
-  const linked = Object.values(settlements).some((s) => s.recordId === record.id);
+  const history = hasSettlementHistory(record.id, settlements);
   return (
     <AlertDialog open onOpenChange={(next) => !next && onClose()}>
       <AlertDialogContent>
         <AlertDialogTitle>Delete financial record permanently?</AlertDialogTitle>
         <AlertDialogDescription>
           This removes one record from the ledger. Every total, chart and report is recalculated. Trades are not affected.
-          {linked && " The pending payout it settled becomes pending again."}
+          {history && " This payout has settlement history, so it cannot be deleted. Reverse a receipt on the payout instead."}
         </AlertDialogDescription>
         <div className="mt-4 rounded-lg border border-border px-3.5 py-2.5">
           <strong className="block font-semibold wrap-anywhere">
@@ -73,6 +85,11 @@ export function DeleteRecordDialog({ record, onClose, onDeleted }: { record: Cas
             {`${record.date} · ${record.status} · ${accountName(record, accounts)}${record.receipt ? " · with receipt" : ""}`}
           </span>
         </div>
+        {history ? (
+          <Button className="mt-4" onClick={onClose}>
+            Close
+          </Button>
+        ) : (
         <ConfirmPhraseForm
           phrase={recordPhrase(record)}
           action="Delete record"
@@ -86,9 +103,11 @@ export function DeleteRecordDialog({ record, onClose, onDeleted }: { record: Cas
             }
             const outcome = deleteCashRecord(record.id);
             if (outcome === "missing") return "This record no longer exists. Nothing was deleted.";
+            if (outcome === "history") return "This payout has settlement history. Nothing was deleted.";
             onDeleted(outcome === "saved" ? "Financial record deleted. All totals updated." : "Record deleted for this session only; browser storage unavailable.");
           }}
         />
+        )}
       </AlertDialogContent>
     </AlertDialog>
   );

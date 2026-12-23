@@ -21,6 +21,7 @@ import {
   CUSTOM_CATEGORY,
   deductibilityOf,
   deductibilityOptions,
+  PORTION_UNITS,
   EXPENSE_CATEGORIES,
   GENERAL_TYPES,
   PAYMENT_STATUSES,
@@ -74,6 +75,7 @@ export function FinancialRecordForm({ record, template, accountId, general, onSa
   const reviewable = isGeneralScope ? generalType === "expense" : /^(expense|liveExpense)\|/.test(accountType);
   const custom = initial && isGeneral(initial) && !EXPENSE_CATEGORIES.includes(initial.kind);
   const [category, setCategory] = useState(custom ? CUSTOM_CATEGORY : initial && isGeneral(initial) ? initial.kind : EXPENSE_CATEGORIES[0]);
+  const [review, setReview] = useState<string>(initial ? deductibilityOf(initial) : "unreviewed");
   /** A settled payout keeps its account and type; only its receipt details can be corrected. */
   const settled = Boolean(record?.pendingSince);
   /** Personal mode: the new record's id, chosen once per form, so a second submission of the same entry saves nothing more. */
@@ -106,6 +108,8 @@ export function FinancialRecordForm({ record, template, accountId, general, onSa
             accountId: text("generalAccount"),
             recurring: text("generalRecurring"),
             deductibility: text("financialDeductibility"),
+            deductibleValue: text("deductibleValue"),
+            deductibleUnit: text("deductibleUnit"),
       reference: text("financialRef"),
     };
     const accountFields = {
@@ -115,6 +119,8 @@ export function FinancialRecordForm({ record, template, accountId, general, onSa
       date: text("financialDate"),
       reference: text("financialRef"),
       deductibility: text("financialDeductibility"),
+      deductibleValue: text("deductibleValue"),
+      deductibleUnit: text("deductibleUnit"),
     };
     const result = isGeneralScope
       ? buildGeneralRecord(generalFields, accounts, id, receipt, undefined, record?.account)
@@ -128,7 +134,7 @@ export function FinancialRecordForm({ record, template, accountId, general, onSa
       const pending = pendingMatch(saved, cash);
       const repeated = cash.find((r) => isSameEntry(r, saved));
       const question = pending
-        ? `A payout of the same amount is pending since ${pending.date}. If this is that payout, cancel and use “Mark received” under Pending payouts. Record a separate payout?`
+        ? `A payout of the same amount is pending since ${pending.date}. If this is that payout, cancel and use “Record payment” under Pending payouts. Record a separate payout?`
         : repeated && `The same record already exists on ${repeated.date}. Save a second one?`;
       if (question && !window.confirm(question)) return;
     }
@@ -259,13 +265,27 @@ export function FinancialRecordForm({ record, template, accountId, general, onSa
               />
               {reviewable && (
                 <Field label="Deductibility review" htmlFor="financialDeductibility" help="Optional, your own classification. Not tax advice; the full amount is kept.">
-                  <NativeSelect
-                    id="financialDeductibility"
-                    name="financialDeductibility"
-                    defaultValue={initial ? deductibilityOf(initial) : "unreviewed"}
-                    options={deductibilityOptions}
-                  />
+                  <NativeSelect id="financialDeductibility" name="financialDeductibility" value={review} onValueChange={setReview} options={deductibilityOptions} />
                 </Field>
+              )}
+              {reviewable && review === "partial" && (
+                <>
+                  <TextField
+                    id="deductibleValue"
+                    label="Deductible part"
+                    inputMode="decimal"
+                    required
+                    defaultValue={initial?.deductibleAmount?.toFixed(2)}
+                    help={
+                      initial?.deductibility === "partial" && initial.deductibleAmount === undefined
+                        ? "Not confirmed yet: enter the deductible amount or percentage to complete the review."
+                        : "Your own classification. The full expense amount is kept."
+                    }
+                  />
+                  <Field label="Deductible part as" htmlFor="deductibleUnit">
+                    <NativeSelect id="deductibleUnit" name="deductibleUnit" defaultValue="amount" options={PORTION_UNITS} />
+                  </Field>
+                </>
               )}
               <TextField
                 id="financialReceipt"
