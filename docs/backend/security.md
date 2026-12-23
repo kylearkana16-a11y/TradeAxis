@@ -4,6 +4,14 @@ The restricted role, grants, policies and isolation tests exist since P2B.3, aut
 
 ## Authentication
 
+**Public deployment policy (permanent owner decision, 2026-12-24).** TradeAxis launches as a public multi-user application on Vercel.
+There will be no private beta, invitation-only registration or email allowlist, and each user is never approved manually. The table below
+describes the current personal setup, which stays in place during development. P2K adds public registration, email verification, password
+recovery for every user, configurable email limits and resend cooldown, automatic individual workspaces, anti-spam and registration abuse
+protection, and multi-user isolation tests across every module. P2L rotates the exposed credentials before public access and opens
+registration. Plan: `deployment.md`.
+
+
 | Flow | How it works |
 | --- | --- |
 | Register | Closed in Supabase itself. `npm run owner:create` creates the one account, without a password. The first recovery link confirms its address and sets the password. Profile and workspace are created on the first verified visit, in one transaction that can safely repeat (`src/server/dal/workspace.ts`) |
@@ -133,7 +141,7 @@ Only the Supabase URL and publishable key may use `NEXT_PUBLIC_`. The secret key
 | Owner decision, 2026-12-24 | **Rotation declined.** Keep the existing database credentials, API keys and SMTP credentials and the existing secure environment configuration. Fix the filtering and redaction issue (done in P2G-R-S), verify no exposure in Git or public artifacts (done), document the exposure and the decision (this section). No database record, policy or grant changed; no migration, no deployment |
 | Credential rotation | **Not done.** Do not mark it complete |
 | Earlier disclosure, 2026-12-21 | Not part of this incident, recorded for an accurate risk picture: during P2B.3 setup the complete `DIRECT_URL` password, the anon key and the service role key were given in the Claude Code chat so they could be written to `.env.local`. They therefore also exist in full in that session's local transcript and were processed by the model provider. The owner declined rotation then as well (implementation plan, P2B.3) |
-| Residual risk | Accepted by the owner. Credentials that are still valid exist outside `.env.local`: the `postgres` password and the service role key in full (2026-12-21), part of the `tradeaxis_app` password (2026-12-23), in local transcripts and at the provider. The `postgres` password and the service role key both bypass RLS, so they are the larger risk. Part of a password lowers the remaining guessing effort but is not enough to sign in on its own. Mitigations still in place: the database requires TLS and a pooler user name bound to the project; `tradeaxis_app` has no BYPASSRLS and only the needed table rights; RLS on all 23 tables. The risk ends only on rotation: `npm run db:app-role` for `tradeaxis_app` (then restart the app); the `postgres` password and the secret/service role key in the Supabase dashboard, then update `.env.local`. Local transcripts holding the values can also be deleted by the owner. Revisit before the app gets a public address, before anyone else gets access to this computer or its transcripts, and at the security review row P2K |
+| Residual risk | Accepted by the owner. Credentials that are still valid exist outside `.env.local`: the `postgres` password and the service role key in full (2026-12-21), part of the `tradeaxis_app` password (2026-12-23), in local transcripts and at the provider. The `postgres` password and the service role key both bypass RLS, so they are the larger risk. Part of a password lowers the remaining guessing effort but is not enough to sign in on its own. Mitigations still in place: the database requires TLS and a pooler user name bound to the project; `tradeaxis_app` has no BYPASSRLS and only the needed table rights; RLS on all 23 tables. The risk ends only on rotation: `npm run db:app-role` for `tradeaxis_app` (then restart the app); the `postgres` password and the secret/service role key in the Supabase dashboard, then update `.env.local`. Local transcripts holding the values can also be deleted by the owner. **Rotation is required in P2L before public access** (owner's public deployment policy, 2026-12-24). Revisit before the app gets a public address, before anyone else gets access to this computer or its transcripts, and at the security review row P2K |
 
 ## Private file storage
 

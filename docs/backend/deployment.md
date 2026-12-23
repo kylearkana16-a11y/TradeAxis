@@ -1,0 +1,63 @@
+# Deployment plan
+
+Permanent owner decision, 2026-12-24. Nothing here is deployed yet. P2L is the only phase that deploys, and it starts only when the owner
+authorizes it.
+
+## Decision
+
+TradeAxis launches as a **public multi-user application on Vercel**.
+
+- There will be no separate private beta, invitation-only registration or email allowlist.
+- Anyone can register with email. No user waits for manual owner approval.
+- Each new user gets their own individual workspace automatically. Workspaces are isolated in every module.
+- Paid services need the owner's approval first. That includes Vercel, Supabase, email and rate-source plans.
+
+## Until P2K and P2L
+
+- Finish the existing phases in order: P2G-R acceptance, then P2H, P2I, P2J, P2K and P2L. Start each one only when the owner authorizes it.
+  No phase starts early.
+- Keep the current personal authentication settings: registration closed in Supabase and only `TRADEAXIS_OWNER_ID` accepted
+  (`CLAUDE.md`, "Personal Authentication Rules").
+- Keep the official Supabase project `srrkstlurqsajqsikcwm` and the owner's Gmail SMTP credentials.
+- Do not deploy, create a Vercel project or open registration ahead of P2L.
+
+## P2K: public readiness (built and tested, not deployed)
+
+| Item | Done when |
+| --- | --- |
+| Public registration | Users can register by email in the app. The server no longer accepts only `TRADEAXIS_OWNER_ID`; any verified user reaches only their own workspace |
+| Email verification | Users can't open a workspace until their address is confirmed. Responses never reveal whether an address has an account |
+| Password recovery | The existing flow works for every user. Before a public address, a confirmation button sits between the emailed link and its use, so mail scanners can't consume the link (`security.md`, Email) |
+| Email limits | Hourly project limit and per-address resend cooldown can be configured (Supabase rate limits plus an app-side cooldown that tells the user when to retry). Values are set in P2L |
+| Automatic workspace | First verified visit creates the profile and workspace in one transaction that can safely repeat, tested with concurrent first visits |
+| Abuse protection | Registration abuse protection: rate limits per IP and per address on sign-up, sign-in, resend and recovery, a bot check, no enumeration of addresses. Use only free options unless the owner approves a purchase |
+| Multi-user isolation | A/B tests across every module (accounts, prop firms, connections, ledger, settlements, trades, journal, strategies, analytics, reports, currency, files, imports, sync) at the database and server layers, plus a browser test with two users |
+| Grant review | The open ROADMAP P2K items: narrow table-wide `UPDATE` on `ledger_entries`, `trades`, `journal_entries` and `strategies` |
+| Security and regression | Automated security tests (secrets in the bundle, headers, auth bypass, RLS catalog) and the full unit, database and browser suites pass in CI |
+
+## P2L: production deployment (owner authorization required)
+
+1. **Rotate exposed credentials before public access.** That means the `postgres` password, the secret/service role key, the `tradeaxis_app`
+   password, and any other credential exposed in a transcript (`security.md`, "Incident record"). The owner declined rotation during
+   development. It is required before the app gets a public address.
+2. Set the production environment variables in Vercel. Only the Supabase URL and publishable key may be public. Database URLs and secret
+   keys stay server-only, and `.env.local` never leaves this computer.
+3. Point the Supabase authentication URLs (site URL and redirect allow list) at the production domain instead of `localhost`.
+4. Configure the Vercel deployment: project, production branch, build command and the app mode for a multi-user build.
+5. Turn on public email registration in Supabase (`enable_signup`, email confirmation required). Anonymous sign-in stays off.
+6. Set the SMTP rate limits the owner approves, plus the resend cooldown.
+7. Verify real email delivery to an address outside the Supabase organization.
+8. Verify registration, email confirmation, sign-in, sign-out and password recovery on the production URL.
+9. Verify MT5 synchronization and workspace isolation in production, using two separate users.
+10. Run the production acceptance test, then the owner accepts it.
+
+## Open questions for the owner before P2L (no purchase without approval)
+
+- **Vercel plan:** Vercel's Hobby plan is for personal, non-commercial use. A public multi-user app may need Pro. Check the terms that
+  apply when P2L starts.
+- **Email capacity:** a free Gmail account has a daily sending cap, and the project is currently limited to 10 messages an hour. Public
+  registration may need a higher limit or a transactional email provider, which may be paid.
+- **Supabase plan:** the free plan pauses projects that sit inactive and has no daily backups (`operations.md`). Real public users may need
+  a paid plan.
+- **MT5 sync host:** a long-running read-only connector can't run inside Vercel's serverless functions. P2J decides where it runs, and P2L
+  deploys it.
