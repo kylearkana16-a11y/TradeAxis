@@ -102,7 +102,7 @@ Each phase starts only when the owner authorizes it.
 | --- | --- | --- |
 | Paid backups | Manual backups are documented; decide on daily backups once real records matter | P2D |
 | Enforced checks | A GitHub plan with branch protection for private repositories | Open |
-| Branded emails | Gmail SMTP approved on 2026-12-21; the owner enters the app password (`security.md`) | Before P2D |
+| Branded emails | Live since 2026-12-23 through Gmail SMTP | Done |
 | Rounding rule (`financial-precision.md`) | Half away from zero everywhere | P2D |
 | Archiving strategies (`docs/strategy-lifecycle.md`) | Archive; delete only when never used | P2D |
 | Audit detail after permanent deletion | Keep ids and counts only | P2D |
@@ -136,7 +136,7 @@ Read-only findings on the official project and in the app's log:
 - So there are two causes. The hourly limit needs Gmail SMTP. The refused link means that the browser held the secret of another request:
   most likely another browser or Chrome profile than the one that asked. Not proven, but the same flow passes in CI within one browser.
 - Changed: the branded recovery link works in any browser on this computer. It needs Gmail SMTP before Supabase accepts the template.
-- Not done: SMTP, the limit of 10 an hour, the templates, and the owner's real reset, sign-in and sign-out.
+- 2026-12-23: the owner set Gmail SMTP and 10 messages an hour; the templates were pushed and Auth matches `config.toml`.
 
 ## Exact next task
 

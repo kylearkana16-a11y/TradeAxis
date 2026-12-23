@@ -141,10 +141,10 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      # The committed settings with the branded messages, and without the hourly limit of the hosted email service.
+      # The committed settings, without the hourly email limit.
       - name: Start Supabase
         run: |
-          printf '\n[auth.rate_limit]\nemail_sent = 100\n\n' | cat - supabase/templates.toml >> supabase/config.toml
+          printf '\n[auth.rate_limit]\nemail_sent = 100\n' >> supabase/config.toml
           npx --yes supabase@2.109.1 start -x realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor,postgrest > /dev/null
           npx --yes supabase@2.109.1 status -o env > "$RUNNER_TEMP/stack.env" 2> /dev/null
           . "$RUNNER_TEMP/stack.env"

@@ -212,9 +212,9 @@ Flows and reasons: docs/backend/security.md. These rules are permanent.
 
 1. Personal use only: one owner account on the one official project. Registration and anonymous sign-in stay off in Supabase itself
    (`supabase/config.toml`), and the server accepts only `TRADEAXIS_OWNER_ID`. Never use `shouldCreateUser: true`.
-2. Email goes out through the owner's Gmail (custom SMTP, approved 2026-12-21, 10 messages an hour) once the owner has entered the app
-   password in the Supabase dashboard. Until then: Supabase's own service, 2 an hour, no custom templates. Never ask for, print or store
-   that password. Do not send test messages without need.
+2. Email goes out through the owner's Gmail (custom SMTP set by the owner in the dashboard 2026-12-23, 10 messages an hour), with the
+   branded templates in `supabase/config.toml`. Never ask for, print or store the app password; never add `[auth.email.smtp]` to the
+   config. Do not send test messages without need.
 3. Google OAuth, Resend, public registration and onboarding are deferred. No purchase or subscription without the owner.
 4. `NEXT_PUBLIC_APP_MODE=personal` is fixed at build time. Anything else is the demo. Run the browser suite on a demo build.
 5. The app connects only as `tradeaxis_app` with `sslmode=verify-full`. `DIRECT_URL` is for authorized migrations and `npm run db:app-role`.
