@@ -158,6 +158,22 @@ async function copyOrMove(p: Party, kind: "copy" | "move", from: string, to: str
   return res.status;
 }
 
+/** The same existence check and "missing" rule as storage.removeObjects (server-only, so mirrored here). */
+async function stored(p: Party, key: string): Promise<boolean> {
+  const missing = (e: unknown) => {
+    const x = e as { status?: unknown; statusCode?: unknown; code?: unknown } | null;
+    return x?.code === "NoSuchKey" || Number(x?.status) === 404 || String(x?.statusCode) === "404";
+  };
+  try {
+    const { data, error } = await p.client.storage.from(BUCKET).exists(key);
+    if (error && !missing(error)) throw error;
+    return data === true;
+  } catch (error) {
+    if (missing(error)) return false;
+    throw error;
+  }
+}
+
 const refused = (status: number) => expect(status, `Storage answered ${status}`).toBeGreaterThanOrEqual(400);
 
 test.beforeAll(async () => {
@@ -342,9 +358,17 @@ test("a file being cleaned up can be deleted by its owner but never read or sign
     refused((await signRead(a, file.key)).status);
     await remove(b, file.key);
     expect(await objectExists(file.key), status).toBe(true);
+    // The purge's existence check (storage.removeObjects): true while the object is there, "missing" once it is gone.
+    expect(await stored(a, file.key), status).toBe(true);
     expect(await remove(a, file.key)).toBe(200);
     expect(await objectExists(file.key), status).toBe(false);
+    expect(await stored(a, file.key), status).toBe(false);
   }
+  // Refused content is never written: the purge's check must answer "missing" for a key that never held an object.
+  const never = await reserve(a);
+  await claim(never.id);
+  await endAs(never.id, "rejected", "content");
+  expect(await stored(a, never.key)).toBe(false);
 });
 
 test("workspace B cannot list, read, sign, replace or delete workspace A's files, even with the exact key and token", async () => {

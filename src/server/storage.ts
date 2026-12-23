@@ -137,8 +137,27 @@ export async function removeObjects(keys: string[]): Promise<void> {
   const removed = new Set((data ?? []).map((o) => o.name));
   for (const key of keys) {
     if (removed.has(key)) continue;
-    const { data: exists, error: checkError } = await files.exists(key);
-    if (checkError && statusOf(checkError) !== 400 && statusOf(checkError) !== 404) throw fault("remove check", checkError);
-    if (exists) throw fault("remove (refused)", null);
+    if (await stillStored(files, key)) throw fault("remove (refused)", null);
+  }
+}
+
+/**
+ * Storage reports a missing object as HTTP 404, or (v1.62.5, the version CI runs) as HTTP 400 with body statusCode "404" and no error
+ * code; `exists()` throws for the second form instead of answering false. Cleanup states allow the metadata read, so "missing" here means
+ * the object is gone. Any other failure is a fault, and the purge keeps the row for the next attempt.
+ */
+export const isMissingObject = (error: unknown) => {
+  const e = error as { status?: unknown; statusCode?: unknown; code?: unknown } | null;
+  return e?.code === "NoSuchKey" || Number(e?.status) === 404 || String(e?.statusCode) === "404";
+};
+
+async function stillStored(files: Awaited<ReturnType<typeof bucket>>, key: string): Promise<boolean> {
+  try {
+    const { data, error } = await files.exists(key);
+    if (error && !isMissingObject(error)) throw error;
+    return data === true;
+  } catch (error) {
+    if (isMissingObject(error)) return false;
+    throw fault("remove check", error);
   }
 }
