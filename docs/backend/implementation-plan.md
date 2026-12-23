@@ -1,7 +1,8 @@
 # Backend plan and progress
 
-- **Phase:** P2D, accounts, prop firms and account connections saved on the server. Built and tested on disposable databases; the owner's
-  verification on the official project is open (below).
+- **Phase:** P2D and P2D-R, accounts, prop firms and account connections saved on the server, with Demo/Real per account. Complete:
+  PR #14 merged 2026-12-23 (main `82bfec99bf603d0e397e84e8dcddebdd6c3ca7d4`); the owner passed all 9 smoke checks on the official project.
+  Status: P2D_ACCOUNTS_PROP_FIRMS_PERSISTENCE_COMPLETE.
 - **Before it:** P2C, private authentication. Complete: the owner's real sign-in and Gmail delivery verified on 2026-12-23.
   P2B.3, database foundation: applied to the official project on 2026-12-21.
 - **Earlier:** P2B.2R-FIX, official Supabase project corrected and verified. Complete. P2B.2R, old server commit superseded. Complete. P2B.1-2, CI. Complete. P2A, architecture and audit. Documentation only. Complete.
@@ -187,7 +188,7 @@ Tests: unit 176 (9 new), database 124 (16 new: CRUD, exact decimals, duplicates,
 another user's reads, writes and links refused, restricted role). Personal browser tests in CI (`tests/auth/workspace-accounts.spec.ts`)
 sign in, create, edit, reload, sign out and in, archive, refuse a firm deletion, delete with the exact text, and leave nothing behind.
 
-Open: the owner's acceptance on the official project (steps in the P2D report).
+Accepted by the owner with P2D-R (below).
 
 ## P2D-R: owner account verification and demo support, 2026-12-23
 
@@ -247,6 +248,16 @@ Limitations: no MT5 synchronization exists, so no balance, equity or snapshot is
 on Journal, Finances, Reports or strategy pages (they count real accounts, or the one account chosen); the choice is not remembered between
 visits.
 
+Closeout 2026-12-23: two CI runs failed in the personal browser spec only, on its own expectations (with only the demo account in the
+workspace, Real and demo is not a mix and shows "Simulated results"; then a mis-encoded "·" in the test file). Both fixed in the test; the
+mixed case stays covered by unit tests. All 8 checks green on `9d5dcf0`; PR #14 merged as `82bfec99bf603d0e397e84e8dcddebdd6c3ca7d4`,
+local main equal to origin/main. The owner's local server was stopped, rebuilt in personal mode and restarted on http://localhost:3000; a
+read-only check afterwards matched the post-migration state (1 account, demo / Free Trial, same id; 3 audit lines; 22 tables with RLS). The
+owner passed all 9 smoke checks (Accounts row, account page, Overview Real/Demo/All, Calendar, Analytics, persistence after signing out and
+in, mobile layout). Not deployed to Vercel. MT5 synchronization is not built.
+
+Status: **P2D_ACCOUNTS_PROP_FIRMS_PERSISTENCE_COMPLETE**.
+
 ## Exact next task
 
-Owner's final verification of P2D and P2D-R on http://localhost:3000. P2E (financial ledger) only after the owner authorizes it.
+P2E (persistent financial ledger) only after the owner approves it. Nothing is started.
