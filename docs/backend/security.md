@@ -111,6 +111,30 @@ Users A and B, each with a full workspace, for **every** table and server functi
 Only the Supabase URL and publishable key may use `NEXT_PUBLIC_`. The secret key and database URLs live in the host's settings and an ignored
 `.env.local`. `.env.example` holds names only. Database passwords are set outside migrations. Logs exclude claims, tokens, logins and amounts.
 
+### Inspecting settings without showing them (P2G-R-S)
+
+- `npm run env:check` is the only way to look at `.env.local`: names, public values, and database user, host, port and database. Never a
+  password, key or complete connection string. Never `grep`, `cat`, `cut` or `Select-String` the file itself.
+- Redaction is an allowlist (`scripts/redact.mjs`): a value is shown only when its name is in `PUBLIC_NAMES`. The 2026-12-23 filter was a
+  blocklist (names ending in `KEY`, `SECRET` or `TOKEN`) and let the database URLs through.
+- A raw setting is never passed to `new URL()`: Node's `ERR_INVALID_URL` carries the input, so a malformed `DIRECT_URL` would print its
+  password in a crash. `src/server/env.ts`, `prisma/guard.ts` and `scripts/redact.mjs` (`parseSecretUrl`) check with `URL.canParse` first.
+- The setup scripts (`db:app-role`, `owner:create`) print errors only through `exitWithRedactedError`, never the raw error object.
+- `tests/unit/redaction.test.ts` covers all of this, including the exact shape of the 2026-12-23 filter.
+
+### Incident record: partial credential exposure, 2026-12-23
+
+| | |
+| --- | --- |
+| What happened | While Claude Code was verifying the P2G-R migration target on this computer, it ran an ad-hoc shell filter over `.env.local`. The filter selected lines containing the project ref and masked only names ending in `KEY`, `SECRET` or `TOKEN`, then cut each line to 80 characters. The database URL lines contain the project ref in their user name, so they were selected, not masked, and the visible 80 characters included part of a database password |
+| Credentials affected | Part of two passwords: the `postgres` migration role (`DIRECT_URL`) and the restricted `tradeaxis_app` role (`DATABASE_URL`). No API key, service role key or SMTP credential was in that output. Identified 2026-12-24 by fragment search of the local session transcripts; values not displayed |
+| Where it appeared | Only in that one tool output inside the local Claude Code session (its transcript on this computer, and the model provider that processed the session). Reported to the owner the same day |
+| Where it did not appear | Verified 2026-12-24 by searching for every 10-character fragment of each secret value: all 1,429 Git objects of the repository (every branch, unreachable objects included), the GitHub repository's 27 pull request and issue texts, comments, review comments and releases, published artifacts (none), the local `artifacts/` and `test-results/` folders. No match. The pattern matches found are placeholders and local test values only (`.env.example`, unit tests). The repository is private. CI holds no secret |
+| Owner decision, 2026-12-24 | **Rotation declined.** Keep the existing database credentials, API keys and SMTP credentials and the existing secure environment configuration. Fix the filtering and redaction issue (done in P2G-R-S), verify no exposure in Git or public artifacts (done), document the exposure and the decision (this section). No database record, policy or grant changed; no migration, no deployment |
+| Credential rotation | **Not done.** Do not mark it complete |
+| Earlier disclosure, 2026-12-21 | Not part of this incident, recorded for an accurate risk picture: during P2B.3 setup the complete `DIRECT_URL` password, the anon key and the service role key were given in the Claude Code chat so they could be written to `.env.local`. They therefore also exist in full in that session's local transcript and were processed by the model provider. The owner declined rotation then as well (implementation plan, P2B.3) |
+| Residual risk | Accepted by the owner. Credentials that are still valid exist outside `.env.local`: the `postgres` password and the service role key in full (2026-12-21), part of the `tradeaxis_app` password (2026-12-23), in local transcripts and at the provider. The `postgres` password and the service role key both bypass RLS, so they are the larger risk. Part of a password lowers the remaining guessing effort but is not enough to sign in on its own. Mitigations still in place: the database requires TLS and a pooler user name bound to the project; `tradeaxis_app` has no BYPASSRLS and only the needed table rights; RLS on all 23 tables. The risk ends only on rotation: `npm run db:app-role` for `tradeaxis_app` (then restart the app); the `postgres` password and the secret/service role key in the Supabase dashboard, then update `.env.local`. Local transcripts holding the values can also be deleted by the owner. Revisit before the app gets a public address, before anyone else gets access to this computer or its transcripts, and at the security review row P2K |
+
 ## Private file storage
 
 One private bucket, `workspace-files`. Object key: `{workspace_id}/{purpose}/{file_id}`; the user's file name is only metadata.

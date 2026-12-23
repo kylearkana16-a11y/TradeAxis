@@ -4,10 +4,15 @@ import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import pg from "pg";
 import { loadLocalEnv, saveLocalEnv } from "./local-env.mjs";
+import { exitWithRedactedError, parseSecretUrl } from "./redact.mjs";
+
+// Any failure prints a masked message only: an uncaught error would print its raw fields, and those can hold DIRECT_URL.
+process.on("uncaughtException", exitWithRedactedError);
+process.on("unhandledRejection", exitWithRedactedError);
 
 loadLocalEnv();
-const direct = new URL(process.env.DIRECT_URL);
-const project = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).hostname.split(".")[0];
+const direct = parseSecretUrl("DIRECT_URL", process.env.DIRECT_URL);
+const project = parseSecretUrl("NEXT_PUBLIC_SUPABASE_URL", process.env.NEXT_PUBLIC_SUPABASE_URL).hostname.split(".")[0];
 if (direct.username !== `postgres.${project}`) throw new Error("DIRECT_URL must be the session pooler address of this project.");
 direct.search = "";
 const ca = readFileSync("src/server/supabase-ca.ts", "utf8").match(/-----BEGIN[^`]+/)[0];

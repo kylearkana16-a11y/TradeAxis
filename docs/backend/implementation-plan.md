@@ -511,6 +511,19 @@ captured only one display mode. Screenshots stay local (`artifacts/p2g/`, gitign
   reconciliation, persistence, workspace isolation); the automation-only case stays covered by `tests/unit/manual-trade.test.ts` and
   `tests/db/trading.test.ts`; print on A4 and Letter by `tests/e2e/reports.spec.ts`.
 
+## P2G-R-S: credential redaction fix and owner decision, 2026-12-24
+
+- **Cause:** part of the `postgres` and `tradeaxis_app` database passwords appeared in one local tool output on 2026-12-23 (blocklist
+  filter over `.env.local`). An earlier full disclosure of the `postgres` password and Supabase keys in the 2026-12-21 setup chat is recorded
+  alongside. Full record,
+  verification scope and residual risk: `docs/backend/security.md`, "Incident record".
+- **Owner decision:** credential rotation declined; existing database credentials, API keys and SMTP credentials retained. Rotation is
+  **not done** and must not be marked complete. The residual risk is recorded and accepted by the owner.
+- **Fixed:** allowlist redaction (`scripts/redact.mjs`), `npm run env:check`, no raw setting into `new URL()` (`prisma/guard.ts`,
+  `scripts/app-role.mjs`), masked errors in the setup scripts, tests in `tests/unit/redaction.test.ts`.
+- **Verified:** no secret value or fragment of one in any Git object, GitHub pull request, issue, comment or release, published artifact, or
+  local artifact folder. No migration, no deployment, no database record, policy or grant changed.
+
 ## Exact next task
 
 Owner verification and acceptance of P2G-R (migration applied, PR #27 merged). P2H, P2I and P2J are not started.
