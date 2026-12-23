@@ -57,7 +57,10 @@ file only if it was never applied anywhere remote, and otherwise add a new migra
 After applying the P2H migration to the official project, also check (read-only):
 `select id, public, file_size_limit from storage.buckets` gives one row `workspace-files | f | 3145728`;
 `select policyname from pg_policies where schemaname = 'storage'` gives the three `tradeaxis_files_*` policies;
-`select has_schema_privilege('authenticated','app','USAGE')` is false. If the bucket row is missing, the Storage server had not run its own
+`select has_schema_privilege('authenticated','app','USAGE')` is false;
+`select checksum from app._prisma_migrations where migration_name = '20261224100000_private_file_storage'` is
+`d70ead9ea8e1b2a76c1dd2fdc05c44b5d9b831b3440002b051a4d9793b2d5d92` (P2H-R revision; the superseded draft `584924d9…ffa8` must never be
+applied); `select tgname from pg_trigger where tgrelid = 'app.files'::regclass and not tgisinternal` includes `files_lifecycle`. If the bucket row is missing, the Storage server had not run its own
 migrations: stop and report, do not create the bucket by hand.
 
 Read-only, in the SQL editor. Expected after the first migration: 22 tables, 0 without row level security, 0 grants to browser roles, 0 rows.
@@ -88,7 +91,7 @@ pg_dump --format=custom --data-only --table=auth.users --table=auth.identities -
 - The files hold personal records and password hashes. Keep them encrypted, outside this repository, with one copy off this computer.
 - Private files are not in a database backup: `app.files` holds only their metadata. Copy the objects too (next section).
 
-### Private files (P2H)
+### Private files (P2H, P2H-R)
 
 ```bash
 node scripts/storage-backup.mjs backup  D:/TradeAxis-file-backups/YYYY-MM-DD   # read-only: objects + manifest.json (key, size, SHA-256)
@@ -100,8 +103,13 @@ node scripts/storage-backup.mjs restore D:/TradeAxis-file-backups/YYYY-MM-DD   #
   or checksum differs). A remote restore needs `--allow-remote`.
 - The tool uses the service role key from `.env.local` (Storage only, owner-run; the app never uses it) and reads the database read-only.
   The folder must be outside the repository; it holds private financial documents. Keys and addresses are never printed.
-- `backup` refuses to continue if a stored object's checksum differs from its row. It lists rows still `pending`/`deleting` and objects
-  without a row; it never deletes anything.
+- `backup` refuses to continue if a stored object's checksum differs from its row. It lists rows that are not `ready` (`pending`,
+  `validating`, `rejected`, `failed`, `expired`, `deleting`) and objects without a row; it never deletes anything. Only `ready` files are
+  copied: no other state holds validated content.
+- Cleanup (P2H-R, security.md "Private file storage"): no scheduled worker. Stale reservations and interrupted validations are expired on
+  the next reservation in that workspace, rows in a cleanup state are purged after every failure, cancel and removal and once per signed-in
+  browser session. A purge can be repeated safely. After a server restart nothing needs to be done by hand: a `validating` row expires
+  when its 5-minute deadline passes and its object, if one was written, is removed on the next purge.
 - Rehearsed in CI on every pull request (signed-in acceptance, "Test S"): backup, objects removed, previews report "Preview unavailable",
   restore, verify with 0 problems, previews back.
 
@@ -127,6 +135,7 @@ never copy it anywhere shared. Connect with `PGSSLMODE=verify-full` and `PGSSLRO
 | 2026-12-23, before the P2D-R migration | `tradeaxis-app-2026-12-23-pre-p2d-r.dump`, `tradeaxis-auth-2026-12-23-pre-p2d-r.dump` | Passed: 1 workspace, 1 firm, 1 account, 1 connection, 2 audit lines, 0 trades, 0 ledger entries, 22 tables with RLS, 1 migration. The P2D-R migration then applied to the restored copy |
 | 2026-12-24, before the P2G-R migration (rehearsal; the owner later approved and it was applied 2026-12-24) | `tradeaxis-app-2026-12-24-pre-p2g-r.dump`, `tradeaxis-auth-2026-12-24-pre-p2g-r.dump` | Passed on local copy `p2gr_restore`: 1 workspace (USD), 1 account, 4 trades, 4 journal entries, 0 ledger entries, 14 audit lines, 22 tables with RLS, 84 policies, 79 grants, 4 migrations. The P2G-R migration then applied with no drift (23 tables with RLS, 87 policies, 81 grants); trade and account content hashes unchanged, account currency USD. Rollback script rehearsed: restored the exact prior state, then the migration re-applied |
 | 2026-12-24, before the P2H migration (rehearsal; awaiting owner approval) | `tradeaxis-app-2026-12-24-pre-p2h.dump` (sha256 `e23956eb…7ff5`), `tradeaxis-auth-2026-12-24-pre-p2h.dump` (`5068c890…2cc8`), `tradeaxis-storage-schema-2026-12-24-pre-p2h.dump` (`3d1e9fb5…f59d`, structure only) | Passed on local copy `p2h_restore`: content hashes and counts of all 23 tables identical to the official project (1 workspace, 1 account, 4 trades, 4 journal entries, 1 exchange rate, 16 audit lines, 0 files), 5 migrations, 23 tables with RLS, 87 policies, 81 grants. Storage structure restored beside it; the P2H migration applied with no drift: bucket `workspace-files` private at 3 MB, 3 storage policies, every table hash and the 23 / 87 / 81 counts unchanged. Rollback script (`TradeAxis-backups/rollback-p2h.sql`, valid only while no file exists) rehearsed: schema and data identical to before, then the migration re-applied. No Storage objects existed, so no file backup was needed |
+| 2026-12-24, P2H-R revised migration (rehearsal only; not applied, awaiting fresh owner approval) | Same pre-P2H dumps (`e23956eb…7ff5`, `3d1e9fb5…f59d`; no new official read was needed) | Passed on local copy `p2hr_restore`: before, 5 migrations, 23 tables with RLS, 87 policies, 81 grants, 0 browser grants; 1 workspace, 1 account, 4 trades, 4 journal entries, 1 exchange rate, 16 audit lines, 0 files. The revised migration (`d70ead9e…5d92`) applied with no drift (`prisma migrate diff`: empty); content hash and count of every one of the 23 tables unchanged (new columns excluded from the hash); bucket private at 3 MB, 3 storage policies, 0 public buckets, 0 objects. Rollback script `TradeAxis-backups/rollback-p2h-r.sql` (supersedes `rollback-p2h.sql`; valid only while no file exists) rehearsed: data hashes and the `app` schema dump identical to before (the empty bucket stays by design, policies gone), then the migration re-applied to the same state |
 | 2026-12-24, before applying P2G-R to the official project | `tradeaxis-app-2026-12-24-pre-p2g-r-apply.dump`, `tradeaxis-auth-2026-12-24-pre-p2g-r-apply.dump` | Passed on local copy `p2gr_apply_restore`: row counts, content hashes of all 22 tables, 4 migrations, 22 tables with RLS, 84 policies and 79 grants identical to the official project. Migration rehearsed with no drift; the official apply then gave the same result (23 / 87 / 81, hashes unchanged) |
 | 2026-12-23, before the P2F-R migration | `tradeaxis-app-2026-12-23-pre-p2f-r.dump`, `tradeaxis-auth-2026-12-23-pre-p2f-r.dump` | Passed on local copy `p2fr_restore`: 4 historical manual trades, 4 journal entries, 0 ledger entries, 22 tables with RLS, 3 migrations. The P2F-R migration then applied to the restored copy with no drift; after the official apply, content hashes of trades, journal, strategies, accounts and audit lines matched |
 

@@ -205,11 +205,14 @@ Design: docs/backend/. These rules are permanent.
 9. Preserve precision: exact decimal storage, no floating-point columns (docs/backend/financial-precision.md).
 10. Imports and transactions are idempotent through database constraints, not only through a preview.
 11. Keep an audit history of corrections, imports and deletions.
-12. Files stay private (P2H, docs/backend/security.md "Private file storage"): one private bucket `workspace-files`, server-generated keys
-    `{workspace}/{purpose}/{file}`, Storage policies through `app_storage.object_access`, signed URLs of 5 minutes requested per view and
-    never stored or logged, validation by content, no public URL, no base64 in rows, no uploaded file in Git. Storage calls use the user's own
-    session; never the service role key at runtime. Objects are removed through the Storage API, never by SQL. Say "Saved" only after the
-    server validated and linked the file.
+12. Files stay private (P2H, hardened in P2H-R; docs/backend/security.md "Private file storage"): one private bucket `workspace-files`,
+    random server-generated keys `{workspace}/{purpose}/{uuid}` never sent to the browser, Storage policies through
+    `app_storage.object_access`, signed URLs of 5 minutes requested per view and never stored or logged, validation by content, no public
+    URL, no base64 in rows, no uploaded file in Git. Strict token mode: never give the browser a Storage upload authorization (no signed
+    upload URL: Storage checks it only when issued and writes as superuser). The browser sends bytes to `/api/files/{id}`; the server claims
+    `validating` with a one-time write token, validates in memory, writes once without upsert, reads back and compares SHA-256, then marks
+    `ready`. Only `ready` files are shown or signed. Storage calls use the user's own session; never the service role key at runtime.
+    Objects are removed through the Storage API, never by SQL. Say "Saved" only after the server validated, verified and linked the file.
 13. Never run destructive or automated tests against the official project: they use a local or CI database (`npm run test:db`).
     Synthetic records there live in a workspace with `is_test`, and cleanup targets only that named workspace.
 14. Prisma Migrate is the only migration history.

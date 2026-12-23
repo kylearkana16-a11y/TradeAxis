@@ -577,7 +577,7 @@ Branch `feat/p2h-private-file-storage` from main `27c25a9`. Security model: `sec
   account receipts; financial record deletion removes its receipt; strategies are archived, never deleted, so their images stay.
 - **MT5 capture:** contract only (`mt5-integration.md`); no capture, agent or endpoint is built.
 - **Migration** `20261224100000_private_file_storage`, checksum
-  `584924d9f94b904972bd7ef7de07b204a0970b252f62e0c849ccb877b387ffa8`. Additive: new nullable `files` columns, stricter checks on tables that
+  `584924d9f94b904972bd7ef7de07b204a0970b252f62e0c849ccb877b387ffa8` (superseded by P2H-R below; never applied). Additive: new nullable `files` columns, stricter checks on tables that
   hold no rows, unique slots, purpose triggers, the `app_storage` schema, the bucket and its policies. No app table, policy or grant added
   (23 / 87 / 81 stay). Tested on a clean database (DB suite), beside Supabase's own schemas (CI database job), with Storage running (CI
   sign-in job) and on a restored copy of the official project with its Storage structure (no drift, all table hashes unchanged, rollback
@@ -590,7 +590,41 @@ Branch `feat/p2h-private-file-storage` from main `27c25a9`. Security model: `sec
 - **Limitations:** no malware scanning; no OCR; no per-user quota yet (Supabase Free gives 1 GB per project; P2K decides quotas); files over
   3 MB are refused rather than compressed; the official project needs the migration before the personal app can store files.
 
+## P2H-R: private storage security hardening, strict token mode, 2026-12-24
+
+Same branch and PR #33, continued from `569c179`. The P2H migration approval is **superseded**; nothing was applied to the official project.
+Full defect, root cause, fix and limitations: `security.md`, "P2H-R".
+
+- **Defect:** the browser held a Storage signed upload URL. Storage checks such a token only when it is issued, writes as its own superuser
+  and commits uploads last-writer-wins, so bytes could be replaced during or after server validation, and a stale token could restore a
+  deleted object (orphan). Reproduced on real Storage in CI (first test of `storage-policies.spec.ts`).
+- **Fix ("Option A", taken to be the strict server-validated write; the term is not defined elsewhere):** no upload authorization reaches the
+  browser. `POST /api/files/{id}` (same-origin, signed-in, 3 MB cap) → conditional claim `pending` → `validating` with a one-time write token
+  (hash stored, 300 s deadline) → in-memory validation (refused content never written: `rejected`) → one write of exactly those bytes to a
+  random key (no upsert, token header) → read-back and SHA-256 comparison → `ready` and link in one transaction conditional on the token.
+  Storage policies accept an insert only in that window and refuse signed upload URLs, upsert, update, copy, move and TUS in every state;
+  only `ready` files are read or signed. Lifecycle trigger `files_lifecycle`; states `pending`, `validating`, `ready`, `rejected`, `failed`,
+  `expired`, `deleting`.
+- **Cleanup:** stale `pending` (60 min) and `validating` past its deadline become `expired`; `rejected`, `failed`, `expired` and `deleting`
+  rows are purged by exact key, idempotently, and a row goes only when its object is confirmed gone and its deadline passed (late commits).
+  Runs on reservation, after every failure/cancel/removal and once per browser session; no scheduled worker (a P2K item).
+- **Migration** `20261224100000_private_file_storage` revised in place (never applied anywhere remote): sha256
+  `d70ead9ea8e1b2a76c1dd2fdc05c44b5d9b831b3440002b051a4d9793b2d5d92` (was `584924d9…ffa8`). Adds `write_token_sha256`, `upload_deadline`,
+  `failure_reason`; status check widened to seven states; object key must be random (not the file id); new checks (token, deadline,
+  failure reason) and the lifecycle trigger; `object_access` rewritten (operation- and token-aware, no time-window insert, no `pending`
+  delete). Bucket, three policies, grants and RLS unchanged in shape (23 / 87 / 81). Rehearsed on restored copy `p2hr_restore`
+  (operations.md backup log): no drift, all 23 table hashes unchanged, rollback `rollback-p2h-r.sql` restores the exact schema and data.
+  **Not applied**: needs fresh owner approval.
+- **Tests:** DB `files.test.ts` rewritten (31: lifecycle trigger, concurrent claims, pause-point races at validating/written/verified, cancel
+  and removal refused during validation, tampered object never published, parent deleted mid-validation, refused content never written,
+  2 MB bypass refused, uncertain write and late object cleaned after its deadline, interrupted validation recovered, idempotent reconcile,
+  exhaustive `object_access` matrix over states × operations × token × upsert × deadline × users); real-Storage `storage-policies.spec.ts`
+  rewritten (reproduction, no upload URL in any state, only the token write lands, token worthless after cancel/expiry/failure/rejection/
+  ready/deletion, no replay, no copy/move/TUS/PUT, cleanup states deletable but unreadable, cross-workspace and anonymous refused, signed
+  URL expiry, bucket limits); browser acceptance uses the new route and takes correctly labelled light/dark screenshots at 390/768/1440
+  (the P2H "-light" screenshots were in fact dark: the app is dark unless a light theme is saved).
+
 ## Exact next task
 
-Owner decision on the P2H migration and bucket (apply, then merge PR, rebuild the personal app, owner verification). P2I and P2J are not
-started.
+Fresh owner approval of the revised P2H-R migration (`d70ead9e…5d92`) and bucket; then apply, merge PR #33, rebuild the personal app and
+verify. P2I and P2J are not started.
