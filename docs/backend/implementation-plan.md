@@ -287,9 +287,9 @@ Built:
 - Receipts (files) are refused in personal mode until file storage exists; the reference field holds the receipt number.
 
 Category mapping: challenge fee = Evaluation fee; reset/retry = Reset fee; TradingView, FX Replay, VPS, education = general categories;
-platform fees = Broker platform fee (live) or Trading software; EA/software = Trading software or a custom category. Gap: no "paid prep"
-type exists; record it as Other prop expense, no duplicate category added. A firm is associated through the account; a general record has
-no firm-only link (no column). Partial deductibility stays a review label with no amount or percentage.
+platform fees = Broker platform fee (live) or Trading software; EA/software = Trading software or a custom category. Owner decision
+2026-12-23: no dedicated paid prep expense category; the existing categories stay as they are. A firm is associated through the account;
+a general record has no firm-only link (no column). Partial deductibility stays a review label with no amount or percentage.
 
 Currencies: account records are USD; general records keep their currency and never join USD totals (counted as excluded). No conversion.
 
