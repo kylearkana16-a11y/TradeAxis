@@ -481,6 +481,15 @@ captured only one display mode. Screenshots stay local (`artifacts/p2g/`, gitign
   different currencies, date not in the future, positive decimal with at most 10 + 10 digits (no exponent, no zero, no negative, no
   NaN/Infinity), one active rate per pair and day in either direction. Immutable rows; a correction supersedes with a reason and may reprice
   the records locked to the old rate (each audited). No rate API, no scheduler, no backfill.
+- **Rate-version policy (verified at release):** a financial record saved with a rate is locked to it; a later rate or a correction never
+  changes it unless the owner ticks the reprice option (each moved record audited; the superseded row is kept). Trades store no rate:
+  trading P&L, calendars and reports convert with the *active* revision of the trade's closing day, computed live (no stored trading
+  snapshots). A new rate only converts records that had none (one active rate per pair and day). A correction is therefore the only way a
+  converted trading result changes; it needs a reason, is audited, and its form lists every trade and unlocked record it reconverts and
+  requires a confirmation tick before saving (`followingRate`). Trading conversions are not immutable; locking them would need a
+  `trades` rate column and a new migration. Realized R, risk and returns stay native and never change with rates or the reporting currency.
+  Account-specific records and payout settlements stay USD (settlement currency), separate from the account currency; no cross-currency
+  settlement exists.
 - **Engine** (`src/lib/finance/fx.ts`): one conversion pass in the client store; every page, chart, calendar, report and export reads its
   result. Rules in `docs/analytics/metric-definitions.md` (Currency conversion). Unconverted records are excluded from totals and disclosed
   by an "Incomplete conversion" banner, row notes and report notes.

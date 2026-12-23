@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { accountReturns, balanceHistory, portfolioReturns } from "@/lib/analytics/returns";
 import type { Account, CashRecord, ExchangeRate, Settlements, Trade } from "@/lib/domain/types";
 import { convertAmount, fitsMinorUnits, formatRate, minorUnits, parseRate } from "@/lib/finance/currency";
-import { conversionGaps, convert, rateBook, toReportingCash, toReportingTrades } from "@/lib/finance/fx";
+import { conversionGaps, convert, followingRate, rateBook, toReportingCash, toReportingTrades } from "@/lib/finance/fx";
 import { buildGeneralRecord } from "@/lib/finance/general";
 import { summarizeR, realizedR } from "@/lib/finance/r-multiple";
 import { applyReportingCurrency } from "@/lib/finance/reporting";
@@ -245,5 +245,17 @@ describe("capital, returns and broker data", () => {
       ["USD", "N/A", "-50.00", "GBP", "", "2026-12-10", "", "Not converted: no rate for this date"],
     ]);
     expect(report.notes.join(" ")).toMatch(/Incomplete conversion/);
+  });
+});
+
+describe("rate correction preview", () => {
+  test("lists the trades and unlocked records a correction reconverts, never the locked ones", () => {
+    const active = rate("EUR", "USD", DAY, "1.10");
+    const book = rateBook([active]);
+    const { converted } = toReportingTrades([trade("t1", "eur", 50), trade("t2", "eur", 20, "2026-12-11")], [account("eur", "EUR")], book, "USD");
+    const cash = toReportingCash([expense("free", 100, "EUR"), expense("locked", 100, "EUR", DAY, { fxRateId: active.id }), expense("usd", 5, "USD")], book, "USD");
+    expect(followingRate(converted, active.id).map((t) => t.id)).toEqual(["t1"]);
+    expect(followingRate(cash, active.id).map((r) => r.id)).toEqual(["free"]);
+    expect(followingRate(cash, "other")).toEqual([]);
   });
 });

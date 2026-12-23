@@ -150,3 +150,12 @@ export function conversionGaps<T>(items: readonly T[], currencyOf: (item: T) => 
   }
   return [...gaps.values()].sort((a, b) => a.currency.localeCompare(b.currency));
 }
+
+/**
+ * Records whose current conversion follows the active rate `rateId` without a lock of their own: every converted trade of that pair
+ * and day (trades never lock a rate) and every unlocked financial record. A correction of that rate reconverts all of them, so the
+ * correction form lists them before the owner confirms. Locked records are not here: they keep their rate unless explicitly moved.
+ */
+export function followingRate<T extends { fx?: Conversion }>(items: readonly T[], rateId: string): T[] {
+  return items.filter((item) => item.fx?.status === "converted" && item.fx.rateId === rateId && !item.fx.locked);
+}

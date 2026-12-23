@@ -9,7 +9,9 @@ import { Field, formText, TextField } from "@/components/ui/field";
 import { Checkbox } from "@/components/ui/input";
 import { NativeSelect, toOptions } from "@/components/ui/native-select";
 import { DEMO_TODAY } from "@/lib/dates";
-import type { ExchangeRate } from "@/lib/domain/types";
+import type { CashRecord, ExchangeRate, Trade } from "@/lib/domain/types";
+import { followingRate } from "@/lib/finance/fx";
+import { formatMoney } from "@/lib/format";
 import { formatRate, isCurrency, parseRate, SUPPORTED_CURRENCIES } from "@/lib/finance/currency";
 import { isValidIsoDate } from "@/lib/dates";
 import { PERSONAL } from "@/lib/mode";
@@ -25,7 +27,7 @@ const pairOf = (r: ExchangeRate) => `1 ${r.base} = ${formatRate(r.rate)} ${r.quo
  * correction is a new revision that keeps the old rate as evidence. Records locked to a corrected rate keep it unless the owner moves them.
  */
 export function CurrencySettings() {
-  const { reportingCurrency, rates, cash } = useWorkspace();
+  const { reportingCurrency, rates, cash, trades } = useWorkspace();
   return (
     <>
       <ReportingCurrency current={reportingCurrency} />
@@ -37,7 +39,7 @@ export function CurrencySettings() {
         </p>
         {!PERSONAL && <p>Demo: rates and the reporting currency are kept for this visit only.</p>}
         <RateForm />
-        <RateHistory rates={rates} lockedCounts={lockedCounts(cash)} />
+        <RateHistory rates={rates} lockedCounts={lockedCounts(cash)} cash={cash} trades={trades} />
       </Card>
     </>
   );
@@ -168,7 +170,14 @@ function lockedCounts(cash: readonly { fxRateId?: string; native?: { fxRateId?: 
   return counts;
 }
 
-function RateHistory({ rates, lockedCounts: counts }: { rates: readonly ExchangeRate[]; lockedCounts: Map<string, number> }) {
+interface RateHistoryProps {
+  rates: readonly ExchangeRate[];
+  lockedCounts: Map<string, number>;
+  cash: readonly CashRecord[];
+  trades: readonly Trade[];
+}
+
+function RateHistory({ rates, lockedCounts: counts, cash, trades }: RateHistoryProps) {
   const [correcting, setCorrecting] = useState<ExchangeRate | null>(null);
   const sorted = useMemo(() => [...rates].sort((a, b) => b.date.localeCompare(a.date) || a.createdAt.localeCompare(b.createdAt)), [rates]);
   const columns: Column<ExchangeRate>[] = [
@@ -190,12 +199,33 @@ function RateHistory({ rates, lockedCounts: counts }: { rates: readonly Exchange
     <>
       <h3 className="mt-4">Saved rates and revisions</h3>
       <DataTable columns={columns} rows={sorted} rowKey={(r) => r.id} empty="No exchange rates saved yet." />
-      {correcting && <CorrectionForm rate={correcting} locked={counts.get(correcting.id) ?? 0} onDone={() => setCorrecting(null)} />}
+      {correcting && (
+        <CorrectionForm
+          rate={correcting}
+          locked={counts.get(correcting.id) ?? 0}
+          followingTrades={followingRate(trades, correcting.id)}
+          followingCash={followingRate(cash, correcting.id)}
+          onDone={() => setCorrecting(null)}
+        />
+      )}
     </>
   );
 }
 
-function CorrectionForm({ rate, locked, onDone }: { rate: ExchangeRate; locked: number; onDone: () => void }) {
+interface CorrectionFormProps {
+  rate: ExchangeRate;
+  locked: number;
+  /** Converted with this rate and no lock of their own: the correction reconverts them. */
+  followingTrades: readonly Trade[];
+  followingCash: readonly CashRecord[];
+  onDone: () => void;
+}
+
+/** Original amount and currency of a converted item. */
+const original = (fx: CashRecord["fx"]) => (fx ? formatMoney(fx.originalAmount, fx.from) : "");
+
+function CorrectionForm({ rate, locked, followingTrades, followingCash, onDone }: CorrectionFormProps) {
+  const following = followingTrades.length + followingCash.length;
   const [draftId] = useState(() => crypto.randomUUID());
   const [status, setStatus] = useState("");
   const [saving, setSaving] = useState(false);
@@ -238,6 +268,24 @@ function CorrectionForm({ rate, locked, onDone }: { rate: ExchangeRate; locked: 
         <TextField id="correctSource" label="Source" required maxLength={120} defaultValue={rate.source} />
         <TextField id="correctReference" label="Reference (optional)" maxLength={160} defaultValue={rate.reference} />
         <TextField id="correctReason" label="Reason for the correction" required maxLength={500} full />
+        {following > 0 && (
+          <div className="full" aria-label="Records the correction reconverts">
+            <p>
+              {`Reconverted with the corrected rate: these ${following} ${following === 1 ? "item follows" : "items follow"} the active rate of their day and have no locked rate. Original amounts never change; the superseded rate stays as evidence.`}
+            </p>
+            <ul>
+              {followingTrades.map((t) => (
+                <li key={`t-${t.id}`}>{`Trade ${t.date} · ${t.symbol} · ${original(t.fx)}`}</li>
+              ))}
+              {followingCash.map((r) => (
+                <li key={`c-${r.id}`}>{`Record ${r.date} · ${r.description || r.kind} · ${original(r.fx)}`}</li>
+              ))}
+            </ul>
+            <label className="switch">
+              <Checkbox name="correctConfirm" required /> {`I reviewed the ${following} reconverted ${following === 1 ? "item" : "items"}`}
+            </label>
+          </div>
+        )}
         {PERSONAL && locked > 0 && (
           <label className="switch full">
             <Checkbox name="correctReprice" /> {`Also convert the ${locked} saved ${locked === 1 ? "record" : "records"} locked to this rate with the correction (each change is audited)`}
