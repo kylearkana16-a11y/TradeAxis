@@ -254,7 +254,10 @@ export interface JournalImage extends StoredImage {
 
 export interface JournalEntry {
   notes: string;
+  /** Lessons learned. */
   lesson: string;
+  /** What to change next time (P2F-R). Absent in older browser records: empty. */
+  improvements?: string;
   images: JournalImage[];
 }
 

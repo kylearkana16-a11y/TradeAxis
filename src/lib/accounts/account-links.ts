@@ -29,7 +29,7 @@ export function accountLinks(accountId: string, { trades, cash, certificates, jo
     certificates: certificates.filter((c) => c.account === accountId).length,
     journalRecords: ofAccount.filter(({ id }) => {
       const entry = journal[id];
-      return Boolean(entry && (entry.notes || entry.lesson || entry.images.length));
+      return Boolean(entry && (entry.notes || entry.lesson || entry.improvements || entry.images.length));
     }).length,
     goals: goals.filter((g) => g.scope === accountId).length,
     generalExpenses: records.filter(isGeneral).length,

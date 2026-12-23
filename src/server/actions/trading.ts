@@ -38,31 +38,32 @@ export async function loadTradingAction() {
   return run("load trading", (viewer) => dal.listTrading(viewer));
 }
 
-/** `id` is chosen by the form when it opens, so the same submission sent twice saves one trade. */
-export async function createManualTradeAction(id: string, input: unknown, strategyId: unknown) {
-  return run("create trade", (viewer) => dal.createManualTrade(viewer, knownId(id, "trade"), textFields(input, MANUAL_TRADE_KEYS), strategyOf(strategyId)));
-}
+/*
+ * P2F-R: TradeAxis creates no trade by hand. There is no action that inserts a trade: trades come only from authorized broker
+ * synchronization (P2J) or supported broker CSV imports (P2I), each with its own validated ingestion path.
+ */
 
+/** Corrects an existing historical manual trade. A trade that does not exist is refused, never created. */
 export async function correctManualTradeAction(id: string, input: unknown) {
   return run("correct trade", (viewer) => dal.correctManualTrade(viewer, knownId(id, "trade"), textFields(input, MANUAL_TRADE_KEYS)));
 }
 
-export async function saveTradeRiskAction(id: string, input: unknown) {
-  return run("save trade risk", (viewer) =>
-    dal.saveTradeRisk(viewer, knownId(id, "trade"), textFields(input, ["initialRisk", "plannedRr", "plannedRisk", "plannedReward", "net"])),
-  );
-}
-
-export async function setTradeStrategyAction(id: string, strategyId: unknown) {
-  return run("set trade strategy", (viewer) => dal.setTradeStrategy(viewer, knownId(id, "trade"), strategyOf(strategyId)));
+/** The audited net correction of an imported or synchronized trade. */
+export async function correctTradeNetAction(id: string, net: unknown) {
+  return run("correct trade net", (viewer) => dal.correctTradeNet(viewer, knownId(id, "trade"), typeof net === "string" ? net : ""));
 }
 
 export async function removeTradeAction(id: string, phrase: string) {
   return run("remove trade", (viewer) => dal.removeTrade(viewer, knownId(id, "trade"), String(phrase)));
 }
 
-export async function saveJournalAction(tradeId: string, input: unknown) {
-  return run("save journal", (viewer) => dal.saveJournal(viewer, knownId(tradeId, "trade"), textFields(input, ["notes", "lesson"])));
+const JOURNAL_KEYS = ["notes", "lesson", "improvements", "initialRisk", "plannedRr", "plannedRisk", "plannedReward"] as const;
+
+/** One Save Journal: strategy, notes, lessons, improvements and risk annotations together. Execution fields are not accepted. */
+export async function saveJournalEntryAction(tradeId: string, input: unknown, strategyId: unknown) {
+  return run("save journal", (viewer) =>
+    dal.saveJournalEntry(viewer, knownId(tradeId, "trade"), { ...textFields(input, JOURNAL_KEYS), strategyId: strategyOf(strategyId) }),
+  );
 }
 
 export async function saveStrategyAction(id: string, input: unknown, accountIds: unknown) {

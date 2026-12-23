@@ -213,17 +213,26 @@ Contract: docs/backend/mt5-integration.md ("Owner automation requirements").
 
 1. A connected MT5 account needs no manual trade entry. P2J syncs read-only: balance, equity, floating P&L, margin, free margin, open positions,
    orders where available, closed trades and deals, entry/exit prices, timestamps, direction, volume, commission, swap, execution costs,
-   broker identifiers and source provenance. It creates or updates the trade and journal records and recalculates Overview, Accounts,
+   broker identifiers and source provenance. Floating P&L (clarified 2026-12-23): MT5-reported account and position profit first; never
+   equity minus balance unconditionally (credits, swaps, fees per broker semantics); no authoritative or verified value = N/A; keep sync
+   time and stale indicators. It creates or updates the trade and journal records and recalculates Overview, Accounts,
    Calendar, Analytics, Strategies and Reports. Trading P&L stays separate from the financial ledger.
 2. Risk: keep the original stop loss and take profit when available. Original monetary risk and planned RR only from sufficient inputs.
    Realized R = net P&L / original monetary risk. Never infer an unknown initial risk.
 3. Screenshots: P2H stores captured and uploaded trade screenshots privately. P2J evaluates automatic chart capture at entry and exit, only
    after checking ACG and broker compatibility; it keeps account ID, trade/deal ids, symbol, timeframe and capture time; never captures other
    desktop content or credentials; never fabricates a historical screenshot; records capture and upload failures as they happened.
-4. Manual entry stays for unsupported, unconnected and historical accounts. A manual trade that later matches CSV or synced data is not
-   duplicated, and its annotations are never silently overwritten.
+4. Permanent owner decision (P2F-R, 2026-12-23), superseding every earlier manual-entry fallback: "TradeAxis does not support manual trade creation. Trading execution records originate from authorized broker synchronization or supported broker CSV imports. Journal annotations remain editable."
+   No route, action or endpoint may create a trade by hand, and none may be added for tests (fixtures go straight into a disposable database).
+   Historical manual records keep their ids, journal, strategy, risk, audit history and Manual source; never relabel them as MT5 records or
+   delete them without a separately approved cleanup. Only P2I (CSV) and P2J (sync) ingest trades. A historical manual trade that later matches
+   CSV or synced data is not duplicated, and its annotations are never silently overwritten.
+   Duplicates (clarified 2026-12-23): broker identifiers scoped to account and broker server decide; deals, positions, partial closes and
+   multiple executions stay distinct; matching symbol, direction, volume, prices and times is only a candidate; never merge or delete on
+   similar details alone; ambiguous matches need owner confirmation; journal annotations and strategy attribution are kept.
 5. Broker-sourced financial and execution fields are protected from ordinary edits; corrections only through audited overrides where
-   supported. Strategy, journal notes, lessons, reviews, extra images and supported risk annotations stay editable. A sync never erases journal content.
+   supported. Strategy, journal notes, lessons, improvements, reviews, extra images and supported risk annotations stay editable through one
+   Save Journal that writes them in one transaction and never an execution value. A sync never erases journal content.
 6. Connection safety: read-only connector; no order placement, change or close; no broker master password in Supabase; no fake Connected
    status; show the real last sync time and offline, stale and failed states.
 

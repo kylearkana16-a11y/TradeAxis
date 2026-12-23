@@ -1,17 +1,14 @@
 import type { Strategy } from "@/lib/domain/types";
-import type { TradeRiskInput } from "@/lib/finance/r-multiple";
 import type { ManualTradeInput } from "@/lib/trades/manual-trade";
 import type { Result } from "@/server/actions/results";
 import {
   assignAccountStrategiesAction,
   correctManualTradeAction,
-  createManualTradeAction,
+  correctTradeNetAction,
   removeTradeAction,
-  saveJournalAction,
+  saveJournalEntryAction,
   saveStrategyAction,
-  saveTradeRiskAction,
   setStrategyArchivedAction,
-  setTradeStrategyAction,
 } from "@/server/actions/trading";
 import { callServer } from "./saved-records";
 import { dropSavedTrade, putSavedAssignments, putSavedJournal, putSavedStrategy, putSavedTrade } from "./workspace-store";
@@ -29,20 +26,32 @@ async function saved<T>(call: () => Promise<Result<T>>, put: (data: T) => void):
 /** A random id chosen when a form opens: the same submission sent twice saves one record. */
 export const formId = () => crypto.randomUUID();
 
-export const createTrade = (id: string, input: ManualTradeInput, strategyId: string | null) =>
-  saved(() => createManualTradeAction(id, input, strategyId), (d) => putSavedTrade(d.trade));
-
 export const correctTrade = (id: string, input: ManualTradeInput) => saved(() => correctManualTradeAction(id, input), (d) => putSavedTrade(d.trade));
 
 export const removeSavedTrade = (id: string, phrase: string) => saved(() => removeTradeAction(id, phrase), (d) => dropSavedTrade(d.id));
 
-export const saveRisk = (id: string, input: TradeRiskInput) => saved(() => saveTradeRiskAction(id, input), (d) => putSavedTrade(d.trade));
+export const correctNet = (id: string, net: string) => saved(() => correctTradeNetAction(id, net), (d) => putSavedTrade(d.trade));
 
-export const saveAttribution = (id: string, strategyId: string | null) =>
-  saved(() => setTradeStrategyAction(id, strategyId), (d) => putSavedTrade(d.trade));
+/** The journal annotations a Save Journal sends; every value is text as typed. */
+export interface JournalDraft {
+  notes: string;
+  lesson: string;
+  improvements: string;
+  initialRisk: string;
+  plannedRr: string;
+  plannedRisk: string;
+  plannedReward: string;
+}
 
-export const saveNotes = (tradeId: string, notes: string, lesson: string) =>
-  saved(() => saveJournalAction(tradeId, { notes, lesson }), (d) => putSavedJournal(d.tradeId, d.entry));
+/** One Save Journal: the trade and its entry change on the page only after the server saved both. */
+export const saveJournalEntry = (tradeId: string, draft: JournalDraft, strategyId: string | null) =>
+  saved(
+    () => saveJournalEntryAction(tradeId, draft, strategyId),
+    (d) => {
+      putSavedTrade(d.trade);
+      putSavedJournal(d.tradeId, d.entry);
+    },
+  );
 
 export const saveStrategyRecord = (strategy: Strategy, accountIds: string[]) =>
   saved(() => saveStrategyAction(strategy.id, strategy, accountIds), (d) => putSavedStrategy(d.strategy, d.assignments));

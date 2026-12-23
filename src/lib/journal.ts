@@ -5,7 +5,7 @@ import { strategyName } from "@/lib/finance/attribution";
 export const IMAGE_CATEGORIES = ["Trade chart", "Entry", "Exit", "Analysis", "Other"] as const;
 export const MAX_IMAGES = 8;
 
-export const isReviewed = (entry: JournalEntry | undefined) => Boolean(entry?.notes || entry?.lesson);
+export const isReviewed = (entry: JournalEntry | undefined) => Boolean(entry?.notes || entry?.lesson || entry?.improvements);
 
 interface SearchData {
   accounts: readonly Account[];

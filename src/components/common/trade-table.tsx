@@ -28,7 +28,7 @@ export function useTradeColumns(): Column<Trade>[] {
         return (
           <>
             <span className="image-indicator">{plural(entry.images.length, "image")}</span>
-            <span className="subcell">{entry.notes || entry.lesson ? "Notes saved" : "No notes"}</span>
+            <span className="subcell">{entry.notes || entry.lesson || entry.improvements ? "Notes saved" : "No notes"}</span>
           </>
         );
       },

@@ -58,50 +58,112 @@ const input = (accountId: string, over: Partial<ManualTradeInput> = {}): ManualT
 const strategy = (name: string): import("@/server/dal/trading").StrategyFields => ({
   name, description: "", instruments: "XAUUSD", timeframe: "M15", rr: "", target: "Custom", maxTrades: "", risk: "", breakEven: "", entry: "", exit: "", session: "",
 });
+/**
+ * A synthetic trade inserted by the test administrator (P2F-R): the app has no way to create one by hand, and imports and
+ * synchronization come later. Without `external_key` and batch it is a historical manual record. Only this disposable database.
+ */
+async function seedTrade(workspace: string, account: string, over: Record<string, unknown> = {}) {
+  const row: Record<string, unknown> = {
+    id: randomUUID(), workspace_id: workspace, account_id: account, trading_day: "2026-12-22", opened_at: "2026-12-22T01:00:00Z",
+    closed_at: "2026-12-22T01:30:00Z", source_timezone: "Asia/Manila", symbol: "XAUUSD", direction: "Buy", lots: "0.50",
+    entry_price: "2650.12345678", exit_price: "2655.1", recorded_net: "245.00", initial_risk: "50.00", planned_rr: "2.00", ...over,
+  };
+  const keys = Object.keys(row);
+  await admin.query(`INSERT INTO app.trades (${keys.join(", ")}) VALUES (${keys.map((_, i) => `$${i + 1}`).join(", ")})`, Object.values(row));
+  return row.id as string;
+}
+const journal = (over: Partial<import("@/server/dal/trading").JournalInput> = {}): import("@/server/dal/trading").JournalInput => ({
+  strategyId: null, notes: "", lesson: "", improvements: "", initialRisk: "50.00", plannedRr: "1:2", plannedRisk: "", plannedReward: "", ...over,
+});
 const tradeRow = async (id: string) => (await admin.query("SELECT *, recorded_net::text AS net_text, lots::text AS lots_text, entry_price::text AS entry_text FROM app.trades WHERE id = $1", [id])).rows[0];
 const auditOf = async (workspace: string, type: string) =>
   (await admin.query("SELECT action, changes FROM app.audit_events WHERE workspace_id = $1 AND entity_type = $2 ORDER BY created_at", [workspace, type])).rows;
 
 describe("trade persistence", () => {
-  test("a manual trade is saved exactly, read back in a new request, and repeated submissions save it once", async () => {
+  test("no manual trade can be created: the data layer and the server actions have no create path (P2F-R)", async () => {
+    expect(Object.keys(trading).filter((k) => /create|add|insert|record/i.test(k))).toEqual([]);
+    const actions = (await import("node:fs")).readFileSync("src/server/actions/trading.ts", "utf8");
+    expect(actions).not.toMatch(/export async function (create|add|insert|record)\w*Trade/i);
+    expect(actions).not.toMatch(/\.trade\.(create|createMany|upsert)\(/);
+    // A correction of a trade that does not exist is refused, never turned into a new trade.
     const { viewer, workspace } = await newUser();
     const account = await addAccount(viewer);
-    const id = randomUUID();
-    const first = await trading.createManualTrade(viewer, id, input(account), null);
-    const again = await trading.createManualTrade(viewer, id, input(account), null);
-    expect([first.repeated, again.repeated]).toEqual([false, true]);
-    const row = await tradeRow(id);
-    expect(row).toMatchObject({ workspace_id: workspace, account_id: account, external_key: null, ticket: null, import_batch_id: null, strategy_id: null });
-    expect([row.net_text, row.lots_text, row.entry_text]).toEqual(["245.00", "0.50000000", "2650.12345678"]);
-    expect([row.commission, row.swap, row.fees, row.stop_loss]).toEqual([null, null, null, null]);
+    await expect(trading.correctManualTrade(viewer, randomUUID(), input(account))).rejects.toMatchObject({ code: "missing" });
+    await expect(trading.saveJournalEntry(viewer, randomUUID(), journal())).rejects.toMatchObject({ code: "missing" });
+    expect((await admin.query("SELECT count(*)::int AS n FROM app.trades WHERE workspace_id = $1", [workspace])).rows[0].n).toBe(0);
+  });
 
+  test("a historical manual trade is read back exactly with its id, source and realized R", async () => {
+    const { viewer, workspace } = await newUser();
+    const account = await addAccount(viewer);
+    const id = await seedTrade(workspace, account);
     const { trades } = await trading.listTrading(viewer);
     expect(trades).toHaveLength(1);
     expect(trades[0]).toMatchObject({ id, account, date: "2026-12-22", net: 245, fees: null, initialRisk: 50, plannedRr: 2, source: "Manual", closedAt: "2026-12-22T01:30:00.000Z" });
     expect(realizedR(trades[0])).toBeCloseTo(4.9, 10);
-    expect(await auditOf(workspace, "trade")).toEqual([{ action: "trade.created", changes: expect.objectContaining({ source: "manual" }) }]);
   });
 
-  test("gross P&L with costs; signed swap; missing risk is unavailable", async () => {
-    const { viewer } = await newUser();
+  test("realized R uses the original monetary risk; a missing risk is N/A, never -1R", async () => {
+    const { viewer, workspace } = await newUser();
     const account = await addAccount(viewer);
-    const { trade } = await trading.createManualTrade(
-      viewer, randomUUID(), input(account, { pnlBasis: "gross", pnl: "253.00", commission: "7.00", swap: "-1.50", otherFees: "0.25", initialRisk: "" }), null,
+    for (const net of ["150.00", "300.00", "-50.00", "-25.00", "-75.00", "0.00"]) await seedTrade(workspace, account, { recorded_net: net });
+    await seedTrade(workspace, account, { recorded_net: "-40.00", initial_risk: null });
+    const { trades } = await trading.listTrading(viewer);
+    expect(trades.map(realizedR)).toEqual([3, 6, -1, -0.5, -1.5, 0, null]);
+    expect(summarizeR(trades)).toMatchObject({ total: 6, covered: 6, count: 7 });
+  });
+
+  test("one Save Journal writes strategy, notes, lessons, improvements and risk together, and never an execution field", async () => {
+    const { viewer, workspace } = await newUser();
+    const account = await addAccount(viewer);
+    const plan = await trading.saveStrategy(viewer, randomUUID(), strategy("SNR"), []);
+    const id = await seedTrade(workspace, account, { initial_risk: null, planned_rr: null, commission: "7.00", swap: "-1.50" });
+    const before = await tradeRow(id);
+    const saved = await trading.saveJournalEntry(
+      viewer, id, journal({ strategyId: plan.strategy.id, notes: "Clean break", lesson: "Wait for the retest", improvements: "Size down on news", initialRisk: "100.00", plannedRr: "1:3" }),
     );
-    expect(trade).toMatchObject({ net: 247.25, commission: 7, swap: -1.5, otherFees: 0.25, fees: 5.75, initialRisk: null });
-    expect(realizedR(trade)).toBeNull();
-    const loss = (await trading.createManualTrade(viewer, randomUUID(), input(account, { pnl: "-50.00" }), null)).trade;
-    expect(realizedR(loss)).toBe(-1);
-    expect(summarizeR([trade, loss])).toMatchObject({ total: -1, covered: 1, count: 2 });
+    expect(saved.changed).toBe(true);
+    expect(saved.trade).toMatchObject({ id, net: 245, initialRisk: 100, plannedRr: 3, strategyId: plan.strategy.id });
+    expect(realizedR(saved.trade)).toBe(2.45);
+    // A new request reads the same.
+    const read = await trading.listTrading(viewer);
+    expect(read.journal[id]).toEqual({ notes: "Clean break", lesson: "Wait for the retest", improvements: "Size down on news", images: [] });
+    expect(read.trades[0]).toMatchObject({ id, strategyId: plan.strategy.id, initialRisk: 100 });
+    // Execution values, id, creation time and source are untouched.
+    const after = await tradeRow(id);
+    for (const column of ["id", "created_at", "account_id", "symbol", "direction", "net_text", "lots_text", "entry_text", "exit_price", "commission", "swap", "closed_at", "corrected_net", "external_key"]) {
+      expect([column, after[column]]).toEqual([column, before[column]]);
+    }
+    const actions = (await admin.query("SELECT action, changes FROM app.audit_events WHERE workspace_id = $1 AND entity_type IN ('trade', 'journal_entry')", [workspace])).rows;
+    expect(actions.map((a) => a.action).sort()).toEqual(["journal_entry.created", "trade.risk_updated", "trade.strategy_changed"]);
+    expect(JSON.stringify(actions)).not.toContain("Clean break");
+    // The same values again: nothing changes and nothing is audited.
+    const audits = async () => (await admin.query("SELECT count(*)::int AS n FROM app.audit_events WHERE workspace_id = $1", [workspace])).rows[0].n;
+    const counted = await audits();
+    const again = await trading.saveJournalEntry(
+      viewer, id, journal({ strategyId: plan.strategy.id, notes: "Clean break", lesson: "Wait for the retest", improvements: "Size down on news", initialRisk: "100.00", plannedRr: "1:3" }),
+    );
+    expect(again.changed).toBe(false);
+    expect(await audits()).toBe(counted);
+  });
+
+  test("an invalid journal save changes nothing at all", async () => {
+    const { viewer, workspace } = await newUser();
+    const account = await addAccount(viewer);
+    const id = await seedTrade(workspace, account);
+    await expect(trading.saveJournalEntry(viewer, id, journal({ notes: "kept?", initialRisk: "-5" }))).rejects.toMatchObject({ code: "invalid" });
+    await expect(trading.saveJournalEntry(viewer, id, journal({ notes: "kept?", strategyId: randomUUID() }))).rejects.toMatchObject({ code: "invalid" });
+    await expect(trading.saveJournalEntry(viewer, id, journal({ lesson: "x".repeat(20_001) }))).rejects.toMatchObject({ code: "invalid" });
+    expect((await trading.listTrading(viewer)).journal).toEqual({});
+    expect((await tradeRow(id)).initial_risk).toBe("50.00");
   });
 
   test("a correction keeps the id, creation time, journal and strategy, and is audited by field name", async () => {
     const { viewer, workspace } = await newUser();
     const account = await addAccount(viewer);
     const plan = await trading.saveStrategy(viewer, randomUUID(), strategy("SNR"), []);
-    const id = randomUUID();
-    await trading.createManualTrade(viewer, id, input(account), plan.strategy.id);
-    await trading.saveJournal(viewer, id, { notes: "Clean break", lesson: "Wait for the retest" });
+    const id = await seedTrade(workspace, account, { strategy_id: plan.strategy.id });
+    await trading.saveJournalEntry(viewer, id, journal({ strategyId: plan.strategy.id, notes: "Clean break", lesson: "Wait for the retest" }));
     const before = await tradeRow(id);
     const { trade, changed } = await trading.correctManualTrade(viewer, id, input(account, { pnl: "240.00", exitPrice: "2655.00" }));
     expect(changed).toBe(true);
@@ -109,7 +171,7 @@ describe("trade persistence", () => {
     const after = await tradeRow(id);
     expect(after.created_at).toEqual(before.created_at);
     expect(after.workspace_id).toBe(workspace);
-    expect((await trading.listTrading(viewer)).journal[id]).toEqual({ notes: "Clean break", lesson: "Wait for the retest", images: [] });
+    expect((await trading.listTrading(viewer)).journal[id]).toEqual({ notes: "Clean break", lesson: "Wait for the retest", improvements: "", images: [] });
     const corrected = (await auditOf(workspace, "trade")).find((a) => a.action === "trade.corrected");
     expect(corrected.changes.fields.sort()).toEqual(["exitPrice", "recordedNet"]);
     expect(JSON.stringify(corrected.changes)).not.toContain("240");
@@ -117,39 +179,45 @@ describe("trade persistence", () => {
     expect((await trading.correctManualTrade(viewer, id, input(account, { pnl: "240.00", exitPrice: "2655.00" }))).changed).toBe(false);
   });
 
-  test("risk and net correction keep the recorded value; removal hides the trade and keeps the row", async () => {
-    const { viewer } = await newUser();
+  test("an imported trade keeps its broker values: only the audited net correction changes its result", async () => {
+    const { viewer, workspace } = await newUser();
     const account = await addAccount(viewer);
-    const id = randomUUID();
-    await trading.createManualTrade(viewer, id, input(account, { initialRisk: "" }), null);
-    const { trade } = await trading.saveTradeRisk(viewer, id, { initialRisk: "100.00", plannedRr: "1:3", net: "200.00" });
-    expect(trade).toMatchObject({ net: 200, recordedNet: 245, initialRisk: 100, plannedRr: 3 });
-    expect(realizedR(trade)).toBe(2);
+    const id = await seedTrade(workspace, account, { external_key: "DEAL-1", symbol: "EURUSD", direction: "Sell", recorded_net: "12.00", initial_risk: null });
+    expect((await trading.listTrading(viewer)).trades[0]).toMatchObject({ id, source: "Sync", net: 12 });
+    await expect(trading.correctManualTrade(viewer, id, input(account))).rejects.toMatchObject({ code: "invalid" });
+    // Journal saving never corrects a result, and keeps an earlier correction.
+    const { trade } = await trading.correctTradeNet(viewer, id, "10.00");
+    expect(trade).toMatchObject({ net: 10, recordedNet: 12 });
+    const saved = await trading.saveJournalEntry(viewer, id, journal({ initialRisk: "5.00", plannedRr: "" }));
+    expect(saved.trade).toMatchObject({ net: 10, recordedNet: 12, initialRisk: 5 });
+    expect(realizedR(saved.trade)).toBe(2);
+    expect((await trading.correctTradeNet(viewer, id, "12.00")).trade).toMatchObject({ net: 12 });
+    expect((await tradeRow(id)).corrected_net).toBeNull();
+    await expect(trading.correctTradeNet(viewer, id, "1.234")).rejects.toMatchObject({ code: "invalid" });
+    const manual = await seedTrade(workspace, account);
+    await expect(trading.correctTradeNet(viewer, manual, "1.00")).rejects.toMatchObject({ code: "invalid" });
+  });
+
+  test("removal hides the trade and keeps the row and its journal", async () => {
+    const { viewer, workspace } = await newUser();
+    const account = await addAccount(viewer);
+    const id = await seedTrade(workspace, account);
+    await trading.saveJournalEntry(viewer, id, journal({ notes: "kept" }));
     await expect(trading.removeTrade(viewer, id, "remove")).rejects.toMatchObject({ code: "invalid" });
     await trading.removeTrade(viewer, id, "REMOVE XAUUSD");
     expect((await trading.listTrading(viewer)).trades).toHaveLength(0);
     expect((await tradeRow(id)).voided_at).not.toBeNull();
-    await expect(trading.saveJournal(viewer, id, { notes: "x", lesson: "" })).rejects.toMatchObject({ code: "missing" });
+    expect((await admin.query("SELECT notes FROM app.journal_entries WHERE trade_id = $1", [id])).rows).toEqual([{ notes: "kept" }]);
+    await expect(trading.saveJournalEntry(viewer, id, journal({ notes: "x" }))).rejects.toMatchObject({ code: "missing" });
   });
 
-  test("an imported trade keeps its broker values: the manual correction is refused", async () => {
+  test("a correction of an archived account's historical trade keeps its account; invalid input is refused", async () => {
     const { viewer, workspace } = await newUser();
     const account = await addAccount(viewer);
-    const id = randomUUID();
-    await admin.query(
-      "INSERT INTO app.trades (id, workspace_id, account_id, external_key, trading_day, symbol, direction, recorded_net) VALUES ($1, $2, $3, 'DEAL-1', '2026-12-20', 'EURUSD', 'Sell', '12.00')",
-      [id, workspace, account],
-    );
-    expect((await trading.listTrading(viewer)).trades[0]).toMatchObject({ id, source: "Sync", net: 12 });
-    await expect(trading.correctManualTrade(viewer, id, input(account))).rejects.toMatchObject({ code: "invalid" });
-  });
-
-  test("invalid input and archived accounts are refused", async () => {
-    const { viewer } = await newUser();
-    const account = await addAccount(viewer);
-    await expect(trading.createManualTrade(viewer, randomUUID(), input(account, { pnl: "1.234" }), null)).rejects.toMatchObject({ code: "invalid" });
+    const id = await seedTrade(workspace, account);
+    await expect(trading.correctManualTrade(viewer, id, input(account, { pnl: "1.234" }))).rejects.toMatchObject({ code: "invalid" });
     await accounts.setAccountArchived(viewer, account, true);
-    await expect(trading.createManualTrade(viewer, randomUUID(), input(account), null)).rejects.toMatchObject({ code: "invalid" });
+    expect((await trading.correctManualTrade(viewer, id, input(account, { pnl: "200.00" }))).trade).toMatchObject({ net: 200, account });
   });
 });
 
@@ -167,16 +235,16 @@ describe("strategies and plans", () => {
     // A custom name is allowed.
     await trading.saveStrategy(viewer, randomUUID(), strategy("London open fade v2"), []);
 
-    const t = randomUUID();
-    await trading.createManualTrade(viewer, t, input(a), id);
+    const t = await seedTrade(workspace, a, { strategy_id: id });
     await trading.setStrategyArchived(viewer, id, true);
     const archived = await trading.listTrading(viewer);
     expect(archived.strategies.find((s) => s.id === id)?.archivedAt).toBeTruthy();
     expect(archived.trades[0].strategyId).toBe(id);
     expect(archived.assignments[a]).toEqual([id]);
-    // No new trade may be tagged with it; the tagged one keeps it.
-    await expect(trading.createManualTrade(viewer, randomUUID(), input(a), id)).rejects.toMatchObject({ code: "invalid" });
-    expect((await trading.setTradeStrategy(viewer, t, id)).changed).toBe(false);
+    // No other trade may be tagged with it; the tagged one keeps it.
+    const other = await seedTrade(workspace, a);
+    await expect(trading.saveJournalEntry(viewer, other, journal({ strategyId: id }))).rejects.toMatchObject({ code: "invalid" });
+    expect((await trading.saveJournalEntry(viewer, t, journal({ strategyId: id }))).changed).toBe(false);
     // The name stays reserved.
     await expect(trading.saveStrategy(viewer, randomUUID(), strategy("CRT"), [])).rejects.toMatchObject({ code: "duplicate" });
     await trading.setStrategyArchived(viewer, id, false);
@@ -185,7 +253,7 @@ describe("strategies and plans", () => {
   });
 
   test("several strategies per account, one strategy on several accounts; plans never tag trades and removing one keeps attribution", async () => {
-    const { viewer } = await newUser();
+    const { viewer, workspace } = await newUser();
     const [a, b] = [await addAccount(viewer), await addAccount(viewer, { label: "Beta 100K" })];
     const [snr, breakout] = [randomUUID(), randomUUID()];
     await trading.saveStrategy(viewer, snr, strategy("SNR"), [a, b]);
@@ -194,26 +262,27 @@ describe("strategies and plans", () => {
     expect(plans.assignments[a]?.sort()).toEqual([snr, breakout].sort());
     expect(plans.assignments[b]).toEqual([snr]);
 
-    const untagged = randomUUID();
-    await trading.createManualTrade(viewer, untagged, input(a), null);
+    const untagged = await seedTrade(workspace, a);
     expect((await trading.listTrading(viewer)).trades[0].strategyId).toBeNull();
-    await trading.setTradeStrategy(viewer, untagged, breakout);
+    await trading.saveJournalEntry(viewer, untagged, journal({ strategyId: breakout }));
     await trading.assignAccountStrategies(viewer, a, [snr]);
     const after = await trading.listTrading(viewer);
     expect(after.trades[0].strategyId).toBe(breakout);
     expect(after.assignments[a]).toEqual([snr]);
-    await trading.setTradeStrategy(viewer, untagged, null);
+    await trading.saveJournalEntry(viewer, untagged, journal({ strategyId: null }));
     expect((await trading.listTrading(viewer)).trades[0].strategyId).toBeNull();
   });
 });
 
 describe("environments and the financial ledger", () => {
   test("demo trades persist, stay out of real scope, and no trade writes a ledger record", async () => {
-    const { viewer } = await newUser();
+    const { viewer, workspace } = await newUser();
     const real = await addAccount(viewer);
     const demo = await addAccount(viewer, { environment: "demo", stage: "Free Trial" });
-    await trading.createManualTrade(viewer, randomUUID(), input(real, { pnl: "100.00" }), null);
-    await trading.createManualTrade(viewer, randomUUID(), input(demo, { pnl: "900.00" }), null);
+    await seedTrade(workspace, real, { recorded_net: "100.00" });
+    await seedTrade(workspace, demo, { recorded_net: "900.00" });
+    // A journal save on a demo trade changes no figure and writes no cash.
+    await trading.saveJournalEntry(viewer, (await trading.listTrading(viewer)).trades[1].id, journal({ notes: "demo" }));
     const { trades } = await trading.listTrading(viewer);
     const list = (await accounts.listAccountData(viewer)).accounts.map(toAccount);
     const net = (env?: "real" | "demo" | "all") => forAccounts(trades, accountsInScope(list, "all", env)).reduce((s, t) => s + t.net, 0);
@@ -229,22 +298,18 @@ describe("workspace isolation", () => {
     const other = await newUser();
     const account = await addAccount(owner.viewer);
     const otherAccount = await addAccount(other.viewer);
-    const trade = randomUUID();
+    const trade = await seedTrade(owner.workspace, account);
     const plan = randomUUID();
-    await trading.createManualTrade(owner.viewer, trade, input(account), null);
     await trading.saveStrategy(owner.viewer, plan, strategy("SNR"), [account]);
-    await trading.saveJournal(owner.viewer, trade, { notes: "private", lesson: "" });
+    await trading.saveJournalEntry(owner.viewer, trade, journal({ notes: "private" }));
 
     expect(await trading.listTrading(other.viewer)).toEqual({ trades: [], strategies: [], assignments: {}, journal: {} });
-    await expect(trading.createManualTrade(other.viewer, randomUUID(), input(account), null)).rejects.toMatchObject({ code: "invalid" });
-    await expect(trading.createManualTrade(other.viewer, randomUUID(), input(otherAccount), plan)).rejects.toMatchObject({ code: "invalid" });
-    // Reusing the owner's trade id saves nothing and says nothing about it.
-    await expect(trading.createManualTrade(other.viewer, trade, input(otherAccount), null)).rejects.toMatchObject({ code: "duplicate" });
+    const own = await seedTrade(other.workspace, otherAccount);
+    await expect(trading.saveJournalEntry(other.viewer, own, journal({ strategyId: plan }))).rejects.toMatchObject({ code: "invalid" });
     for (const attempt of [
       () => trading.correctManualTrade(other.viewer, trade, input(otherAccount)),
-      () => trading.saveTradeRisk(other.viewer, trade, { initialRisk: "1", plannedRr: "" }),
-      () => trading.setTradeStrategy(other.viewer, trade, null),
-      () => trading.saveJournal(other.viewer, trade, { notes: "x", lesson: "" }),
+      () => trading.saveJournalEntry(other.viewer, trade, journal({ notes: "x" })),
+      () => trading.correctTradeNet(other.viewer, trade, "1.00"),
       () => trading.removeTrade(other.viewer, trade, "REMOVE XAUUSD"),
       () => trading.setStrategyArchived(other.viewer, plan, true),
       () => trading.assignAccountStrategies(other.viewer, account, []),

@@ -1,10 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
+import { Client } from "pg";
 import { open } from "../e2e/hydrated";
 
 /**
- * Saved trades, journal notes, strategies and plans in a personal build (P2F), against the disposable local stack only. Runs after
- * workspace-accounts.spec.ts. Its two accounts and their trades are deleted again; the two synthetic strategies stay in the disposable
- * database, and CI checks the counts.
+ * Saved trades, journal annotations, strategies and plans in a personal build (P2F, P2F-R), against the disposable local stack only.
+ * Runs after workspace-accounts.spec.ts. TradeAxis creates no trade by hand, so the trades are synthetic fixtures written straight
+ * into this disposable database (`LOCAL_URL`, CI only), never through an app endpoint. Its two accounts and their trades are deleted
+ * again; the two synthetic strategies stay in the disposable database, and CI checks the counts.
  */
 const EMAIL = "owner@example.com";
 const PASSWORD = "second long password 2";
@@ -28,9 +30,35 @@ test.beforeAll(async ({ browser }) => {
 });
 test.afterAll(() => page.context().close());
 
-/** A closing time two hours ago, in Manila time, as a datetime-local field takes it. */
-const closedAt = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 16);
 const status = () => page.locator(".profile-status").first();
+const NO_TRADES = "No trades available. Connect your trading platform to synchronize your trading history.";
+
+/** Runs SQL as the administrator of the disposable CI database. Never the official project. */
+async function sql<T extends Record<string, unknown>>(text: string, values: unknown[] = []): Promise<T[]> {
+  const url = process.env.LOCAL_URL;
+  if (!url || !/@(127\.0\.0\.1|localhost):54322\//.test(url)) throw new Error("Synthetic trade fixtures need the disposable local stack (LOCAL_URL).");
+  const db = new Client(url);
+  await db.connect();
+  try {
+    return (await db.query(text, values)).rows as T[];
+  } finally {
+    await db.end();
+  }
+}
+
+/** One synthetic historical manual trade (no broker key, no import batch), closed two hours ago, in the owner's account `label`. */
+async function seedTrade(label: string, net: string, risk: string | null, strategy?: string) {
+  const [row] = await sql<{ id: string }>(
+    `INSERT INTO app.trades (workspace_id, account_id, trading_day, closed_at, source_timezone, symbol, direction, recorded_net, initial_risk, strategy_id)
+     SELECT a.workspace_id, a.id, ((now() - interval '2 hours') AT TIME ZONE 'Asia/Manila')::date, now() - interval '2 hours', 'Asia/Manila', 'XAUUSD', 'Buy',
+            $2::numeric, $3::numeric, (SELECT s.id FROM app.strategies s WHERE s.workspace_id = a.workspace_id AND s.name = $4)
+     FROM app.accounts a WHERE a.label = $1 RETURNING id`,
+    [label, net, risk, strategy ?? null],
+  );
+  if (!row) throw new Error(`No account ${label}`);
+  return row.id;
+}
+const tradeCount = async () => Number((await sql<{ n: string }>("SELECT count(*) AS n FROM app.trades WHERE voided_at IS NULL"))[0].n);
 
 async function addAccount(label: string, login: string, demo: boolean) {
   await open(page, "/accounts/connections");
@@ -46,21 +74,6 @@ async function addAccount(label: string, login: string, demo: boolean) {
   }
   await page.getByRole("button", { name: "Save account" }).click();
   await expect(page.getByRole("status").filter({ hasText: "manual / not connected" })).toBeVisible();
-}
-
-async function addTrade(account: string, pnl: string, risk: string, strategy?: string) {
-  await open(page, "/journal");
-  await page.getByRole("button", { name: "Add trade" }).click();
-  await page.getByLabel("Trading account", { exact: true }).selectOption({ label: account });
-  await page.getByLabel("Instrument", { exact: true }).fill("xauusd");
-  await page.getByLabel("Closed (Manila time)", { exact: true }).fill(closedAt());
-  await page.getByLabel("P&L (USD)", { exact: true }).fill(pnl);
-  await page.getByLabel("Initial risk (USD, optional)", { exact: true }).fill(risk);
-  if (strategy) await page.getByLabel("Primary strategy", { exact: true }).selectOption({ label: strategy });
-  const save = page.getByRole("button", { name: "Save trade" });
-  // A double click saves one trade: the id is chosen when the form opens.
-  await save.dblclick();
-  await expect(page).toHaveURL(/\/journal\/[0-9a-f-]{36}/);
 }
 
 test("accounts and strategies: one strategy on two accounts, two strategies on one account", async () => {
@@ -88,17 +101,43 @@ test("accounts and strategies: one strategy on two accounts, two strategies on o
   await expect(planned.getByRole("button", { name: "Breakout" })).toBeVisible();
 });
 
-test("a manual trade is saved once, with its net P&L and realized R, and a planned ratio never replaces it", async () => {
-  await addTrade(REAL, "245.00", "50.00", "SNR");
-  await expect(page.getByText("+$245.00").first()).toBeVisible();
-  await expect(page.getByText(/\+4\.90?R/).first()).toBeVisible();
-  await expect(page.getByText("Manual entry")).toBeVisible();
-  await addTrade(REAL, "-50.00", "");
-  await expect(page.getByText("Initial risk not provided")).toBeVisible();
+test("no manual trade creation: an empty journal says how trades arrive; historical records show their saved values", async () => {
   await open(page, "/journal");
   await page.getByLabel("Date range").selectOption("all");
-  // Two trades, not three: the double click above saved each once. Both are real, so Real shows them.
+  await expect(page.getByText(NO_TRADES)).toBeVisible();
+  await expect(page.getByText("Automatic synchronization is not available yet.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("button", { name: /add (manual )?trade/i })).toHaveCount(0);
+  // No connection action is offered before synchronization exists, and nothing claims to be connected.
+  await expect(page.getByRole("button", { name: /^connect/i })).toHaveCount(0);
+  await expect(page.getByText(/^Connected$/)).toHaveCount(0);
+
+  await seedTrade(REAL, "245.00", "50.00", "SNR");
+  await seedTrade(REAL, "-50.00", null);
+  await open(page, "/journal");
+  await page.getByLabel("Date range").selectOption("all");
   await expect(page.getByRole("button", { name: /^Open journal for/ })).toHaveCount(2);
+  await page.getByLabel("Trade strategy", { exact: true }).selectOption({ label: "SNR" });
+  await page.getByRole("button", { name: /^Open journal for/ }).first().click();
+  await expect(page).toHaveURL(/\/journal\/[0-9a-f-]{36}/);
+  await expect(page.getByText("+$245.00").first()).toBeVisible();
+  await expect(page.getByText(/\+4\.90?R/).first()).toBeVisible();
+  await expect(page.getByText("Manual entry (historical)")).toBeVisible();
+});
+
+test("a supplemental risk annotation gives realized R; a missing risk stays N/A and is never -1R", async () => {
+  await open(page, "/journal");
+  await page.getByLabel("Date range").selectOption("all");
+  await page.getByLabel("Trade outcome").selectOption({ label: "Losses" });
+  await page.getByRole("button", { name: /^Open journal for/ }).first().click();
+  await expect(page.getByText("Initial risk not provided")).toBeVisible();
+  await page.getByLabel("Initial risk (USD)").fill("50.00");
+  // A double click saves once and never changes the execution record.
+  await page.getByRole("button", { name: "Save journal" }).dblclick();
+  await expect(page.getByRole("status").filter({ hasText: "Journal saved." })).toBeVisible();
+  await page.reload();
+  await expect(page.locator(".day-stat-grid .metric-val").last()).toHaveText("−1R");
+  await expect(page.getByText("−$50.00").first()).toBeVisible();
+  expect(await tradeCount()).toBe(2);
 });
 
 test("journal notes persist after a reload and a new sign-in, and survive a trade correction", async () => {
@@ -109,9 +148,11 @@ test("journal notes persist after a reload and a new sign-in, and survive a trad
   await expect(page).toHaveURL(/\/journal\/[0-9a-f-]{36}/);
   const address = page.url();
   await page.getByLabel("Trade notes").fill("Clean break and retest");
-  await page.getByLabel("Lessons & improvements").fill("Wait for the close");
+  await page.getByLabel("Lessons learned").fill("Wait for the close");
+  await page.getByLabel("Improvements").fill("Scale out at 2R");
   await page.getByRole("button", { name: "Save journal" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Journal saved." })).toBeVisible();
+  await expect(page.getByText("+$245.00").first()).toBeVisible();
 
   await page.getByRole("button", { name: "Trader account menu" }).click();
   await page.getByRole("menuitem", { name: "Log out" }).click();
@@ -119,6 +160,7 @@ test("journal notes persist after a reload and a new sign-in, and survive a trad
   await signIn();
   await open(page, address);
   await expect(page.getByLabel("Trade notes")).toHaveValue("Clean break and retest");
+  await expect(page.getByLabel("Improvements")).toHaveValue("Scale out at 2R");
 
   await page.getByRole("button", { name: "Correct trade" }).click();
   await page.getByLabel("P&L (USD)", { exact: true }).fill("240.00");
@@ -127,12 +169,12 @@ test("journal notes persist after a reload and a new sign-in, and survive a trad
   await page.reload();
   await expect(page.getByText("+$240.00").first()).toBeVisible();
   await expect(page.getByLabel("Trade notes")).toHaveValue("Clean break and retest");
-  await expect(page.getByLabel("Lessons & improvements")).toHaveValue("Wait for the close");
+  await expect(page.getByLabel("Lessons learned")).toHaveValue("Wait for the close");
   await expect(page.getByLabel("Primary trade strategy")).toHaveValue(/[0-9a-f-]{36}/);
 });
 
 test("a demo trade persists, is shown only in Demo or All, and adds nothing to financial records", async () => {
-  await addTrade(`${DEMO} · Demo`, "900.00", "100.00");
+  await seedTrade(DEMO, "900.00", "100.00");
   await open(page, "/journal");
   await page.getByLabel("Date range").selectOption("all");
   await expect(page.getByLabel("Journal environment")).toHaveValue("real");
@@ -170,6 +212,8 @@ test("removing a trade needs the exact text; then the accounts and the firm are 
   await expect(page).toHaveURL(/\/journal(\?|$)/);
   await page.getByLabel("Date range").selectOption("all");
   await expect(page.getByRole("button", { name: /^Open journal for/ })).toHaveCount(1);
+  // The removed row and its journal stay in the database; no other trade was introduced.
+  expect(await tradeCount()).toBe(2);
 
   for (const label of [REAL, DEMO]) {
     await open(page, "/accounts");

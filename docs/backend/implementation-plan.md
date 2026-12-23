@@ -84,6 +84,10 @@ databases.
 
 ## Sequence
 
+The owner renamed the later phases; the approved order is now P2F-R, P2G (database analytics), P2G-R (currency conversion), P2H (private
+files), P2I (MT5 CSV import), P2J (automatic MT5 sync), P2K (integration and security review), P2L (deployment). The table below is the
+original plan, kept for its exit criteria.
+
 | Phase | Scope | Finished when |
 | --- | --- | --- |
 | P2B.1-2 | CI and read-only preflight | CI done; preflight continued in P2B.2R-FIX |
@@ -367,7 +371,7 @@ Branch `feat/p2f-trades-journal-strategies`. **No migration**: `trades`, `trade_
   `created_at`, `external_key`, `ticket` or `import_batch_id`. Each change writes one audit line with field names only.
 - **Reads:** the workspace layout reads accounts, ledger and trading together (`listTrading`): trades not voided, every strategy
   (archived included, so tagged history keeps its name), plans and journal notes. A failed read shows the workspace as not loaded.
-- **Manual trade** (`src/lib/trades/manual-trade.ts`, shared by the form and the server): account of the workspace and not archived,
+- **Manual trade** (creation removed by P2F-R below; correction of historical records stays) (`src/lib/trades/manual-trade.ts`): account of the workspace and not archived,
   instrument, Buy/Sell, closing time (Manila, stored as UTC; `trading_day` = Manila closing day), optional opening time, lots, prices, stop,
   target, costs, initial risk and planned ratio. Empty stays null. P&L is entered **net** (costs recorded, never subtracted again) or
   **gross** (commission, swap and other fees all required, subtracted once in whole cents; a negative swap is a credit). The form chooses
@@ -394,6 +398,36 @@ Branch `feat/p2f-trades-journal-strategies`. **No migration**: `trades`, `trade_
   no MT5 import or sync (P2I, P2J). A partial close, several deals per position, netting, hedging and broker adjustments are mapped through
   `trade_deals.position_ticket` to one stable trade by rules written with P2I/P2J; one deal is never assumed to be one closed trade.
 
+## P2F-R: automation-only journal, 2026-12-23
+
+Permanent owner decision: "TradeAxis does not support manual trade creation. Trading execution records originate from authorized broker
+synchronization or supported broker CSV imports. Journal annotations remain editable." It supersedes every manual-entry fallback.
+
+- **Removed:** the Journal "Add trade" button and form, `createManualTradeAction`, `createTrade` and the data function `createManualTrade`.
+  No action, route or data function inserts a trade; a stale client request to the old action id finds no action. Tests prove it (DB test
+  of the module and actions, a CI step on the build's server action manifest, and a browser check of every trading page).
+- **Kept:** every stored trade, id, journal entry, strategy attribution, risk value, audit line and derived Manual source. The audited
+  correction (`correctManualTrade`) and removal of historical manual records stay. Shared persistence (`toTrade`, `lockedTrade`, the
+  `trades` table and its keys) stays for P2I and P2J. No table or field was removed.
+- **Unified Edit Journal** (`trade-detail-view.tsx`): read-only trade information (account, server, ids, instrument, direction, volume,
+  times, prices, original SL/TP, costs, gross and net, outcome, source) and automatic risk figures; editable strategy, notes, lessons
+  learned, improvements, supplemental risk annotations and session-only screenshots; Cancel and one Save Journal. `saveJournalEntry`
+  writes strategy, risk annotations and text in one transaction (all or nothing), audited by field name, and never an execution column.
+  Saving state, accurate success and error messages, double-submit protection and an unsaved-changes warning. Images still last for the
+  visit only (P2H); automatic capture is shown as not available (P2J).
+- **Net correction** of an imported or synchronized trade is its own audited action (`correctTradeNet`, `trade.net_corrected`), never
+  part of Save Journal; a journal save keeps an earlier correction.
+- **Figures** (`src/lib/trades/journal-figures.ts`): realized R = net P&L / original monetary risk (shared engine), risk % of account
+  size, achieved RR (winners only), outcome. Missing risk = N/A, never inferred and never -1R. Planned RR stays separate.
+- **Status:** Journal shows how trades arrive, each account's real sync state (Connected only after a successful sync) and, for an empty
+  workspace, "No trades available. Connect your trading platform to synchronize your trading history." No connection action is shown.
+- **Migration** `20261223200000_journal_improvements`: adds `journal_entries.improvements text NOT NULL DEFAULT ''` (owner chose a
+  separate column). Additive, catalog-only default, existing rows unchanged, covered by the existing grants and RLS. Applied to the official
+  project only after owner approval, with the usual backup and checks.
+- **Tests:** database tests use synthetic trades inserted by the test administrator; the personal browser spec inserts them into the
+  disposable CI stack through `LOCAL_URL`. No test-only endpoint exists.
+
 ## Exact next task
 
-P2F owner acceptance. P2G starts only when the owner approves it.
+Owner approval to apply migration `20261223200000_journal_improvements`; then apply, merge PR, rebuild, and P2F-R owner acceptance.
+P2G starts only when the owner approves it.

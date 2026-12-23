@@ -17,6 +17,9 @@ All trade results are net realized P&L in USD, after execution costs, on the clo
 | Expectancy | Net P&L ÷ closed trades |
 | Realized R | Net P&L ÷ initial risk, per trade, then added up. Trades without a positive risk are left out, never 0R, and the coverage is shown. $100 risk, 1:5 planned, $350 earned: +3.5R |
 | Planned RR | Planned reward ÷ planned risk, or the ratio the owner chose. Averaged over the trades that have one, never summed and never mixed with realized R |
+| Achieved RR (one trade) | Net profit of a winning trade ÷ original monetary risk, shown as 1:x. A loss, a break-even or a missing risk is N/A. Never replaces the signed realized R |
+| Risk % (one trade) | Original monetary risk ÷ the account's nominal size × 100. N/A without either value |
+| Trade outcome | Win, Loss or Break-even by the sign of the net realized P&L after costs |
 | Corrected result | An owner may correct a net P&L in the trade's details. The recorded value stays visible and every figure uses the correction |
 | Duration | Closing minus opening time, averaged over the trades that have both |
 | Commission, swap, lots, pips | Totals only when every trade has the value |

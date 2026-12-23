@@ -343,15 +343,16 @@ model StrategyImage {
 }
 
 model JournalEntry {
-  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  workspaceId String    @map("workspace_id") @db.Uuid
-  tradeId     String    @map("trade_id") @db.Uuid
-  notes       String    @default("") @db.Text
-  lesson      String    @default("") @db.Text
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  trade       Trade     @relation(fields: [workspaceId, tradeId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId  String    @map("workspace_id") @db.Uuid
+  tradeId      String    @map("trade_id") @db.Uuid
+  notes        String    @default("") @db.Text
+  lesson       String    @default("") @db.Text
+  improvements String    @default("") @db.Text
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  trade        Trade     @relation(fields: [workspaceId, tradeId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
 
   @@unique([workspaceId, tradeId])
   @@map("journal_entries")

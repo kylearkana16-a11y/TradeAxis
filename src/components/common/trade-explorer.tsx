@@ -77,12 +77,14 @@ interface TradeExplorerProps {
   description?: string;
   trades: readonly Trade[];
   aside?: ReactNode;
+  /** Shown when the scope holds no trade at all, before any filter. */
+  emptyText?: string;
 }
 
 type FilterKey = "instrument" | "direction" | "outcome" | "session" | "strategyId";
 
 /** Searchable, sortable and paged list of closed trades, shared by every page that shows a full history. */
-export function TradeExplorer({ id, title, description, trades, aside }: TradeExplorerProps) {
+export function TradeExplorer({ id, title, description, trades, aside, emptyText }: TradeExplorerProps) {
   const { explorers } = useUi("explorers");
   const workspace = useWorkspace();
   const open = useOpen();
@@ -136,7 +138,7 @@ export function TradeExplorer({ id, title, description, trades, aside }: TradeEx
         columns={columns}
         rows={rows}
         rowKey={(t) => t.id}
-        empty="No matching trades."
+        empty={!trades.length && emptyText ? emptyText : "No matching trades."}
         onOpen={(t) => open.trade(t.id)}
         intent={(t) => open.intent.trade(t.id)}
         sort={{ header: sorted.header, desc: view.desc }}

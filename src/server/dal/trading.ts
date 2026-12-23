@@ -1,7 +1,7 @@
 import "server-only";
 import { toAccount } from "@/lib/accounts/account-input";
 import type { Account, JournalEntry, Strategy, StrategyAssignments, Trade } from "@/lib/domain/types";
-import { parseTradeRisk, type TradeRiskInput } from "@/lib/finance/r-multiple";
+import { parseTradeRisk } from "@/lib/finance/r-multiple";
 import { strategyNameError, TARGET_METHODS } from "@/lib/strategies";
 import { centsText, parseManualTrade, removalPhrase, signedCents, tradeSource, type ManualTradeColumns, type ManualTradeInput } from "@/lib/trades/manual-trade";
 import type { Prisma } from "@/generated/prisma/client";
@@ -9,7 +9,7 @@ import type { VerifiedClaims } from "@/server/db";
 import { accountRecords, audit, type Db, inWorkspace, isUniqueViolation, RecordError } from "./core";
 
 /**
- * Trades, journal entries, strategies and account plans of one workspace (P2F). The workspace always comes from the verified session
+ * Trades, journal entries, strategies and account plans of one workspace (P2F, P2F-R). The workspace always comes from the verified session
  * (`inWorkspace`); an id from the browser only selects inside it, and row level security repeats the check.
  */
 
@@ -137,14 +137,14 @@ async function tradingOf(db: Db, workspaceId: string): Promise<TradingData> {
   const [trades, strategies, journal] = await Promise.all([
     db.trade.findMany({ where: { workspaceId, voidedAt: null }, orderBy: [{ tradingDay: "asc" }, { closedAt: "asc" }, { createdAt: "asc" }], select: TRADE }),
     db.strategy.findMany({ where: { workspaceId }, orderBy: { createdAt: "asc" }, select: STRATEGY }),
-    db.journalEntry.findMany({ where: { workspaceId, trade: { voidedAt: null } }, select: { tradeId: true, notes: true, lesson: true } }),
+    db.journalEntry.findMany({ where: { workspaceId, trade: { voidedAt: null } }, select: { tradeId: true, notes: true, lesson: true, improvements: true } }),
   ]);
   return {
     trades: trades.map(toTrade),
     strategies: strategies.map(toStrategy),
     assignments: await assignmentsOf(db, workspaceId),
     // Screenshots wait for private file storage (P2H): a saved entry has none.
-    journal: Object.fromEntries(journal.map((j) => [j.tradeId, { notes: j.notes, lesson: j.lesson, images: [] }])),
+    journal: Object.fromEntries(journal.map((j) => [j.tradeId, { notes: j.notes, lesson: j.lesson, improvements: j.improvements, images: [] }])),
   };
 }
 
@@ -161,7 +161,10 @@ async function lockedTrade(db: Db, workspaceId: string, id: string): Promise<Tra
   return db.trade.findUniqueOrThrow({ where: { id }, select: TRADE });
 }
 
-/** The columns a manual entry may write. Ownership, ids, source keys and creation time are never among them. */
+/**
+ * The columns a correction of a historical manual trade may write. TradeAxis creates no trade by hand (P2F-R): trades come from
+ * authorized broker synchronization or supported broker CSV imports. Ownership, ids, source keys and creation time are never written.
+ */
 const manualColumns = (c: ManualTradeColumns) => ({
   accountId: c.accountId,
   symbol: c.symbol,
@@ -198,23 +201,6 @@ async function taggable(db: Db, workspaceId: string, strategyId: string | null, 
   return strategy.id;
 }
 
-/**
- * Records a manual trade. `id` is chosen by the form when it opens, so the same submission sent twice saves one trade. The strategy is
- * only the one the owner chose; an account plan never tags a trade.
- */
-export function createManualTrade(viewer: VerifiedClaims, id: string, input: ManualTradeInput, strategyId: string | null) {
-  return inWorkspace(viewer, async (db, workspaceId) => {
-    const columns = manualColumns(validTrade(input, await accountsOf(db, workspaceId)));
-    const strategy = await taggable(db, workspaceId, strategyId);
-    const { count } = await db.trade.createMany({ data: [{ id, workspaceId, ...columns, strategyId: strategy }], skipDuplicates: true });
-    const row = await db.trade.findFirst({ where: { id, workspaceId }, select: TRADE });
-    // The id exists outside this workspace: refuse without saying more.
-    if (!row) throw new RecordError("duplicate", "This trade could not be saved. Reload the page and enter it again.");
-    if (count) await audit(db, viewer, workspaceId, "trade.created", "trade", id, { source: "manual", fields: Object.keys(columns) });
-    return { trade: toTrade(row), repeated: count === 0 };
-  });
-}
-
 /** Names of the columns whose stored value differs; values never enter the audit history. */
 function changedColumns(row: TradeRow, next: Record<string, unknown>) {
   const same = (a: unknown, b: unknown) => {
@@ -244,37 +230,22 @@ export function correctManualTrade(viewer: VerifiedClaims, id: string, input: Ma
   });
 }
 
-/** Initial risk, plan and an optional net correction. Realized R follows from them in the shared engine, never stored. */
-export function saveTradeRisk(viewer: VerifiedClaims, id: string, input: TradeRiskInput) {
+/**
+ * The audited correction of an imported or synchronized trade's net result. The recorded broker value stays; `correctedNet` is set or,
+ * when the typed amount equals it, cleared. A manual trade is corrected as a whole (`correctManualTrade`).
+ */
+export function correctTradeNet(viewer: VerifiedClaims, id: string, netText: string) {
   return inWorkspace(viewer, async (db, workspaceId) => {
     const before = await lockedTrade(db, workspaceId, id);
-    const parsed = parseTradeRisk(input, money(before.recordedNet));
-    if ("error" in parsed) throw new RecordError("invalid", parsed.error);
-    const { risk } = parsed;
-    const cents = (value: number | null | undefined) => (value ? value.toFixed(2) : null);
-    const columns = {
-      initialRisk: cents(risk.initialRisk),
-      plannedRr: risk.plannedRr ? risk.plannedRr.toFixed(2) : null,
-      plannedRisk: cents(risk.plannedRisk),
-      plannedReward: cents(risk.plannedReward),
-      correctedNet: typeof risk.net === "number" ? risk.net.toFixed(2) : null,
-    };
+    if (tradeSource(before) === "Manual") throw new RecordError("invalid", "Correct a manual trade with Correct trade.");
+    const cents = signedCents(netText.replace("\u2212", "-"));
+    if (cents === undefined) throw new RecordError("invalid", "Net realized P&L must be a USD amount with two decimals maximum, e.g. -83.33.");
+    const net = centsText(cents);
+    const columns = { correctedNet: before.recordedNet.equals(net) ? null : net };
     const fields = changedColumns(before, columns);
     if (!fields.length) return { trade: toTrade(before), changed: false };
     const row = await db.trade.update({ where: { id }, data: columns, select: TRADE });
-    await audit(db, viewer, workspaceId, "trade.risk_updated", "trade", id, { fields });
-    return { trade: toTrade(row), changed: true };
-  });
-}
-
-/** The trade's one primary strategy, or Unassigned. Results move with it; no amount changes. */
-export function setTradeStrategy(viewer: VerifiedClaims, id: string, strategyId: string | null) {
-  return inWorkspace(viewer, async (db, workspaceId) => {
-    const before = await lockedTrade(db, workspaceId, id);
-    const strategy = await taggable(db, workspaceId, strategyId, before.strategyId);
-    if (strategy === before.strategyId) return { trade: toTrade(before), changed: false };
-    const row = await db.trade.update({ where: { id }, data: { strategyId: strategy }, select: TRADE });
-    await audit(db, viewer, workspaceId, "trade.strategy_changed", "trade", id, { fields: ["strategyId"] });
+    await audit(db, viewer, workspaceId, "trade.net_corrected", "trade", id, { fields });
     return { trade: toTrade(row), changed: true };
   });
 }
@@ -293,24 +264,69 @@ export function removeTrade(viewer: VerifiedClaims, id: string, phrase: string) 
   });
 }
 
-/** Notes and lessons, independent of the trade's broker or manual values. Saving them never changes the trade. */
-export function saveJournal(viewer: VerifiedClaims, tradeId: string, input: { notes: string; lesson: string }) {
+/** The annotations one Save Journal writes. Every value is text from the form; the risk fields are optional. */
+export interface JournalInput {
+  strategyId: string | null;
+  notes: string;
+  lesson: string;
+  improvements: string;
+  initialRisk: string;
+  plannedRr: string;
+  plannedRisk: string;
+  plannedReward: string;
+}
+
+/**
+ * One Save Journal (P2F-R): strategy, notes, lessons, improvements and risk annotations in one transaction, so either everything is
+ * saved or nothing is. Only annotation columns can change. Execution values (prices, times, volume, costs, recorded and corrected net,
+ * source keys, account) are never written here.
+ */
+export function saveJournalEntry(viewer: VerifiedClaims, tradeId: string, input: JournalInput) {
   return inWorkspace(viewer, async (db, workspaceId) => {
-    await lockedTrade(db, workspaceId, tradeId);
-    const [notes, lesson] = [input.notes, input.lesson].map((t) => t.replace(/\r\n/g, "\n"));
-    if (notes.length > MAX_TEXT || lesson.length > MAX_TEXT) throw new RecordError("invalid", `Notes and lessons are limited to ${MAX_TEXT.toLocaleString("en-US")} characters each.`);
-    const before = await db.journalEntry.findFirst({ where: { workspaceId, tradeId }, select: { id: true, notes: true, lesson: true } });
-    const fields = [...(notes !== (before?.notes ?? "") ? ["notes"] : []), ...(lesson !== (before?.lesson ?? "") ? ["lesson"] : [])];
-    if (fields.length) {
-      const row = await db.journalEntry.upsert({
+    const before = await lockedTrade(db, workspaceId, tradeId);
+    const [notes, lesson, improvements] = [input.notes, input.lesson, input.improvements].map((t) => t.replace(/\r\n/g, "\n"));
+    if ([notes, lesson, improvements].some((t) => t.length > MAX_TEXT)) {
+      throw new RecordError("invalid", `Notes, lessons and improvements are limited to ${MAX_TEXT.toLocaleString("en-US")} characters each.`);
+    }
+    // No net here: the journal never corrects a result.
+    const parsed = parseTradeRisk({ initialRisk: input.initialRisk, plannedRr: input.plannedRr, plannedRisk: input.plannedRisk, plannedReward: input.plannedReward });
+    if ("error" in parsed) throw new RecordError("invalid", parsed.error);
+    const { risk } = parsed;
+    const cents = (value: number | null | undefined) => (value ? value.toFixed(2) : null);
+    const riskColumns = {
+      initialRisk: cents(risk.initialRisk),
+      plannedRr: risk.plannedRr ? risk.plannedRr.toFixed(2) : null,
+      plannedRisk: cents(risk.plannedRisk),
+      plannedReward: cents(risk.plannedReward),
+    };
+    const strategyId = await taggable(db, workspaceId, input.strategyId, before.strategyId);
+    const riskFields = changedColumns(before, riskColumns);
+    const strategyChanged = strategyId !== before.strategyId;
+    let row = before;
+    if (riskFields.length || strategyChanged) {
+      row = await db.trade.update({ where: { id: tradeId }, data: { ...riskColumns, strategyId }, select: TRADE });
+      if (riskFields.length) await audit(db, viewer, workspaceId, "trade.risk_updated", "trade", tradeId, { fields: riskFields });
+      if (strategyChanged) await audit(db, viewer, workspaceId, "trade.strategy_changed", "trade", tradeId, { fields: ["strategyId"] });
+    }
+
+    const current = await db.journalEntry.findFirst({ where: { workspaceId, tradeId }, select: { id: true, notes: true, lesson: true, improvements: true } });
+    const text = { notes, lesson, improvements };
+    const textFields = (Object.keys(text) as (keyof typeof text)[]).filter((key) => text[key] !== (current?.[key] ?? ""));
+    if (textFields.length) {
+      const entry = await db.journalEntry.upsert({
         where: { workspaceId_tradeId: { workspaceId, tradeId } },
-        create: { workspaceId, tradeId, notes, lesson },
-        update: { notes, lesson },
+        create: { workspaceId, tradeId, ...text },
+        update: text,
         select: { id: true },
       });
-      await audit(db, viewer, workspaceId, before ? "journal_entry.updated" : "journal_entry.created", "journal_entry", row.id, { tradeId, fields });
+      await audit(db, viewer, workspaceId, current ? "journal_entry.updated" : "journal_entry.created", "journal_entry", entry.id, { tradeId, fields: textFields });
     }
-    return { tradeId, entry: { notes, lesson, images: [] } satisfies JournalEntry };
+    return {
+      trade: toTrade(row),
+      tradeId,
+      entry: { ...text, images: [] } satisfies JournalEntry,
+      changed: Boolean(riskFields.length || strategyChanged || textFields.length),
+    };
   });
 }
 

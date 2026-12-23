@@ -67,7 +67,7 @@ erDiagram
 | `trades` | account_id, external_key?, ticket?, trading_day, opened_at?, closed_at?, source_timezone?, symbol, direction, entry/exit/stop/target price?, lots?, pips?, commission?, swap?, fees?, recorded_net, corrected_net?, initial_risk?, planned_rr?, planned_risk?, planned_reward?, strategy_id?, import_batch_id?, voided_at? | (account, external_key). Risks and lots > 0; closed_at >= opened_at |
 | `strategies` | name, name_key, the 11 existing text fields, archived_at? | (workspace, name_key); "unassigned" refused |
 | `strategy_accounts` | strategy_id, account_id | Primary key on both. A plan only |
-| `journal_entries` | trade_id, notes, lesson | (trade) |
+| `journal_entries` | trade_id, notes, lesson, improvements (P2F-R) | (trade) |
 | `ledger_entries` | account_id?, group, kind, amount, currency, entry_date, status, description?, reference?, recurring?, deductibility?, receipt_file_id?, source, external_key? | (account, external_key). amount > 0; see below |
 | `payout_settlements` | pending_entry_id, received_date, receipt_entry_id?, amount, reference?, notes?, reversal_kind?, reversal_reason?, reversal_date?, reversed_at? | One row per receipt (P2E.1). receipt_entry_id unique; amount > 0; reversal all-or-nothing; guard trigger |
 | `goals` | kind, scope_type, account_id?, strategy_id?, target, from_date, to_date, loss_basis?, firm_rule | Scope type matches the filled id; to >= from |

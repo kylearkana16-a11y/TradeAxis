@@ -73,11 +73,17 @@ Tables added then: `open_positions` and `pending_orders`, keyed by (account, tic
 
 Recorded 2026-12-23 as permanent requirements for P2H, P2I and P2J (summary in `CLAUDE.md`). They extend Stage A and Stage B above.
 
+**Permanent owner decision (P2F-R, 2026-12-23).** "TradeAxis does not support manual trade creation. Trading execution records originate from authorized broker synchronization or supported broker CSV imports. Journal annotations remain editable." This supersedes every
+earlier proposal that kept manual trade creation as a fallback, including the "manual entry" rule below as first recorded. Trades saved by hand
+before P2F-R keep their ids, journal, strategy, risk, audit history and Manual source; they are never relabelled as MT5 records, and only an
+explicitly approved cleanup may remove them. P2I (CSV) and P2J (sync) are the only approved ingestion paths: each validates ownership, account
+identity, source provenance and broker identifiers, and follows the duplicate rules below. No other trade endpoint may be added.
+
 **Synchronized data (P2J).** Once a connection is live the owner records no trade by hand. The agent sends, read-only:
 
 | Data | Lands in |
 | --- | --- |
-| Balance, equity, floating P&L, margin, free margin | `account_snapshots` (floating P&L = equity − balance when the terminal gives no field) |
+| Balance, equity, floating P&L, margin, free margin | `account_snapshots` (floating P&L follows the rule below) |
 | Open positions, orders where the terminal exposes them | `open_positions`, `pending_orders`; never realized P&L |
 | Closed trades and deals: entry and exit prices, timestamps, direction, volume, commission, swap, other execution costs | `trade_deals`, then the rebuilt `trades` row |
 | Broker identifiers (login, server, deal, order and position tickets) and source provenance (connection, sync run, observed time) | `trade_deals`, `trades.external_key`, `sync_runs`, `audit_events` |
@@ -101,17 +107,30 @@ never 0R.
 - No historical screenshot is ever generated or back-filled. A missing capture stays missing.
 - A failed capture or upload is recorded with its stage and reason, never shown as success.
 
-**Manual entry and duplicates.** Manual trades stay available for unsupported, unconnected and historical accounts. When a CSV row or a
-synced position matches a manual trade (same account, symbol, direction, close time within tolerance, volume), the server links them instead of
-adding a second trade, keeps the owner's annotations and records the link in `audit_events`. An uncertain match is shown for the owner to confirm;
-nothing merges or overwrites silently.
+**Floating P&L (owner clarification 2026-12-23).**
+
+- Use the profit values MT5 itself reports: the account profit and each open position's profit.
+- Never calculate floating P&L as equity minus balance unconditionally. Credits, swaps, fees and other adjustments are treated as the
+  broker defines them, so equity minus balance is at most a derived value, used only once verified for that broker.
+- With neither an authoritative nor a verified derived value, the figure shows N/A, never 0 and never an estimate.
+- Each value keeps its synchronization time, and stale data is marked as stale.
+
+**Duplicates (owner clarification 2026-12-23).** Manual trade entry is cancelled (P2F-R, above). Historical manual records may still meet
+imported or synchronized trades. Duplicate matching works in this order:
+
+1. Authoritative broker identifiers (deal, order and position tickets) decide a match, always scoped to the same account login and broker server.
+2. Individual deals, positions, partial closes and multiple executions stay distinct: one position with several deals is not one duplicate.
+3. Matching symbol, direction, volume, prices and timestamps (for example a manual trade with no ticket) is only a candidate match.
+4. A candidate or ambiguous match is shown for the owner to confirm. Nothing is merged, linked or deleted automatically on similar trading details.
+5. A confirmed link keeps the existing journal annotations and strategy attribution, and is recorded in `audit_events`. Nothing merges or
+   overwrites silently.
 
 **Editability.**
 
 | Field | Rule |
 | --- | --- |
 | Broker-sourced financial and execution values (prices, times, volume, direction, P&L, costs, tickets) | Protected from ordinary edits; changed only through an audited correction or override where supported, with the source value kept |
-| Strategy assignment, journal notes, lessons learned, trade reviews, extra images, supported risk annotations | Always editable |
+| Strategy assignment, journal notes, lessons learned, improvements, trade reviews, extra images, supported risk annotations | Always editable, through one Save Journal (P2F-R) that never writes an execution value |
 
 A sync of an existing trade updates only broker-sourced fields and never erases or replaces journal content.
 
