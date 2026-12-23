@@ -9,8 +9,11 @@ import { DEMO_TODAY } from "@/lib/dates";
 import type { CashRecord } from "@/lib/domain/types";
 import { buildSettlement, recordedReceipts } from "@/lib/finance/settlement";
 import { formatUsd } from "@/lib/format";
+import { PERSONAL } from "@/lib/mode";
+import { settlePayoutAction } from "@/server/actions/ledger";
+import { callServer } from "@/state/saved-records";
 import { setUi } from "@/state/ui-store";
-import { settlePayout, useWorkspace } from "@/state/workspace-store";
+import { putSavedSettlement, settlePayout, useWorkspace } from "@/state/workspace-store";
 
 interface SettlePayoutFormProps {
   payout: CashRecord;
@@ -18,18 +21,34 @@ interface SettlePayoutFormProps {
   onCancel: () => void;
 }
 
+/** Several receipts match: the owner names the right one, none is linked by guess. */
+const CHOOSE = "choose";
+
 /** Marks one pending payout received. Cash already in the ledger is linked rather than counted again. */
 export function SettlePayoutForm({ payout, onSaved, onCancel }: SettlePayoutFormProps) {
   const { accounts, cash } = useWorkspace();
   const receipts = recordedReceipts(payout, cash);
-  const [recordId, setRecordId] = useState(receipts[0]?.id ?? "");
+  const [recordId, setRecordId] = useState(receipts.length > 1 ? CHOOSE : (receipts[0]?.id ?? ""));
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  const submit = (e: FormEvent<HTMLFormElement>) => {
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (saving) return;
+    if (recordId === CHOOSE) return setError("Choose which recorded payout this is, or a separate payment.");
     const receivedDate = formText(new FormData(e.currentTarget), "receivedDate");
     const result = buildSettlement(payout.id, { receivedDate, recordId }, cash);
     if ("error" in result) return setError(result.error);
+    if (PERSONAL) {
+      setSaving(true);
+      setError("");
+      const answer = await callServer(() => settlePayoutAction(payout.id, { receivedDate, recordId }));
+      setSaving(false);
+      if (!answer.ok) return setError(answer.error);
+      putSavedSettlement(answer.data.pendingId, answer.data.settlement);
+      setUi({ period: "all", accountFilter: "all", financeScope: "prop", financeTab: "prop" });
+      return onSaved("Payout marked received. Overview and account totals updated.");
+    }
     const stored = settlePayout(payout.id, result.settlement);
     // Clear the filters so the received payout is always visible.
     setUi({ period: "all", accountFilter: "all", financeScope: "prop", financeTab: "prop" });
@@ -60,6 +79,7 @@ export function SettlePayoutForm({ payout, onSaved, onCancel }: SettlePayoutForm
                 value={recordId}
                 onValueChange={setRecordId}
                 options={[
+                  ...(receipts.length > 1 ? [{ value: CHOOSE, label: "Choose the matching payout…" }] : []),
                   ...receipts.map((r) => ({ value: r.id, label: `Already recorded on ${r.date}${r.reference ? ` · ${r.reference}` : ""}` })),
                   { value: "", label: "Separate payment, not recorded yet" },
                 ]}
@@ -77,8 +97,8 @@ export function SettlePayoutForm({ payout, onSaved, onCancel }: SettlePayoutForm
             />
           )}
           <div className="full financial-actions">
-            <Button variant="primary" type="submit">
-              Confirm received
+            <Button variant="primary" type="submit" disabled={saving}>
+              {saving ? "Saving…" : "Confirm received"}
             </Button>
             <Button onClick={onCancel}>Cancel</Button>
           </div>

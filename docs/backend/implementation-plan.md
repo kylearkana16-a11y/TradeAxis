@@ -258,6 +258,46 @@ in, mobile layout). Not deployed to Vercel. MT5 synchronization is not built.
 
 Status: **P2D_ACCOUNTS_PROP_FIRMS_PERSISTENCE_COMPLETE**.
 
+## P2E: financial ledger, 2026-12-23
+
+Owner instruction "Proceed with P2E implementation only". **No migration:** `ledger_entries` and `payout_settlements` (first migration)
+already hold every approved field, check, composite key and policy. Read-only preflight on the official project: both migrations applied,
+22 tables with RLS, 84 policies, no browser grant, `tradeaxis_app` neither superuser nor bypassing RLS, the ACG account unchanged (demo /
+Free Trial), 3 audit lines, no ledger row. No remote write, so no backup was needed.
+
+Built:
+
+- One source of truth: `src/server/dal/ledger.ts`, through `withUser` as `tradeaxis_app`, the workspace found from the verified user. The
+  layout reads the ledger with the accounts; a failed read shows the workspace as not loaded, never as empty. Shared helpers moved to
+  `src/server/dal/core.ts`.
+- Validation: the server runs the same builders as the forms (`buildFinancialRecord`, `buildGeneralRecord`, `buildSettlement`) against the
+  workspace's own accounts, with the Manila day as today, and stores the exact decimal text typed (`exactMoney`), never a float.
+- Create uses the id the form chose when it opened, so a repeated submission saves one row and one audit line. Edit keeps the id and audits
+  the changed field names. Delete needs the exact text `DELETE <type> <amount>`; its settlement goes by cascade, so a payout it settled is
+  pending again. Audit lines never hold values.
+- Settlement: one transaction locks the pending row; a repeat of the same settlement is answered as done, a different one refused. An existing
+  receipt is linked only when the owner chose it and `recordedReceipts` accepts it (same account and amount, on or after the pending date,
+  not linked yet); with several matches the form asks which one, never guesses. A settled payout's date correction moves the settlement; a
+  linked receipt keeps its account and type. No partial settlement, amount adjustment or undo.
+- Account form: fee and deposit fields enabled. `parseInitialRecords` validates them; the account, connection and entries are one
+  transaction, so a failed ledger write saves no account. Edits never create entries; size and opening balance are never a deposit.
+- Demo isolation without a schema change: a ledger row has no "simulated" mark, so a demo account takes no account-specific record (fee,
+  deposit, withdrawal, payout, refund), refused by the shared builder, the form and the server. A real cost of testing is a general expense
+  and may link the demo account: `cashInScope` now counts such a record once in All Finances (before, it was dropped with the demo account).
+- Receipts (files) are refused in personal mode until file storage exists; the reference field holds the receipt number.
+
+Category mapping: challenge fee = Evaluation fee; reset/retry = Reset fee; TradingView, FX Replay, VPS, education = general categories;
+platform fees = Broker platform fee (live) or Trading software; EA/software = Trading software or a custom category. Gap: no "paid prep"
+type exists; record it as Other prop expense, no duplicate category added. A firm is associated through the account; a general record has
+no firm-only link (no column). Partial deductibility stays a review label with no amount or percentage.
+
+Currencies: account records are USD; general records keep their currency and never join USD totals (counted as excluded). No conversion.
+
+Tests: unit 203 (14 new), database 144 (18 new: every type, exact storage, idempotency, invalid input, correction, deletion, atomic
+account + fee with rollback, payouts and repeats, matching, demo isolation, account deletion, another user refused, engine reconciliation).
+The personal browser spec saves a real account with its fee, a demo-linked general expense, a pending payout marked received, checks totals
+after a reload and no browser storage, deletes by exact text; CI checks that no ledger row or settlement remains.
+
 ## Exact next task
 
-P2E (persistent financial ledger) only after the owner approves it. Nothing is started.
+Owner acceptance of P2E on http://localhost:3000. P2F only after the owner approves it.

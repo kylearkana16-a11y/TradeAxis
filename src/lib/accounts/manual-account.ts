@@ -59,6 +59,9 @@ export function buildManualAccount(input: ManualAccountInput, existing: readonly
   const type = stage?.type ?? "Personal Live";
   const mismatch = stageError(type, stage?.stage ?? null, environment);
   if (mismatch) return { error: mismatch };
+  if (environment === "demo" && (fee > 0 || deposit > 0)) {
+    return { error: "A demo account holds virtual money only, so it takes no fee or deposit. Record a real cost as a general expense." };
+  }
 
   const id = newId("manual");
   const record = (kind: string, group: CashGroup, cents: number, status: CashStatus): CashRecord => ({

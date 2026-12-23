@@ -1,5 +1,5 @@
 import "server-only";
-import { RecordError } from "@/server/dal/accounts";
+import { RecordError } from "@/server/dal/core";
 
 export type FailureCode = "invalid" | "duplicate" | "missing" | "changed" | "dependent" | "denied" | "unavailable";
 export type Result<T> = { ok: true; data: T } | { ok: false; code: FailureCode; error: string };

@@ -141,7 +141,8 @@ export interface CashRecord {
   deductibility?: Deductibility;
   receipt?: EvidenceFile;
   status: CashStatus;
-  source: "Synthetic" | "Manual preview";
+  /** "Manual" is a record saved on the server; "Manual preview" one of a demo visit. */
+  source: "Synthetic" | "Manual preview" | "Manual";
   reference?: string;
   /** Original pending date of a payout that was settled later. */
   pendingSince?: string;

@@ -1,21 +1,13 @@
 import "server-only";
 import type { AccountValues, AccountRecord, FirmRecord, FirmValues } from "@/lib/accounts/account-input";
+import type { InitialEntry } from "@/lib/accounts/initial-records";
 import { initials } from "@/lib/accounts/manual-account";
-import type { AccountConnectionState, AccountEnvironment, AccountStage, AccountStatus, AccountType } from "@/lib/domain/types";
 import type { Prisma } from "@/generated/prisma/client";
-import { type VerifiedClaims, withUser } from "@/server/db";
+import type { VerifiedClaims } from "@/server/db";
+import { ACCOUNT, accountRecords, audit, dateColumn, type Db, inWorkspace, isUniqueViolation, RecordError, toRecord } from "./core";
+import { createInitialEntries } from "./ledger";
 
-type Db = Prisma.TransactionClient;
-
-/** A refusal the owner can act on. Anything else is a fault and is reported as unavailable. */
-export class RecordError extends Error {
-  constructor(
-    readonly code: "invalid" | "duplicate" | "missing" | "changed" | "dependent",
-    message: string,
-  ) {
-    super(message);
-  }
-}
+export { RecordError } from "./core";
 
 export interface AccountLinkCounts {
   trades: number;
@@ -31,95 +23,14 @@ const DUPLICATE_ACCOUNT = "A matching MT5 account number and server already exis
 const DUPLICATE_FIRM = "A prop firm with this name already exists.";
 const MISSING_ACCOUNT = "This account no longer exists. It may have been deleted in another tab.";
 
-const ACCOUNT = {
-  id: true,
-  propFirmId: true,
-  providerName: true,
-  broker: true,
-  label: true,
-  code: true,
-  type: true,
-  status: true,
-  size: true,
-  login: true,
-  server: true,
-  platform: true,
-  openedOn: true,
-  openingBalance: true,
-  createdAt: true,
-  archivedAt: true,
-  environment: true,
-  stage: true,
-  connection: { select: { method: true, status: true, lastSuccessAt: true } },
-} as const satisfies Prisma.AccountSelect;
-
 const FIRM = { id: true, name: true, code: true } as const satisfies Prisma.PropFirmSelect;
 const firmOf = ({ id, name, code }: FirmRecord): FirmRecord => ({ id, name, code });
-
-type AccountRow = Prisma.AccountGetPayload<{ select: typeof ACCOUNT }>;
-
-const manilaDay = (instant: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(instant);
-const isoDate = (date: Date | null) => (date ? date.toISOString().slice(0, 10) : null);
-const dateColumn = (day: string | null) => (day ? new Date(`${day}T00:00:00Z`) : null);
-
-function toRecord(row: AccountRow): AccountRecord {
-  return {
-    id: row.id,
-    propFirmId: row.propFirmId,
-    providerName: row.providerName,
-    broker: row.broker,
-    label: row.label,
-    code: row.code,
-    type: row.type as AccountType,
-    status: row.status as AccountStatus,
-    size: row.size?.toFixed(2) ?? null,
-    login: row.login,
-    server: row.server,
-    platform: "MT5",
-    openedOn: isoDate(row.openedOn),
-    openingBalance: row.openingBalance?.toFixed(2) ?? null,
-    createdOn: manilaDay(row.createdAt),
-    archivedOn: row.archivedAt ? manilaDay(row.archivedAt) : null,
-    environment: row.environment as AccountEnvironment,
-    stage: row.stage as AccountStage | null,
-    connection: row.connection && {
-      method: row.connection.method as AccountConnectionState["method"],
-      status: row.connection.status as AccountConnectionState["status"],
-      lastSuccessAt: row.connection.lastSuccessAt?.toISOString() ?? null,
-    },
-  };
-}
-
-/**
- * The signed-in user's personal workspace, found on the server from the verified user id. Request input never names a workspace, so a
- * client can neither choose nor spoof one. Row level security repeats the check.
- */
-async function ownWorkspace(db: Db, viewer: VerifiedClaims): Promise<string> {
-  const workspace = await db.workspace.findFirst({
-    where: { ownerId: viewer.sub, isTest: false },
-    orderBy: { createdAt: "asc" },
-    select: { id: true },
-  });
-  if (!workspace) throw new RecordError("missing", "Your workspace is not ready yet. Reload the page.");
-  return workspace.id;
-}
-
-/** Runs `work` for the viewer's own workspace, in one transaction limited by row level security. */
-const inWorkspace = <T>(viewer: VerifiedClaims, work: (db: Db, workspaceId: string) => Promise<T>) =>
-  withUser(viewer, async (db) => work(db, await ownWorkspace(db, viewer)));
-
-/** One audit line. It names the changed fields, never their values, so no amount outlives a permanent deletion. */
-const audit = (db: Db, viewer: VerifiedClaims, workspaceId: string, action: string, entityType: string, entityId: string, changes: object) =>
-  db.auditEvent.create({ data: { workspaceId, actorId: viewer.sub, actorType: "user", action, entityType, entityId, changes } });
-
-const isUniqueViolation = (error: unknown) => (error as { code?: string } | null)?.code === "P2002";
 
 /** Every prop firm and account of the workspace, archived ones included. */
 export function listAccountData(viewer: VerifiedClaims): Promise<{ firms: FirmRecord[]; accounts: AccountRecord[] }> {
   return inWorkspace(viewer, async (db, workspaceId) => {
     const firms = await db.propFirm.findMany({ where: { workspaceId }, orderBy: { name: "asc" }, select: FIRM });
-    const rows = await db.account.findMany({ where: { workspaceId }, orderBy: { createdAt: "asc" }, select: ACCOUNT });
-    return { firms, accounts: rows.map(toRecord) };
+    return { firms, accounts: await accountRecords(db, workspaceId) };
   });
 }
 
@@ -139,8 +50,11 @@ async function accountRow(db: Db, workspaceId: string, id: string) {
   return row;
 }
 
-/** Saves a manually entered account with its manual connection. It creates no trade, balance, payout or ledger record. */
-export async function createAccount(viewer: VerifiedClaims, values: AccountValues, firmKey: string) {
+/**
+ * Saves a manually entered account with its manual connection and, when the owner entered them, its initial fee and deposit. All of it is
+ * one transaction: a failed ledger write saves no account. It creates no trade, balance or payout.
+ */
+export async function createAccount(viewer: VerifiedClaims, values: AccountValues, firmKey: string, initial: readonly InitialEntry[] = []) {
   try {
     return await inWorkspace(viewer, async (db, workspaceId) => {
       const prop = values.type !== "Personal Live";
@@ -172,7 +86,8 @@ export async function createAccount(viewer: VerifiedClaims, values: AccountValue
       const row = await accountRow(db, workspaceId, created.id);
       if (firm?.created) await audit(db, viewer, workspaceId, "prop_firm.created", "prop_firm", firm.id, { fields: ["name", "code"] });
       await audit(db, viewer, workspaceId, "account.created", "account", row.id, { fields: Object.keys(values) });
-      return { account: toRecord(row), firms: firm?.created ? [firmOf(firm)] : [] };
+      const cash = await createInitialEntries(db, viewer, workspaceId, row.id, values.openedOn ?? "", initial);
+      return { account: toRecord(row), firms: firm?.created ? [firmOf(firm)] : [], cash };
     });
   } catch (error) {
     if (isUniqueViolation(error)) throw new RecordError("duplicate", DUPLICATE_ACCOUNT);

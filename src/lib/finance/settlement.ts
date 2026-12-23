@@ -53,6 +53,7 @@ export function buildSettlement(
   pendingId: string,
   input: { receivedDate: string; recordId: string },
   records: readonly CashRecord[],
+  today = DEMO_TODAY,
 ): { error: string } | { settlement: Settlement } {
   const pending = records.find((r) => r.id === pendingId && r.group === "pending");
   if (!pending) return { error: "This payout is no longer pending." };
@@ -63,8 +64,8 @@ export function buildSettlement(
       : { error: "The selected received payout is not available." };
   }
   const { receivedDate } = input;
-  if (!isValidIsoDate(receivedDate) || receivedDate < pending.date || receivedDate > DEMO_TODAY) {
-    return { error: `Enter a received date from ${pending.date} to ${DEMO_TODAY}.` };
+  if (!isValidIsoDate(receivedDate) || receivedDate < pending.date || receivedDate > today) {
+    return { error: `Enter a received date from ${pending.date} to ${today}.` };
   }
   return { settlement: { receivedDate } };
 }

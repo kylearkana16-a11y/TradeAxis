@@ -88,6 +88,7 @@ Ledger checks:
 - A transfer's `kind` is exactly Deposit or Withdrawal, because `signedAmount` reads its direction from the kind.
 - Account records are USD. General records keep their own currency. The account's type must allow the group (checked in the transaction).
 - A pending payout is one row. Its settlement either marks it received or points to a receipt already recorded, so cash counts once.
+- P2E: a demo account holds no account-specific entry (no column marks simulated cash); the server refuses it. A general entry may link one.
 
 Indexes beyond keys: `trades (workspace_id, trading_day)`, `trades (account_id, trading_day)`, `trades (strategy_id)`,
 `ledger_entries (workspace_id, entry_date)`, `ledger_entries (account_id, entry_date)`, `account_snapshots (account_id, observed_at desc)`,

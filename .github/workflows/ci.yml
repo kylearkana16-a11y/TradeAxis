@@ -168,12 +168,12 @@ jobs:
       - run: npm run test:auth -- --trace=retain-on-failure --reporter=list,html
         env:
           PLAYWRIGHT_HTML_OPEN: never
-      # The account tests delete every firm, account and connection they made, so the workspace is empty again.
+      # The account and ledger tests delete every firm, account, connection, financial record and settlement they made.
       - name: One profile and one empty workspace
         run: |
           docker exec "$(docker ps --format '{{.Names}}' | grep '^supabase_db_')" psql -U postgres -tAc \
-            "select (select count(*) from app.user_profiles), (select count(*) from app.workspaces), (select count(*) from app.accounts), (select count(*) from app.prop_firms), (select count(*) from app.account_connections), (select count(*) from auth.users)" | tee counts
-          grep -qx '1|1|0|0|0|1' counts
+            "select (select count(*) from app.user_profiles), (select count(*) from app.workspaces), (select count(*) from app.accounts), (select count(*) from app.prop_firms), (select count(*) from app.account_connections), (select count(*) from app.ledger_entries), (select count(*) from app.payout_settlements), (select count(*) from auth.users)" | tee counts
+          grep -qx '1|1|0|0|0|0|0|1' counts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:

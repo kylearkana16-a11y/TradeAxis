@@ -1,0 +1,102 @@
+import "server-only";
+import type { AccountRecord } from "@/lib/accounts/account-input";
+import type { AccountConnectionState, AccountEnvironment, AccountStage, AccountStatus, AccountType } from "@/lib/domain/types";
+import type { Prisma } from "@/generated/prisma/client";
+import { type VerifiedClaims, withUser } from "@/server/db";
+
+export type Db = Prisma.TransactionClient;
+
+/** A refusal the owner can act on. Anything else is a fault and is reported as unavailable. */
+export class RecordError extends Error {
+  constructor(
+    readonly code: "invalid" | "duplicate" | "missing" | "changed" | "dependent",
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export const ACCOUNT = {
+  id: true,
+  propFirmId: true,
+  providerName: true,
+  broker: true,
+  label: true,
+  code: true,
+  type: true,
+  status: true,
+  size: true,
+  login: true,
+  server: true,
+  platform: true,
+  openedOn: true,
+  openingBalance: true,
+  createdAt: true,
+  archivedAt: true,
+  environment: true,
+  stage: true,
+  connection: { select: { method: true, status: true, lastSuccessAt: true } },
+} as const satisfies Prisma.AccountSelect;
+
+export type AccountRow = Prisma.AccountGetPayload<{ select: typeof ACCOUNT }>;
+
+const manilaDay = (instant: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(instant);
+export const isoDate = (date: Date | null) => (date ? date.toISOString().slice(0, 10) : null);
+export const dateColumn = (day: string | null) => (day ? new Date(`${day}T00:00:00Z`) : null);
+
+export function toRecord(row: AccountRow): AccountRecord {
+  return {
+    id: row.id,
+    propFirmId: row.propFirmId,
+    providerName: row.providerName,
+    broker: row.broker,
+    label: row.label,
+    code: row.code,
+    type: row.type as AccountType,
+    status: row.status as AccountStatus,
+    size: row.size?.toFixed(2) ?? null,
+    login: row.login,
+    server: row.server,
+    platform: "MT5",
+    openedOn: isoDate(row.openedOn),
+    openingBalance: row.openingBalance?.toFixed(2) ?? null,
+    createdOn: manilaDay(row.createdAt),
+    archivedOn: row.archivedAt ? manilaDay(row.archivedAt) : null,
+    environment: row.environment as AccountEnvironment,
+    stage: row.stage as AccountStage | null,
+    connection: row.connection && {
+      method: row.connection.method as AccountConnectionState["method"],
+      status: row.connection.status as AccountConnectionState["status"],
+      lastSuccessAt: row.connection.lastSuccessAt?.toISOString() ?? null,
+    },
+  };
+}
+
+/**
+ * The signed-in user's personal workspace, found on the server from the verified user id. Request input never names a workspace, so a
+ * client can neither choose nor spoof one. Row level security repeats the check.
+ */
+async function ownWorkspace(db: Db, viewer: VerifiedClaims): Promise<string> {
+  const workspace = await db.workspace.findFirst({
+    where: { ownerId: viewer.sub, isTest: false },
+    orderBy: { createdAt: "asc" },
+    select: { id: true },
+  });
+  if (!workspace) throw new RecordError("missing", "Your workspace is not ready yet. Reload the page.");
+  return workspace.id;
+}
+
+/** Runs `work` for the viewer's own workspace, in one transaction limited by row level security. */
+export const inWorkspace = <T>(viewer: VerifiedClaims, work: (db: Db, workspaceId: string) => Promise<T>) =>
+  withUser(viewer, async (db) => work(db, await ownWorkspace(db, viewer)));
+
+/** One audit line. It names the changed fields, never their values, so no amount outlives a permanent deletion. */
+export const audit = (db: Db, viewer: VerifiedClaims, workspaceId: string, action: string, entityType: string, entityId: string, changes: object) =>
+  db.auditEvent.create({ data: { workspaceId, actorId: viewer.sub, actorType: "user", action, entityType, entityId, changes } });
+
+export const isUniqueViolation = (error: unknown) => (error as { code?: string } | null)?.code === "P2002";
+
+/** Every account of the workspace, archived ones included, oldest first. */
+export async function accountRecords(db: Db, workspaceId: string): Promise<AccountRecord[]> {
+  return (await db.account.findMany({ where: { workspaceId }, orderBy: { createdAt: "asc" }, select: ACCOUNT })).map(toRecord);
+}
