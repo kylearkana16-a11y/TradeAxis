@@ -14,6 +14,7 @@ import { createAccountAction } from "@/server/actions/accounts";
 import { callServer } from "@/state/saved-records";
 import { setUi } from "@/state/ui-store";
 import { addAccount, assignStrategies, newId, putSaved, putSavedCash, useFirms, useWorkspace } from "@/state/workspace-store";
+import { savePlans } from "@/state/trading-saves";
 import { checkedStrategies, StrategyChecks } from "./strategy-checks";
 
 type ConnectionType = ManualAccountInput["type"];
@@ -66,7 +67,7 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
 
   /**
    * Personal mode: the server saves the account with its manual connection and its initial fee and deposit, all in one transaction.
-   * Strategy plans stay in this visit until strategies are saved.
+   * Strategy plans are saved on the server after the account (P2F).
    */
   async function save(input: ManualAccountInput, account: Account, strategyIds: string[]) {
     setSaving(true);
@@ -92,10 +93,11 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
     if (!result.ok) return setError(result.error);
     putSaved({ accounts: [result.data.account], firms: result.data.firms });
     putSavedCash(result.data.cash);
-    if (strategyIds.length) assignStrategies(result.data.account.id, strategyIds);
+    // The account is saved; its plans are saved next. A failed plan save is reported, and the account stays.
+    const plans = strategyIds.length ? await savePlans(result.data.account.id, strategyIds) : null;
     setUi({ period: "all" });
     onSaved(
-      `Account saved as manual / not connected. ${result.data.cash.length ? "Initial financial records saved. " : ""}Nothing is synchronized from the broker.`,
+      `Account saved as manual / not connected. ${result.data.cash.length ? "Initial financial records saved. " : ""}${plans && !plans.ok ? `Strategy plans were not saved: ${plans.error} ` : ""}Nothing is synchronized from the broker.`,
     );
   }
 

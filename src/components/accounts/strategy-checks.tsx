@@ -11,7 +11,8 @@ export function StrategyChecks({ strategies, assigned = [] }: { strategies: read
     <CheckGrid
       name={FIELD}
       checked={assigned}
-      items={strategies.map((s) => ({ value: s.id, title: s.name, detail: s.instruments || "Instruments not set" }))}
+      // An archived strategy is no longer offered for new plans; a plan it already has stays visible and kept.
+      items={strategies.filter((s) => !s.archivedAt || assigned.includes(s.id)).map((s) => ({ value: s.id, title: s.archivedAt ? `${s.name} (archived)` : s.name, detail: s.instruments || "Instruments not set" }))}
     />
   );
 }

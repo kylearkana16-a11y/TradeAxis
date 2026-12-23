@@ -14,6 +14,8 @@ import { IMAGE_ACCEPT, isImageData, readImages } from "@/lib/files";
 import { isAssigned } from "@/lib/finance/attribution";
 import { plural } from "@/lib/format";
 import { emptyStrategy, MAX_REFERENCE_IMAGES, strategyNameError, TARGET_METHODS } from "@/lib/strategies";
+import { PERSONAL } from "@/lib/mode";
+import { formId, saveStrategyRecord } from "@/state/trading-saves";
 import { setUi } from "@/state/ui-store";
 import { newId, saveStrategy, useWorkspace } from "@/state/workspace-store";
 
@@ -44,6 +46,8 @@ export function StrategyForm({ strategy, onSaved, onCancel }: StrategyFormProps)
   const initial = strategy ?? emptyStrategy;
   /** Saved images still kept. A removal applies only when the strategy is saved. */
   const [kept, setKept] = useState(initial.images);
+  // Chosen once when the form opens, so a repeated submission saves one strategy.
+  const [createdId] = useState(() => (PERSONAL ? formId() : newId("strategy")));
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -62,29 +66,41 @@ export function StrategyForm({ strategy, onSaved, onCancel }: StrategyFormProps)
       limitMessage: `Maximum ${MAX_REFERENCE_IMAGES} reference images per strategy.`,
       maxMegabytes: 2,
     });
-    const id = initial.id || newId("strategy");
-    const stored = saveStrategy(
-      {
-        id,
-        name,
-        description: text("stratDescription"),
-        instruments: text("stratInstruments"),
-        timeframe: text("stratTimeframe"),
-        rr: text("stratRR"),
-        target: text("stratTarget"),
-        maxTrades: text("stratMaxTrades"),
-        risk: text("stratRisk"),
-        breakEven: text("stratBE"),
-        entry: text("stratEntry"),
-        exit: text("stratExit"),
-        session: text("stratSession"),
-        images: [...kept, ...images],
-      },
-      form.getAll(ACCOUNTS).map(String),
-      workspace,
-    );
+    const id = initial.id || createdId;
+    const record: Strategy = {
+      id,
+      name,
+      description: text("stratDescription"),
+      instruments: text("stratInstruments"),
+      timeframe: text("stratTimeframe"),
+      rr: text("stratRR"),
+      target: text("stratTarget"),
+      maxTrades: text("stratMaxTrades"),
+      risk: text("stratRisk"),
+      breakEven: text("stratBE"),
+      entry: text("stratEntry"),
+      exit: text("stratExit"),
+      session: text("stratSession"),
+      images: [...kept, ...images],
+    };
+    const accountIds = form.getAll(ACCOUNTS).map(String);
+    if (PERSONAL) {
+      const result = await saveStrategyRecord(record, accountIds);
+      setSaving(false);
+      if (!result.ok) return setError(result.error);
+      setUi({
+        strategyNotice: {
+          strategyId: id,
+          text: "Strategy saved. Trade attribution is unchanged.",
+        },
+      });
+      return onSaved(id);
+    }
+    const stored = saveStrategy(record, accountIds, workspace);
     const saved = stored ? "Strategy saved in this browser." : "Strategy saved for this session only.";
-    setUi({ strategyNotice: { strategyId: id, text: [saved, ...errors].join(" ") } });
+    setUi({
+      strategyNotice: { strategyId: id, text: [saved, ...errors].join(" ") },
+    });
     onSaved(id);
   }
 
@@ -117,7 +133,13 @@ export function StrategyForm({ strategy, onSaved, onCancel }: StrategyFormProps)
             </span>
             <CheckGrid
               name={ACCOUNTS}
-              items={accounts.filter((a) => isActive(a) || isAssigned(assignments, initial.id, a.id)).map((a) => ({ value: a.id, title: a.label, detail: `${a.name} · ${a.type}` }))}
+              items={accounts
+                .filter((a) => isActive(a) || isAssigned(assignments, initial.id, a.id))
+                .map((a) => ({
+                  value: a.id,
+                  title: a.label,
+                  detail: `${a.name} · ${a.type}`,
+                }))}
               checked={accounts.filter((a) => isAssigned(assignments, initial.id, a.id)).map((a) => a.id)}
             />
           </div>
@@ -155,10 +177,14 @@ export function StrategyForm({ strategy, onSaved, onCancel }: StrategyFormProps)
           <Field
             label="Reference chart images (optional)"
             htmlFor={FILES}
-            help={`Up to ${MAX_REFERENCE_IMAGES} reference images, 2 MB each. Saved locally in preview.`}
+            help={
+              PERSONAL
+                ? "Not available yet: reference images need private file storage, which comes in a later phase."
+                : `Up to ${MAX_REFERENCE_IMAGES} reference images, 2 MB each. Saved locally in preview.`
+            }
             full
           >
-            <Input id={FILES} name={FILES} type="file" accept={IMAGE_ACCEPT} multiple />
+            <Input id={FILES} name={FILES} type="file" accept={IMAGE_ACCEPT} multiple disabled={PERSONAL} />
           </Field>
           <div className="full strat-actions">
             <Button variant="primary" type="submit" disabled={saving}>

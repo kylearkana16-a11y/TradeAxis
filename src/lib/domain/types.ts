@@ -49,6 +49,9 @@ export interface Account {
   connection?: AccountConnectionState | null;
 }
 
+/** Origin of a trade. Only Manual entry exists today; CSV and Sync are reserved for P2I and P2J. */
+export type TradeSource = "Manual" | "CSV" | "Sync";
+
 export interface Trade {
   id: string;
   date: string;
@@ -77,6 +80,10 @@ export interface Trade {
   /** Parts of `fees`, as costs above zero. A negative swap is interest received. */
   commission?: number;
   swap?: number;
+  /** Execution fees other than commission and swap, as a cost above zero. Part of `fees`. */
+  otherFees?: number;
+  /** Saved trades only (personal workspace). Absent on synthetic fixtures and browser imports. */
+  source?: TradeSource;
   /** Owner-entered USD risk at entry, above zero. Missing risk means realized R is N/A. */
   initialRisk?: number | null;
   /** Owner-entered planned reward per 1 of risk, e.g. 2 for 1:2. A plan only; averaged, never summed. */
@@ -229,6 +236,8 @@ export interface Strategy {
   exit: string;
   session: string;
   images: StoredImage[];
+  /** Date it was archived. Its trades, figures and attribution stay; it leaves the choices for new plans and tags. */
+  archivedAt?: string;
 }
 
 /** Account id -> planned strategy ids. A plan only; it never classifies trades. */

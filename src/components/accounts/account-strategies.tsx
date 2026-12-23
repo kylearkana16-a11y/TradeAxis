@@ -11,6 +11,8 @@ import { hasHistory, taggedTrades } from "@/lib/finance/attribution";
 import { tradeStats } from "@/lib/finance/trading";
 import { formatPercent, formatUsd, toneOf } from "@/lib/format";
 import { useOpen } from "@/state/use-open";
+import { PERSONAL } from "@/lib/mode";
+import { savePlans } from "@/state/trading-saves";
 import { assignStrategies, useWorkspace } from "@/state/workspace-store";
 import { checkedStrategies, StrategyChecks } from "./strategy-checks";
 
@@ -20,6 +22,7 @@ export function AccountStrategies({ data }: { data: AccountData }) {
   const open = useOpen();
   const [editing, setEditing] = useState(false);
   const [sessionOnly, setSessionOnly] = useState(false);
+  const [error, setError] = useState("");
   const { id } = data.account;
   const planned = assignments[id] ?? [];
   const assigned = planned.map((sid) => strategies.find((s) => s.id === sid)).filter((s) => s !== undefined);
@@ -27,9 +30,17 @@ export function AccountStrategies({ data }: { data: AccountData }) {
   const stats = (s: Strategy) => tradeStats(taggedTrades(data.trades, s.id));
   const show = (s: Strategy) => open.strategy(s.id, id);
 
-  const save = (e: FormEvent<HTMLFormElement>) => {
+  const save = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setSessionOnly(!assignStrategies(id, checkedStrategies(new FormData(e.currentTarget))));
+    const chosen = checkedStrategies(new FormData(e.currentTarget));
+    if (PERSONAL) {
+      // Saved on the server; plans never tag a trade, and removing one keeps every tagged trade.
+      const result = await savePlans(id, chosen);
+      setError(result.ok ? "" : result.error);
+      if (result.ok) setEditing(false);
+      return;
+    }
+    setSessionOnly(!assignStrategies(id, chosen));
     setEditing(false);
   };
 
@@ -78,6 +89,11 @@ export function AccountStrategies({ data }: { data: AccountData }) {
             Save assignments
           </Button>
         </form>
+      )}
+      {error && (
+        <div className="profile-status text-negative" role="alert">
+          {error}
+        </div>
       )}
       {sessionOnly && (
         <div className="profile-status" role="status">

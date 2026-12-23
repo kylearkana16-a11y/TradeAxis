@@ -7,7 +7,7 @@ import { ChartPanel, LegendItem } from "@/components/charts/chart-panel";
 import { MonthlyChart, STRATEGY_MONTHLY } from "@/components/charts/monthly-chart";
 import { UsdAreaChart } from "@/components/charts/area-chart";
 import { DataTable } from "@/components/common/data-table";
-import { accountOptions, PeriodSelect } from "@/components/common/filters";
+import { accountOptions, EnvironmentSelect, PeriodSelect } from "@/components/common/filters";
 import { TradingMetrics } from "@/components/common/metrics";
 import { PerformanceTable } from "@/components/common/performance-table";
 import { Badge, Notice, PageHeader, PanelHead, Tabs } from "@/components/common/primitives";
@@ -19,7 +19,7 @@ import { isValidIsoDate } from "@/lib/dates";
 import type { Account, Trade } from "@/lib/domain/types";
 import { byInstrument, byMonth } from "@/lib/finance/analytics";
 import { isAssigned, relevantAccounts, taggedTrades } from "@/lib/finance/attribution";
-import { accountChoices, accountsInScope, forAccounts, inPeriod } from "@/lib/finance/scope";
+import { accountChoices, accountsInScope, forAccounts, inPeriod, mixesEnvironments } from "@/lib/finance/scope";
 import { byDateDesc, cumulativeByDate, tradeStats } from "@/lib/finance/trading";
 import { formatPercent, formatRatio, formatUsd, toneOf } from "@/lib/format";
 import { useIntent, useNavigate } from "@/state/navigation";
@@ -27,6 +27,8 @@ import { setUi, useUi } from "@/state/ui-store";
 import { useOpen } from "@/state/use-open";
 import { oneOf, useQueryState } from "@/state/use-query-state";
 import { useWorkspace } from "@/state/workspace-store";
+import { SimulatedNotice } from "@/components/common/simulated-notice";
+import { isDemo } from "@/lib/accounts/environment";
 import { StrategyCalendar } from "./strategy-calendar";
 import { StrategyForm } from "./strategy-form";
 import { StrategyFooter, StrategyIcon } from "./strategy-parts";
@@ -50,7 +52,7 @@ export function StrategyDetailView({ strategyId }: { strategyId: string }) {
   const navigate = useNavigate();
   const intent = useIntent();
   const open = useOpen();
-  const { period, strategyNotice } = useUi("period", "strategyNotice");
+  const { period, strategyNotice, environment } = useUi("period", "strategyNotice", "environment");
   const workspace = useWorkspace();
   const [params, update] = useQueryState();
   const [editing, setEditing] = useState(false);
@@ -72,7 +74,7 @@ export function StrategyDetailView({ strategyId }: { strategyId: string }) {
   const tab = oneOf(params.get("tab"), TAB_IDS, "overview");
   const choices = accountChoices(relevantAccounts(strategyId, workspace), scope);
   const accountId = oneOf(params.get("account"), choices.map((a) => a.id), "all");
-  const shown = accountsInScope(choices, accountId);
+  const shown = accountsInScope(choices, accountId, environment);
   const allTrades = forAccounts(taggedTrades(workspace.trades, strategyId), shown);
   const trades = inPeriod(allTrades, period);
 
@@ -115,6 +117,7 @@ export function StrategyDetailView({ strategyId }: { strategyId: string }) {
         </Button>
       </div>
       <div className="strategy-account-filter">
+        <EnvironmentSelect label="Strategy environment" />
         <PeriodSelect label="Strategy reporting period" />
         <NativeSelect
           aria-label="Strategy account type"
@@ -134,6 +137,7 @@ export function StrategyDetailView({ strategyId }: { strategyId: string }) {
         />
         <Button onClick={() => open.report(accountId === "all" ? scope : accountId, strategyId)}><Glyph char="↓" /> Portfolio report</Button>
       </div>
+      <SimulatedNotice simulated={shown.some(isDemo)} mixed={mixesEnvironments(shown)} />
       {strategyNotice?.strategyId === strategyId && (
         <Notice className="page-panel">
           <span role="status">{strategyNotice.text}</span>

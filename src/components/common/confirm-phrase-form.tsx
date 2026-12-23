@@ -14,10 +14,13 @@ interface ConfirmPhraseFormProps {
   onConfirm: () => string | void | Promise<string | void>;
   /** Not ready to confirm yet, for example while the records are being counted. */
   disabled?: boolean;
+  /** Replaces the permanent-deletion warning for a removal that keeps an audited record. */
+  warning?: string;
+  working?: string;
 }
 
 /** Exact-text confirmation of every permanent deletion. Used inside an Alert Dialog. */
-export function ConfirmPhraseForm({ phrase, action, onConfirm, disabled }: ConfirmPhraseFormProps) {
+export function ConfirmPhraseForm({ phrase, action, onConfirm, disabled, warning = "Permanent deletion cannot be reversed.", working: busy = "Deleting…" }: ConfirmPhraseFormProps) {
   const [typed, setTyped] = useState("");
   const [copyStatus, setCopyStatus] = useState("");
   const [error, setError] = useState("");
@@ -51,7 +54,7 @@ export function ConfirmPhraseForm({ phrase, action, onConfirm, disabled }: Confi
     <form onSubmit={submit} autoComplete="off" className="mt-3">
       <p className="mt-0 mb-3 flex items-center gap-2 rounded-lg bg-[var(--redBg)] px-3 py-2 text-xs text-negative">
         <TriangleAlert aria-hidden="true" className="size-4 shrink-0" />
-        Permanent deletion cannot be reversed.
+        {warning}
       </p>
       <Label htmlFor="deleteConfirmation" className="block">
         Enter this text exactly to confirm
@@ -85,7 +88,7 @@ export function ConfirmPhraseForm({ phrase, action, onConfirm, disabled }: Confi
           <Button>Cancel</Button>
         </AlertDialogCancel>
         <Button variant="destructive" type="submit" disabled={!matches || disabled || working}>
-          {working ? "Deleting…" : action}
+          {working ? busy : action}
         </Button>
       </div>
     </form>

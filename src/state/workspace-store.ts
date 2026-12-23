@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { Account, CashRecord, Certificate, Goal, JournalEntry, Settlement, SettlementReversal, Settlements, Strategy, Trade, TradeRisk, TraderProfile } from "@/lib/domain/types";
+import type { Account, CashRecord, Certificate, Goal, JournalEntry, Settlement, SettlementReversal, Settlements, Strategy, StrategyAssignments, Trade, TradeRisk, TraderProfile } from "@/lib/domain/types";
 import { accountLinks, sameLinks, type AccountLinks } from "@/lib/accounts/account-links";
 import { cascadeDelete, dropDeleted, sampleCash } from "@/lib/accounts/delete-account";
 import { toAccount, type AccountRecord, type FirmRecord } from "@/lib/accounts/account-input";
@@ -23,7 +23,18 @@ export type AccountsStatus = "loading" | "ready" | "error" | "denied";
 
 /** What the server read for the first page of a personal visit. */
 export type AccountStart =
-  | { status: "ready"; firms: FirmRecord[]; accounts: AccountRecord[]; cash: CashRecord[]; settlements: Settlements }
+  | {
+      status: "ready";
+      firms: FirmRecord[];
+      accounts: AccountRecord[];
+      cash: CashRecord[];
+      settlements: Settlements;
+      /** P2F: saved trades (strategy and risk included), strategies with archived ones, account plans and journal notes. */
+      trades: Trade[];
+      strategies: Strategy[];
+      assignments: StrategyAssignments;
+      journal: Record<string, JournalEntry>;
+    }
   | { status: "error" | "denied" };
 
 interface WorkspaceState extends WorkspaceRecords {
@@ -73,7 +84,16 @@ export function hydrateWorkspace(owner?: Partial<TraderProfile>, saved?: Account
   if (!records.strategies?.length) delete records.strategies;
   store.set({
     ...records,
-    ...(saved?.status === "ready" && { accounts: saved.accounts.map(toAccount), firms: saved.firms, cash: saved.cash, settlements: saved.settlements }),
+    ...(saved?.status === "ready" && {
+      accounts: saved.accounts.map(toAccount),
+      firms: saved.firms,
+      cash: saved.cash,
+      settlements: saved.settlements,
+      trades: saved.trades,
+      strategies: saved.strategies,
+      assignments: saved.assignments,
+      journal: saved.journal,
+    }),
     ...(saved && { accountsStatus: saved.status }),
     profile: { ...fixtureProfile, ...records.profile, ...owner },
     hydrated: true,
@@ -113,6 +133,33 @@ export const dropSavedCash = (id: string, settlements: Settlements) =>
 
 /** Personal mode: the server's receipts after a receipt or a reversal was saved. */
 export const putSavedSettlements = (settlements: Settlements) => store.set({ settlements });
+
+/** Personal mode: the server's newest version of one trade. Its id never changes, so its journal and links stay. */
+export function putSavedTrade(trade: Trade) {
+  const { trades } = store.get();
+  store.set({ trades: trades.some((t) => t.id === trade.id) ? trades.map((t) => (t.id === trade.id ? trade : t)) : [...trades, trade] });
+}
+
+/** Personal mode: a trade the server removed (voided). It leaves every view; its saved journal stays on the server. */
+export const dropSavedTrade = (id: string) => store.set({ trades: store.get().trades.filter((t) => t.id !== id) });
+
+/** Personal mode: a saved strategy and, when the answer carries them, every account plan. */
+export function putSavedStrategy(strategy: Strategy, assignments?: StrategyAssignments) {
+  const { strategies } = store.get();
+  store.set({
+    strategies: strategies.some((s) => s.id === strategy.id) ? strategies.map((s) => (s.id === strategy.id ? strategy : s)) : [...strategies, strategy],
+    ...(assignments && { assignments }),
+  });
+}
+
+/** Personal mode: every account plan after a change. */
+export const putSavedAssignments = (assignments: StrategyAssignments) => store.set({ assignments });
+
+/** Personal mode: saved notes of one trade. Images of this visit are kept beside them until files can be stored (P2H). */
+export function putSavedJournal(tradeId: string, entry: JournalEntry) {
+  const { journal } = store.get();
+  store.set({ journal: { ...journal, [tradeId]: { ...entry, images: journal[tradeId]?.images ?? [] } } });
+}
 
 /** Personal mode: a firm the server deleted. It had no account. */
 export const dropFirm = (id: string) => store.set({ firms: store.get().firms.filter((f) => f.id !== id) });

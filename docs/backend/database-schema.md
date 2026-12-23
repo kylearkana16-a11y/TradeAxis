@@ -155,3 +155,6 @@ A missing optional value is null, never zero or an empty default. The DTO mapper
 - A prop firm is never deleted while an account, archived included, refers to it (`RESTRICT`). Its accounts are moved or deleted first.
 - Removing one imported trade sets `voided_at` and leaves every calculation. Its key stays, so importing the file again does not restore it.
 - `strategy_id` uses RESTRICT on trades. A used strategy cannot be deleted.
+- P2F: a trade's source is derived (Manual: no import batch and no external key; CSV: import batch; Sync: external key only). A manual
+  trade's removal sets `voided_at` like an imported one. Strategies are archived with `archived_at`; plans and tagged trades stay.
+  `trades.fees` holds execution fees other than commission and swap; the frontend `fees` is the sum of the recorded parts.

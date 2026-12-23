@@ -10,7 +10,10 @@ import type { Trade } from "@/lib/domain/types";
 import { formatPlannedRr, parseRatio, parseTradeRisk, ratioOf, realizedR, RR_PRESETS } from "@/lib/finance/r-multiple";
 import { REALIZED_R_MISSING } from "@/lib/finance/trading";
 import { formatR, formatUsd, toneOf } from "@/lib/format";
+import { PERSONAL } from "@/lib/mode";
+import { saveRisk } from "@/state/trading-saves";
 import { saveTradeRisk } from "@/state/workspace-store";
+import type { SaveNotes } from "./trade-detail-view";
 
 const CUSTOM = "custom";
 const PRESETS = [...RR_PRESETS.map((rr) => ({ value: String(rr), label: `1:${rr}` })), { value: CUSTOM, label: "Custom" }];
@@ -38,7 +41,7 @@ function withPlan(draft: Draft, changed: keyof Draft): Draft {
 }
 
 /** Plan, initial risk and actual result of one trade. Realized R comes only from the saved initial risk and the actual net P&L. */
-export function TradeRiskForm({ trade, saveNotes }: { trade: Trade; saveNotes: () => boolean }) {
+export function TradeRiskForm({ trade, saveNotes }: { trade: Trade; saveNotes: SaveNotes }) {
   const [message, setMessage] = useState({ error: false, text: "" });
   const [edits, setEdits] = useState<Draft | null>(null);
   const draft = edits ?? draftOf(trade);
@@ -49,16 +52,23 @@ export function TradeRiskForm({ trade, saveNotes }: { trade: Trade; saveNotes: (
   const change = (key: keyof Draft, value: string) => setEdits(withPlan({ ...draft, [key]: value }, key));
   const field = (key: keyof Draft) => ({ value: draft[key], onChange: (e: { target: { value: string } }) => change(key, e.target.value) });
 
-  const submit = (e: FormEvent<HTMLFormElement>) => {
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const result = parseTradeRisk(draft, recorded);
     if ("error" in result) return setMessage({ error: true, text: result.error });
-    const notesStored = saveNotes();
+    const notesStored = await saveNotes();
+    if (PERSONAL) {
+      // The server validates the same text again and stores it exactly; the page shows its saved version.
+      const saved = await saveRisk(trade.id, draft);
+      if (!saved.ok) return setMessage({ error: true, text: saved.error });
+      setEdits(null);
+      return setMessage({ error: notesStored !== true, text: notesStored === true ? "Trade risk saved." : `Trade risk saved. ${notesStored}` });
+    }
     const stored = saveTradeRisk(trade.id, result.risk);
     setEdits(null);
     setMessage({
       error: false,
-      text: notesStored && stored ? "Trade risk saved." : "Saved for this session only; browser storage is unavailable or full.",
+      text: notesStored === true && stored ? "Trade risk saved." : "Saved for this session only; browser storage is unavailable or full.",
     });
   };
 
