@@ -38,7 +38,7 @@ export function CurrencySettings() {
           date; no rate is fetched or guessed, and a missing one leaves the record unconverted, never zero.
         </p>
         {!PERSONAL && <p>Demo: rates and the reporting currency are kept for this visit only.</p>}
-        <RateForm />
+        <RateForm key={reportingCurrency} />
         <RateHistory rates={rates} lockedCounts={lockedCounts(cash)} cash={cash} trades={trades} />
       </Card>
     </>
@@ -46,13 +46,16 @@ export function CurrencySettings() {
 }
 
 function ReportingCurrency({ current }: { current: string }) {
-  const [chosen, setChosen] = useState(current);
+  // Follows the saved currency until the owner picks another one: the saved value can arrive after the first render (e.g. after signing in).
+  const [picked, setChosen] = useState<string | null>(null);
+  const chosen = picked ?? current;
   const [status, setStatus] = useState("");
   const [saving, setSaving] = useState(false);
   async function save() {
     if (saving || chosen === current) return;
     if (!PERSONAL) {
       putReportingCurrency(chosen);
+      setChosen(null);
       return setStatus(`Totals are now shown in ${chosen} for this visit.`);
     }
     setSaving(true);
@@ -61,6 +64,7 @@ function ReportingCurrency({ current }: { current: string }) {
     setSaving(false);
     if (!answer.ok) return setStatus(answer.error);
     putReportingCurrency(answer.data.reportingCurrency);
+    setChosen(null);
     setStatus(`Saved. Totals are now shown in ${answer.data.reportingCurrency}.`);
   }
   return (
@@ -88,6 +92,7 @@ function ReportingCurrency({ current }: { current: string }) {
   );
 }
 
+/** Keyed by the reporting currency, so its default quote currency is the saved one, also when that arrives after the first render. */
 function RateForm() {
   const { reportingCurrency } = useWorkspace();
   const [draftId, setDraftId] = useState(() => crypto.randomUUID());

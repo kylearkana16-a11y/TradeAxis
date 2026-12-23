@@ -671,12 +671,17 @@ test("EUR: the reporting currency persists after a reload and a new sign-in; eve
   expect(await savedCurrency()).toBe("EUR");
   await page.reload();
   await expect(page.locator(".detail-pair").filter({ hasText: "Saved reporting currency" }).locator("strong")).toHaveText("EUR");
+  await expect(page.getByLabel("Reporting currency", { exact: true })).toHaveValue("EUR");
   await page.getByRole("button", { name: "Trader account menu" }).click();
   await page.getByRole("menuitem", { name: "Log out" }).click();
   await expect(page).toHaveURL("/login");
   await signIn();
   await settings();
+  // The form shows the saved currency, also when it arrives after the page's first render: saving again would otherwise revert it.
+  await expect(page.locator(".detail-pair").filter({ hasText: "Saved reporting currency" }).locator("strong")).toHaveText("EUR");
   await expect(page.getByLabel("Reporting currency", { exact: true })).toHaveValue("EUR");
+  await expect(page.getByRole("button", { name: "Save reporting currency" })).toBeDisabled();
+  await expect(rateForm().getByLabel("Quote / reporting currency")).toHaveValue("EUR");
 
   await open(page, "/");
   await page.getByLabel("Overview period").selectOption("all");
