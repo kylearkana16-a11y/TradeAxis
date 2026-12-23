@@ -174,13 +174,13 @@ jobs:
         env:
           PLAYWRIGHT_HTML_OPEN: never
       # The account, ledger, trading and acceptance tests delete every firm, account, connection, financial record, settlement, trade,
-      # journal entry and plan they made. Three synthetic strategies and the acceptance test's nine exchange-rate rows (rates are never
+      # journal entry and plan they made. Three synthetic strategies and 15 exchange-rate rows (the acceptance test's nine, the payout-currency test's six; rates are never
       # deleted; a correction is a new row) stay in this disposable database, and the reporting currency is back at USD.
       - name: One profile and one empty workspace
         run: |
           docker exec "$(docker ps --format '{{.Names}}' | grep '^supabase_db_')" psql -U postgres -tAc \
             "select (select count(*) from app.user_profiles), (select count(*) from app.workspaces), (select count(*) from app.accounts), (select count(*) from app.prop_firms), (select count(*) from app.account_connections), (select count(*) from app.ledger_entries), (select count(*) from app.payout_settlements), (select count(*) from auth.users), (select count(*) from app.trades), (select count(*) from app.journal_entries), (select count(*) from app.strategy_accounts), (select count(*) from app.strategies), (select count(*) from app.exchange_rates), (select string_agg(base_currency, ',') from app.workspaces)" | tee counts
-          grep -qx '1|1|0|0|0|0|0|1|0|0|0|3|9|USD' counts
+          grep -qx '1|1|0|0|0|0|0|1|0|0|0|3|15|USD' counts
       # Synthetic evidence of the authenticated acceptance: PDFs (A4 and Letter), HTML and CSV exports, database readback and timings.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

@@ -9,7 +9,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { DEMO_TODAY } from "@/lib/dates";
 import type { Settlements } from "@/lib/domain/types";
 import { buildReversal, REVERSALS, type PayoutProgress, type ReceiptView } from "@/lib/finance/settlement";
-import { formatUsd } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
 import { PERSONAL } from "@/lib/mode";
 import { reversePayoutReceiptAction } from "@/server/actions/ledger";
 import { callServer } from "@/state/saved-records";
@@ -21,6 +21,9 @@ const receiptState = ({ receipt }: ReceiptView) =>
     : receipt.reversal.kind === "error"
       ? "Reversed · recording error"
       : `Returned on ${receipt.reversal.date}`;
+
+/** P2G-R: settlement amounts are the payout's own, never converted: they are shown in its currency. */
+const nativeMoney = (progress: PayoutProgress, value: number) => formatMoney(value, progress.pending.currency ?? "USD");
 
 function ReversalForm({ progress, view, onDone, onCancel }: { progress: PayoutProgress; view: ReceiptView; onDone: (message: string) => void; onCancel: () => void }) {
   const [kind, setKind] = useState("error");
@@ -47,7 +50,7 @@ function ReversalForm({ progress, view, onDone, onCancel }: { progress: PayoutPr
   };
   return (
     <form onSubmit={submit} autoComplete="off" noValidate className="mt-4 rounded-lg border border-border px-3.5 py-2.5">
-      <strong className="block font-semibold">{`Reverse receipt of ${formatUsd(view.amount)} received ${view.receipt.receivedDate}`}</strong>
+      <strong className="block font-semibold">{`Reverse receipt of ${nativeMoney(progress, view.amount)} received ${view.receipt.receivedDate}`}</strong>
       <p className="text-xs text-muted-foreground">
         {kind === "error"
           ? "Recorded by mistake: it is removed from every total and period. The receipt and the reason stay in its history."
@@ -62,7 +65,7 @@ function ReversalForm({ progress, view, onDone, onCancel }: { progress: PayoutPr
       <TextField id="reversalReason" label="Reason" maxLength={500} required />
       <div className="financial-actions mt-2">
         <Button variant="primary" type="submit" disabled={saving}>
-          {saving ? "Saving…" : `Confirm reversal of ${formatUsd(view.amount)}`}
+          {saving ? "Saving…" : `Confirm reversal of ${nativeMoney(progress, view.amount)}`}
         </Button>
         <Button onClick={onCancel}>Cancel</Button>
       </div>
@@ -84,9 +87,9 @@ export function PayoutDialog({ pendingId, onClose, onRecord, onSaved }: { pendin
   return (
     <DrawerDialog open onClose={onClose} title="Payout settlement">
       <DetailPair label="Account" value={accounts.find((a) => a.id === pending.account)?.label ?? "Unknown"} />
-      <DetailPair label="Requested payout" value={formatUsd(progress.requested)} />
-      <DetailPair label="Total received" value={formatUsd(progress.received)} />
-      <DetailPair label="Outstanding" value={formatUsd(progress.outstanding)} />
+      <DetailPair label="Requested payout" value={nativeMoney(progress, progress.requested)} />
+      <DetailPair label="Total received" value={nativeMoney(progress, progress.received)} />
+      <DetailPair label="Outstanding" value={nativeMoney(progress, progress.outstanding)} />
       <DetailPair label="Status" value={<Badge label={progress.status} tone={progress.status === "Fully Received" ? "neutral" : "pending"} />} />
       <DetailPair label="Requested on" value={pending.date} />
       <DetailPair label="Currency" value={pending.currency ?? "USD"} />
@@ -96,14 +99,14 @@ export function PayoutDialog({ pendingId, onClose, onRecord, onSaved }: { pendin
       <ul aria-label="Receipt history" className="grid gap-2">
         {progress.receipts.map((view) => (
           <li key={view.key} className="rounded-lg border border-border px-3.5 py-2.5">
-            <strong className="block font-semibold">{`${formatUsd(view.amount)} · ${view.receipt.receivedDate}`}</strong>
+            <strong className="block font-semibold">{`${nativeMoney(progress, view.amount)} · ${view.receipt.receivedDate}`}</strong>
             <span className="block text-xs text-muted-foreground wrap-anywhere">
               {[receiptState(view), view.receipt.recordId && "linked ledger record", view.receipt.reference, view.receipt.notes].filter(Boolean).join(" · ")}
             </span>
             {view.receipt.reversal && <span className="block text-xs text-muted-foreground wrap-anywhere">{`Reason: ${view.receipt.reversal.reason}`}</span>}
             <span className="block text-xs text-muted-foreground">{`Receipt ID ${view.key}${view.receipt.createdAt ? ` · recorded ${view.receipt.createdAt.slice(0, 10)}` : ""}`}</span>
             {view.active && !target && (
-              <Button size="small" className="mt-1" aria-label={`Reverse receipt of ${formatUsd(view.amount)} received ${view.receipt.receivedDate}`} onClick={() => setReversing(view.key)}>
+              <Button size="small" className="mt-1" aria-label={`Reverse receipt of ${nativeMoney(progress, view.amount)} received ${view.receipt.receivedDate}`} onClick={() => setReversing(view.key)}>
                 Reverse
               </Button>
             )}

@@ -7,8 +7,10 @@ import { Field, formText, TextField } from "@/components/ui/field";
 import { NativeSelect } from "@/components/ui/native-select";
 import { DEMO_TODAY } from "@/lib/dates";
 import type { CashRecord, Settlements } from "@/lib/domain/types";
-import { buildReceipt, recordedReceipts } from "@/lib/finance/settlement";
-import { formatUsd } from "@/lib/format";
+import { currencyOf } from "@/lib/finance/cash";
+import { nativeRecord } from "@/lib/finance/fx";
+import { applySettlements, buildReceipt, recordedReceipts } from "@/lib/finance/settlement";
+import { formatMoney } from "@/lib/format";
 import { PERSONAL } from "@/lib/mode";
 import { recordPayoutReceiptAction } from "@/server/actions/ledger";
 import { callServer } from "@/state/saved-records";
@@ -27,12 +29,20 @@ const CHOOSE = "choose";
 /**
  * Records one payment received for a pending payout: the whole outstanding balance or a part of it. Cash already in the ledger is
  * linked rather than counted again. The receipt id is fixed when the form opens, so a double submission saves one receipt.
+ * P2G-R: a payout is settled in its own currency. The page hands over the payout converted to the reporting currency; every amount
+ * here (requested, outstanding, the entered receipt, linkable ledger cash) is the saved native one, labelled with its currency, and
+ * the reporting-currency equivalent is shown for information only.
  */
 export function SettlePayoutForm({ payout, onSaved, onCancel }: SettlePayoutFormProps) {
-  const { accounts, cash, storedCash, payouts, settlements } = useWorkspace();
+  const { accounts, storedCash, payouts, settlements } = useWorkspace();
   const progress = payouts.get(payout.id);
-  const outstanding = progress?.outstanding ?? payout.amount;
-  const receipts = recordedReceipts({ ...payout, amount: outstanding }, cash, settlements);
+  const native = progress?.pending ?? nativeRecord(payout);
+  const currency = currencyOf(native);
+  const money = (value: number) => formatMoney(value, currency);
+  const outstanding = progress?.outstanding ?? native.amount;
+  // The same native candidates the server accepts: never the converted copies, whose amounts are in another currency.
+  const receipts = recordedReceipts({ ...native, amount: outstanding }, applySettlements(storedCash, settlements), settlements);
+  const fx = payout.fx?.status === "converted" ? payout.fx : undefined;
   const [receiptId] = useState(() => crypto.randomUUID());
   const [recordId, setRecordId] = useState(receipts.length > 1 ? CHOOSE : (receipts[0]?.id ?? ""));
   const [error, setError] = useState("");
@@ -75,7 +85,12 @@ export function SettlePayoutForm({ payout, onSaved, onCancel }: SettlePayoutForm
     <Card className="panel form-block page-panel">
       <h2>Record payment</h2>
       <p>
-        {`${accounts.find((a) => a.id === payout.account)?.label ?? "Unknown"} · requested ${formatUsd(progress?.requested ?? payout.amount)} · outstanding ${formatUsd(outstanding)} · pending since ${payout.date}`}
+        {`${accounts.find((a) => a.id === native.account)?.label ?? "Unknown"} · requested ${money(progress?.requested ?? native.amount)} · outstanding ${money(outstanding)} · pending since ${native.date}`}
+      </p>
+      <p className="text-xs text-muted-foreground">
+        {`Settled in ${currency}: enter the amount received in ${currency}.${
+          fx ? ` Reporting equivalent of the request: ${formatMoney(payout.requested ?? payout.amount, fx.to)} at the ${fx.date} rate, for information only.` : ""
+        }`}
       </p>
       <form onSubmit={submit} autoComplete="off" noValidate>
         <div className="v7-form-grid">
@@ -92,7 +107,7 @@ export function SettlePayoutForm({ payout, onSaved, onCancel }: SettlePayoutForm
                 onValueChange={setRecordId}
                 options={[
                   ...(receipts.length > 1 ? [{ value: CHOOSE, label: "Choose the matching payout…" }] : []),
-                  ...receipts.map((r) => ({ value: r.id, label: `Already recorded on ${r.date} · ${formatUsd(r.amount)}${r.reference ? ` · ${r.reference}` : ""}` })),
+                  ...receipts.map((r) => ({ value: r.id, label: `Already recorded on ${r.date} · ${formatMoney(r.amount, currencyOf(r))}${r.reference ? ` · ${r.reference}` : ""}` })),
                   { value: "", label: "Separate payment, not recorded yet" },
                 ]}
               />
@@ -102,12 +117,12 @@ export function SettlePayoutForm({ payout, onSaved, onCancel }: SettlePayoutForm
             <>
               <TextField
                 id="receivedAmount"
-                label="Received amount"
+                label={`Received amount (${currency})`}
                 inputMode="decimal"
                 defaultValue={outstanding.toFixed(2)}
-                help={`Up to the outstanding ${formatUsd(outstanding)}.`}
+                help={`Up to the outstanding ${money(outstanding)}.`}
               />
-              <TextField id="receivedDate" label="Received date" type="date" min={payout.date} max={DEMO_TODAY} defaultValue={DEMO_TODAY} />
+              <TextField id="receivedDate" label="Received date" type="date" min={native.date} max={DEMO_TODAY} defaultValue={DEMO_TODAY} />
             </>
           )}
           <TextField id="receiptReference" label="Reference" maxLength={500} />
