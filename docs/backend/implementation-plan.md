@@ -8,7 +8,7 @@
 - **Earlier:** P2B.2R-FIX, official Supabase project corrected and verified. Complete. P2B.2R, old server commit superseded. Complete. P2B.1-2, CI. Complete. P2A, architecture and audit. Documentation only. Complete.
 - **Frontend baseline:** `31e7cc2a3892341d3d6caca21801587690d3634e` on `main`.
 - **Documents:** `architecture.md`, `database-schema.md` (with the entity diagram and data mapping), `financial-precision.md`, `security.md`,
-  `migrations-and-ci.md`, `operations.md`, `mt5-integration.md`.
+  `migrations-and-ci.md`, `operations.md`, `mt5-integration.md`, `deployment.md`.
 
 ## Source of truth
 
@@ -116,6 +116,7 @@ Each phase starts only when the owner authorizes it.
 | Audit detail after permanent deletion | Keep ids and counts only | P2D |
 | Partly closed positions (`mt5-integration.md`) | One trade per closed position | P2G |
 | Currency conversion | Off until a rate source is approved | Later |
+| Public deployment | **Decided 2026-12-24 (permanent):** public multi-user app on Vercel; no private beta, invitation-only registration or allowlist; no per-user owner approval. P2K builds public readiness, P2L rotates exposed credentials and deploys (`deployment.md`) | Done |
 
 ## Verified and not verified
 

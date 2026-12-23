@@ -250,12 +250,12 @@ Contract: docs/backend/mt5-integration.md ("Owner automation requirements").
 
 Flows and reasons: docs/backend/security.md. These rules are permanent.
 
-1. Personal use only: one owner account on the one official project. Registration and anonymous sign-in stay off in Supabase itself
+1. Personal use only until P2L (see Public Deployment Policy): one owner account on the one official project. Registration and anonymous sign-in stay off in Supabase itself
    (`supabase/config.toml`), and the server accepts only `TRADEAXIS_OWNER_ID`. Never use `shouldCreateUser: true`.
 2. Email goes out through the owner's Gmail (custom SMTP set by the owner in the dashboard 2026-12-23, 10 messages an hour), with the
    branded templates in `supabase/config.toml`. Never ask for, print or store the app password; never add `[auth.email.smtp]` to the
    config. Do not send test messages without need.
-3. Google OAuth, Resend, public registration and onboarding are deferred. No purchase or subscription without the owner.
+3. Google OAuth, Resend and onboarding are deferred. Public registration is built in P2K and opened in P2L. No purchase or subscription without the owner.
 4. `NEXT_PUBLIC_APP_MODE=personal` is fixed at build time. Anything else is the demo. Run the browser suite on a demo build.
 5. The app connects only as `tradeaxis_app` with `sslmode=verify-full`. `DIRECT_URL` is for authorized migrations and `npm run db:app-role`.
 6. Every page, action and data function takes the user from `requireUser()` or `verifiedViewer()`, never from input and never from
@@ -271,6 +271,23 @@ Flows and reasons: docs/backend/security.md. These rules are permanent.
     verifier is the right one and a verifier per link fails (tested in CI).
     Never say that a message was sent or delivered: Supabase's answer proves neither. The real cause goes to the server log only.
 11. Sign-in tests (`npm run test:auth`) use a disposable local stack only, never the official project.
+
+## Public Deployment Policy (permanent owner decision, 2026-12-24)
+
+Full plan: `docs/backend/deployment.md`.
+
+1. TradeAxis launches as a public multi-user application on Vercel. No separate private beta, no invitation-only registration and no email
+   allowlist. Public registration never requires the owner to approve each user. Every new user gets their own workspace automatically.
+2. During development, keep the existing phase sequence, the personal authentication settings below, the official Supabase project and the
+   owner's Gmail SMTP credentials. Do not deploy early and do not start a later phase early.
+3. P2K builds and tests public readiness without deploying it: registration, email verification, password recovery, configurable email
+   limits and resend cooldown, automatic individual workspaces, anti-spam and registration abuse protection, multi-user isolation across all
+   modules, and automated security and regression tests.
+4. P2L deploys, and only with owner authorization. First rotate the exposed credentials before public access. Then configure production
+   environment variables, Supabase production authentication URLs and Vercel, enable public email registration, set the approved SMTP rate
+   limits, verify real email delivery, registration, login, password recovery, MT5 sync and workspace isolation, and run production
+   acceptance tests.
+5. No paid service without the owner's approval.
 
 ## Git and Release Rules
 
