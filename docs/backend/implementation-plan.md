@@ -429,5 +429,10 @@ synchronization or supported broker CSV imports. Journal annotations remain edit
 
 ## Exact next task
 
-Owner approval to apply migration `20261223200000_journal_improvements`; then apply, merge PR, rebuild, and P2F-R owner acceptance.
-P2G starts only when the owner approves it.
+P2F-R released and accepted (2026-12-23): migration `20261223200000_journal_improvements` applied to the official project with the
+owner's approval (checksum `ac46ab00…d828`); backup `pre-p2f-r` taken and restore-tested first; trades, journal entries, strategies,
+accounts and audit lines unchanged (content hashes), 22/22 tables with RLS, policies and grants unchanged; PR #23 merged, release main
+`e82e094`. The owner accepted P2F and P2F-R. Manual trade creation stays removed; the owner automation requirements in `CLAUDE.md` and
+`mt5-integration.md` stay in force.
+
+Next: P2G (database analytics), authorized by the owner 2026-12-23. Any P2G migration still needs separate owner approval.

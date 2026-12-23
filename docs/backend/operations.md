@@ -100,6 +100,7 @@ never copy it anywhere shared. Connect with `PGSSLMODE=verify-full` and `PGSSLRO
 | Date | Files | Restore test (local PostgreSQL 17) |
 | --- | --- | --- |
 | 2026-12-23, before the P2D-R migration | `tradeaxis-app-2026-12-23-pre-p2d-r.dump`, `tradeaxis-auth-2026-12-23-pre-p2d-r.dump` | Passed: 1 workspace, 1 firm, 1 account, 1 connection, 2 audit lines, 0 trades, 0 ledger entries, 22 tables with RLS, 1 migration. The P2D-R migration then applied to the restored copy |
+| 2026-12-23, before the P2F-R migration | `tradeaxis-app-2026-12-23-pre-p2f-r.dump`, `tradeaxis-auth-2026-12-23-pre-p2f-r.dump` | Passed on local copy `p2fr_restore`: 4 historical manual trades, 4 journal entries, 0 ledger entries, 22 tables with RLS, 3 migrations. The P2F-R migration then applied to the restored copy with no drift; after the official apply, content hashes of trades, journal, strategies, accounts and audit lines matched |
 
 ## Synthetic and real records
 
