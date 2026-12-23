@@ -6,6 +6,7 @@ import type { FinancialRecordInput } from "@/lib/finance/records";
 import { PERSONAL } from "@/lib/mode";
 import { RecordError } from "@/server/dal/core";
 import * as dal from "@/server/dal/ledger";
+import { purgeDeleting } from "@/server/dal/files";
 import { requireUser } from "@/server/session";
 import { describeFailure, type Result } from "./results";
 
@@ -63,7 +64,11 @@ export async function updateLedgerEntryAction(id: string, draft: unknown) {
 }
 
 export async function deleteLedgerEntryAction(id: string, phrase: string) {
-  return run("delete ledger entry", (viewer) => dal.deleteLedgerEntry(viewer, knownId(id), String(phrase)));
+  return run("delete ledger entry", async (viewer) => {
+    const done = await dal.deleteLedgerEntry(viewer, knownId(id), String(phrase));
+    await purgeDeleting(viewer).catch(() => undefined);
+    return done;
+  });
 }
 
 /** `id` of the receipt is chosen by the form when it opens, so the same submission sent twice records one receipt. */

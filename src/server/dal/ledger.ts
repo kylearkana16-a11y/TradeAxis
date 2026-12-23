@@ -9,6 +9,7 @@ import { buildReceipt, buildReversal, type ReceiptInput, type ReversalInput } fr
 import type { Prisma } from "@/generated/prisma/client";
 import type { VerifiedClaims } from "@/server/db";
 import { accountRecords, audit, type Db, inWorkspace, isUniqueViolation, RecordError } from "./core";
+import { FILE_VIEW, readyFile, stageParentFiles } from "./files";
 import { lockedRateFor, type RecordRate } from "./currency";
 
 /** A form as the browser sends it. Every field is read again as text and validated by the same builders the pages use. */
@@ -31,6 +32,8 @@ const ENTRY = {
   deductibility: true,
   deductibleAmount: true,
   fxRateId: true,
+  // P2H: supporting evidence only. Never part of an amount, a conversion or a deductibility decision.
+  receiptFile: { select: FILE_VIEW },
 } as const satisfies Prisma.LedgerEntrySelect;
 type EntryRow = Prisma.LedgerEntryGetPayload<{ select: typeof ENTRY }>;
 
@@ -63,7 +66,13 @@ export function toCashRecord(row: EntryRow): CashRecord {
     source: "Manual",
     ...(row.reference && { reference: row.reference }),
     ...(row.fxRateId && { fxRateId: row.fxRateId }),
+    ...receiptOf(row),
   };
+}
+
+function receiptOf(row: EntryRow): Pick<CashRecord, "receipt"> {
+  const file = readyFile(row.receiptFile);
+  return file ? { receipt: { name: file.name, mime: file.mime, data: "", fileId: file.id, size: file.size } } : {};
 }
 
 const RECEIPT = {
@@ -231,6 +240,8 @@ export function deleteLedgerEntry(viewer: VerifiedClaims, id: string, phrase: st
     const before = toCashRecord(await lockedEntry(db, workspaceId, id));
     if (phrase !== recordPhrase(before)) throw new RecordError("changed", "The confirmation text does not match the record. Nothing was deleted.");
     if (await db.payoutSettlement.count({ where: { workspaceId, OR: [{ pendingEntryId: id }, { receiptEntryId: id }] } })) throw new RecordError("invalid", HISTORY);
+    // P2H: the record's receipt goes with it; its object is removed after the commit.
+    await stageParentFiles(db, workspaceId, { ledgerEntryId: id });
     await db.ledgerEntry.delete({ where: { id } });
     await audit(db, viewer, workspaceId, "ledger_entry.deleted", "ledger_entry", id, {});
     return { id, settlements: await settlementsOf(db, workspaceId) };

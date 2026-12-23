@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { DrawerDialog } from "@/components/ui/dialog";
 import type { CashRecord } from "@/lib/domain/types";
 import { downloadUrl, isImageData, openPdf } from "@/lib/files";
+import { downloadPrivateFile, openPrivateFile } from "@/state/files";
 import { currencyOf, isGeneral, signedAmount } from "@/lib/finance/cash";
 import { DEDUCTIBILITY, deductibilityOf, deductiblePercent, isExpense, RECURRENCE } from "@/lib/finance/general";
 import { hasSettlementHistory } from "@/lib/finance/settlement";
@@ -75,7 +76,18 @@ export function RecordDetails({ record, onClose }: { record: CashRecord; onClose
       <DetailPair
         label="Receipt or invoice"
         value={
-          receipt ? (
+          receipt?.fileId ? (
+            // P2H: a private receipt opens through a fresh 5-minute address.
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="min-w-0 truncate">{receipt.name}</span>
+              <Button size="small" onClick={() => void openPrivateFile(receipt.fileId!)}>
+                View
+              </Button>
+              <Button size="small" onClick={() => void downloadPrivateFile(receipt.fileId!)}>
+                Download
+              </Button>
+            </span>
+          ) : receipt ? (
             <Button size="small" onClick={() => (isImageData(receipt.data) ? downloadUrl(receipt.data, receipt.name) : openPdf(receipt.data))}>
               {isImageData(receipt.data) ? "Download" : "Open PDF"}
             </Button>

@@ -1,7 +1,16 @@
 import "server-only";
 import { type VerifiedClaims, withUser } from "@/server/db";
 
-const PROFILE = { name: true, displayName: true, bio: true, country: true, style: true, timezone: true } as const;
+const PROFILE = {
+  name: true,
+  displayName: true,
+  bio: true,
+  country: true,
+  style: true,
+  timezone: true,
+  // P2H: the private photo, shown only once validated.
+  photoFile: { select: { id: true, status: true } },
+} as const;
 const WORKSPACE = { id: true, name: true, baseCurrency: true, reportingTimezone: true } as const;
 
 /**

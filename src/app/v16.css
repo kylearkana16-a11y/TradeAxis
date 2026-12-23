@@ -540,3 +540,68 @@ body[data-scroll-locked] .auto-scrollbar:not([data-in-dialog=true]) {
     top: 76px;
   }
 }
+
+/* P2H private files: upload list, drag state and unavailable previews. Existing tokens only. */
+.upload-zone-over {
+  border-color: var(--accent);
+}
+.upload-list {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+  text-align: left;
+  list-style: none;
+  padding: 0;
+}
+.upload-item {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+.upload-item-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.upload-item progress {
+  width: 100%;
+  height: 4px;
+  accent-color: var(--accent);
+}
+.upload-item-actions:empty {
+  display: none;
+}
+.upload-item-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.private-file-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 80px;
+  background: var(--canvas);
+  color: var(--muted);
+  font-size: 11px;
+}
+.private-file-state[aria-busy="true"] {
+  animation: private-file-pulse 1.2s ease-in-out infinite;
+}
+@keyframes private-file-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .private-file-state[aria-busy="true"] {
+    animation: none;
+  }
+}

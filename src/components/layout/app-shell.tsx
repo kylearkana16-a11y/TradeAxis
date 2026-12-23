@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import type { TraderProfile } from "@/lib/domain/types";
+import { reconcileFilesAction } from "@/server/actions/files";
 import { hydratePreferences, isDemoSignedOut, setUi, startClock } from "@/state/ui-store";
 import { NavigationProvider, usePendingHref, usePreparedRoutes } from "@/state/navigation";
 import { hydrateWorkspace, type AccountStart } from "@/state/workspace-store";
@@ -49,6 +50,10 @@ export function AppShell({ personal, children }: { personal?: PersonalStart; chi
     hydratePreferences();
     hydrateWorkspace(personal?.profile, personal?.accounts);
     if (personal) document.documentElement.dataset.workspace = "true";
+    // Once per browser session, after the page settles: expire abandoned upload reservations and retry queued file removals.
+    const tidy = personal && !sessionStorage.getItem("tradeaxis-files-tidied")
+      ? window.setTimeout(() => (sessionStorage.setItem("tradeaxis-files-tidied", "1"), void reconcileFilesAction().catch(() => undefined)), 5000)
+      : undefined;
     // Effects run once hydration has committed, so the page now responds to input. Browser tests wait for this.
     document.documentElement.dataset.hydrated = "true";
     const closeOnEscape = (e: KeyboardEvent) => e.key === "Escape" && setUi({ mobileNavOpen: false });
@@ -57,6 +62,7 @@ export function AppShell({ personal, children }: { personal?: PersonalStart; chi
     const refresh = (e: PageTransitionEvent) => e.persisted && personal && window.location.reload();
     window.addEventListener("pageshow", refresh);
     return () => {
+      window.clearTimeout(tidy);
       document.removeEventListener("keydown", closeOnEscape);
       window.removeEventListener("pageshow", refresh);
     };

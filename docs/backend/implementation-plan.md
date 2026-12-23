@@ -553,6 +553,44 @@ The owner accepted P2G-R on the completed automated acceptance and the final pay
 - **Preserved:** automation-only trading journal (no manual trade creation); public registration only at P2L deployment; credential
   rotation deferred to P2L, before public access; the official Supabase project `srrkstlurqsajqsikcwm`.
 
+## P2H: private file storage, attachments and media, 2026-12-24
+
+Branch `feat/p2h-private-file-storage` from main `27c25a9`. Security model: `security.md`, "Private file storage".
+
+- **Before building (read-only on the official project):** 5 migrations, 23 RLS tables, 87 policies, 81 grants unchanged. The new exchange
+  rate (USD/PHP 58, 2026-12-23 17:39 UTC) and the two new audit lines (reporting currency changed 17:38, rate created 17:39) were made by
+  the owner's own account, the only Auth user, minutes after the P2G-R apply: ordinary use, not suspicious. 0 files, no bucket, no Storage
+  policy, 0 objects.
+- **Storage:** one private bucket `workspace-files` (3 MB, PNG/JPEG/WebP/GIF/PDF), created by the migration together with three
+  `storage.objects` policies that call `app_storage.object_access`. No service role key in the app; Storage calls run with the user's session.
+- **Limits kept as approved since P1:** journal 3 MB × 8 per trade, strategy 2 MB × 4, certificate and receipt 3 MB (PDF allowed), profile
+  photo 2 MB. The brief's 5 MB proposal is an owner decision (bucket limit and `files_size_check` change together).
+- **Upload lifecycle:** reserve (idempotent client key, slot locked) → direct upload with a signed URL → server read-back, content validation,
+  SHA-256 → `ready` and linked in one transaction. The page shows Waiting, Uploading (progress), Checking, Saved or Not saved with Retry
+  (same reservation), Cancel and Dismiss; leaving during an upload asks first. Partial failures are compensated (object removed, row deleted)
+  or left `pending` for a retry; stale reservations expire after 3 hours; removals are tracked as `deleting` and retried.
+- **Modules:** trade journal (unified Edit Journal; uploads never touch notes, risk or P&L; category Annotated chart added), financial records
+  (receipt or invoice on any record; amounts, currency, deductibility and settlements never change), certificates (file + details, edit,
+  replace keeps the original on failure, remove; account status never changes), strategy images (kept when archived, uploads closed while
+  archived), profile photo (sidebar, menu and Settings). Reports name a stored certificate but never embed a private address.
+- **Deletion:** permanent account deletion (exact-text confirmation unchanged) removes the account's journal images, certificates and
+  account receipts; financial record deletion removes its receipt; strategies are archived, never deleted, so their images stay.
+- **MT5 capture:** contract only (`mt5-integration.md`); no capture, agent or endpoint is built.
+- **Migration** `20261224100000_private_file_storage`, checksum
+  `584924d9f94b904972bd7ef7de07b204a0970b252f62e0c849ccb877b387ffa8`. Additive: new nullable `files` columns, stricter checks on tables that
+  hold no rows, unique slots, purpose triggers, the `app_storage` schema, the bucket and its policies. No app table, policy or grant added
+  (23 / 87 / 81 stay). Tested on a clean database (DB suite), beside Supabase's own schemas (CI database job), with Storage running (CI
+  sign-in job) and on a restored copy of the official project with its Storage structure (no drift, all table hashes unchanged, rollback
+  rehearsed). **Not applied**: needs the owner's approval.
+- **Tests:** unit `attachments.test.ts` (24: signatures, dimensions, deceptive extensions, PDF end marker, decompression limits), database
+  `files.test.ts` (22: reservation, idempotency, limits, cross-workspace refusal, compensation, replacement, cleanup, parent deletion),
+  `storage-policies.spec.ts` (two synthetic users against real Storage: own reserved keys only, no overwrite, no cross-user list/read/sign/
+  delete, anonymous and public URLs refused, signed URL expiry, bucket type and size limits, no `app` access), signed-in acceptance
+  `workspace-zzz-files.spec.ts` (Tests A-T, timings and synthetic screenshots in the `authenticated-acceptance` artifact).
+- **Limitations:** no malware scanning; no OCR; no per-user quota yet (Supabase Free gives 1 GB per project; P2K decides quotas); files over
+  3 MB are refused rather than compressed; the official project needs the migration before the personal app can store files.
+
 ## Exact next task
 
-P2H (private file attachments), only when the owner authorizes it. P2I and P2J are not started.
+Owner decision on the P2H migration and bucket (apply, then merge PR, rebuild the personal app, owner verification). P2I and P2J are not
+started.

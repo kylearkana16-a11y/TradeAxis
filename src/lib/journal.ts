@@ -1,8 +1,9 @@
 import type { Account, JournalEntry, JournalImage, Strategy, Trade } from "@/lib/domain/types";
+import { JOURNAL_CATEGORIES } from "@/lib/attachments";
 import { readImages } from "@/lib/files";
 import { strategyName } from "@/lib/finance/attribution";
 
-export const IMAGE_CATEGORIES = ["Trade chart", "Entry", "Exit", "Analysis", "Other"] as const;
+export const IMAGE_CATEGORIES = JOURNAL_CATEGORIES;
 export const MAX_IMAGES = 8;
 
 export const isReviewed = (entry: JournalEntry | undefined) => Boolean(entry?.notes || entry?.lesson || entry?.improvements);

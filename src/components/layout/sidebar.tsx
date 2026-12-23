@@ -1,5 +1,6 @@
 "use client";
 
+import { PrivateImage } from "@/components/common/private-file";
 import { PanelLeft } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -14,7 +15,9 @@ import { activeItem, NAV_GROUPS } from "./nav-items";
 import { ProfileMenu } from "./profile-menu";
 import { useIsMobile } from "./use-is-mobile";
 
-export function ProfilePhoto({ photo, name }: { photo: string; name: string }) {
+/** Initials until a photo exists. Personal (P2H): the private photo through a short-lived address. */
+export function ProfilePhoto({ photo, name, fileId }: { photo: string; name: string; fileId?: string }) {
+  if (fileId) return <PrivateImage fileId={fileId} alt="Trader profile photo" />;
   if (isImageData(photo)) return <DataImage src={photo} alt="Trader profile photo" />;
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part.charAt(0).toUpperCase()).join("") || "AX";
 }

@@ -3,6 +3,7 @@ import type { VerifiedClaims } from "@/server/db";
 import { accountDataOf } from "./accounts";
 import { inWorkspace } from "./core";
 import { ratesOf, reportingCurrencyOf } from "./currency";
+import { certificatesOf } from "./files";
 import { ledgerOf } from "./ledger";
 import { tradingOf } from "./trading";
 
@@ -19,7 +20,15 @@ export const loadWorkspaceRecords = (viewer: VerifiedClaims) =>
     const ledger = await ledgerOf(db, workspaceId);
     const trading = await tradingOf(db, workspaceId);
     // P2G-R: the reporting currency and every rate come from the same moment, so every view converts the same way.
-    return { ...accountData, ...ledger, ...trading, reportingCurrency: await reportingCurrencyOf(db, workspaceId), rates: await ratesOf(db, workspaceId) };
+    return {
+      ...accountData,
+      ...ledger,
+      ...trading,
+      reportingCurrency: await reportingCurrencyOf(db, workspaceId),
+      rates: await ratesOf(db, workspaceId),
+      // P2H: certificate metadata; the files stay private and are opened through short-lived addresses.
+      certificates: await certificatesOf(db, workspaceId),
+    };
   });
 
 export type WorkspaceRecordSet = Awaited<ReturnType<typeof loadWorkspaceRecords>>;

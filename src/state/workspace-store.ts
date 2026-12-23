@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { Account, CashRecord, Certificate, ExchangeRate, Goal, JournalEntry, Settlement, SettlementReversal, Settlements, Strategy, StrategyAssignments, Trade, TradeRisk, TraderProfile } from "@/lib/domain/types";
+import type { Account, CashRecord, Certificate, EvidenceFile, ExchangeRate, Goal, JournalEntry, JournalImage, Settlement, SettlementReversal, Settlements, Strategy, StrategyAssignments, StoredImage, Trade, TradeRisk, TraderProfile } from "@/lib/domain/types";
 import { accountLinks, sameLinks, type AccountLinks } from "@/lib/accounts/account-links";
 import { cascadeDelete, dropDeleted, sampleCash } from "@/lib/accounts/delete-account";
 import { toAccount, type AccountRecord, type FirmRecord } from "@/lib/accounts/account-input";
@@ -41,6 +41,8 @@ export type AccountStart =
       /** P2G-R: the workspace's reporting currency and every exchange rate, superseded revisions included. */
       reportingCurrency: string;
       rates: ExchangeRate[];
+      /** P2H: saved certificates; their files are private. */
+      certificates: Certificate[];
     }
   | { status: "error" | "denied" };
 
@@ -131,6 +133,7 @@ export function hydrateWorkspace(owner?: Partial<TraderProfile>, saved?: Account
       journal: saved.journal,
       reportingCurrency: saved.reportingCurrency,
       rates: saved.rates,
+      certificates: saved.certificates,
     }),
     ...(saved && { accountsStatus: saved.status }),
     ...previewFx(),
@@ -194,11 +197,55 @@ export function putSavedStrategy(strategy: Strategy, assignments?: StrategyAssig
 /** Personal mode: every account plan after a change. */
 export const putSavedAssignments = (assignments: StrategyAssignments) => store.set({ assignments });
 
-/** Personal mode: saved notes of one trade. Images of this visit are kept beside them until files can be stored (P2H). */
+/** Personal mode: the saved entry of one trade, its stored screenshots included (P2H: the server returns them unchanged). */
 export function putSavedJournal(tradeId: string, entry: JournalEntry) {
   const { journal } = store.get();
-  store.set({ journal: { ...journal, [tradeId]: { ...entry, images: journal[tradeId]?.images ?? [] } } });
+  store.set({ journal: { ...journal, [tradeId]: entry } });
 }
+
+/* P2H, personal mode: files change on the page only after the server confirmed them. */
+
+export function putJournalImage(tradeId: string, image: JournalImage) {
+  const { journal } = store.get();
+  const entry = journal[tradeId] ?? emptyJournal;
+  store.set({ journal: { ...journal, [tradeId]: { ...entry, images: [...entry.images.filter((i) => i.id !== image.id), image] } } });
+}
+
+export function dropJournalImage(tradeId: string, fileId: string) {
+  const { journal } = store.get();
+  const entry = journal[tradeId];
+  if (entry) store.set({ journal: { ...journal, [tradeId]: { ...entry, images: entry.images.filter((i) => i.fileId !== fileId) } } });
+}
+
+export function putStrategyImage(strategyId: string, image: StoredImage) {
+  store.set({ strategies: store.get().strategies.map((s) => (s.id === strategyId ? { ...s, images: [...s.images.filter((i) => i.fileId !== image.fileId), image] } : s)) });
+}
+
+export function dropStrategyImage(strategyId: string, fileId: string) {
+  store.set({ strategies: store.get().strategies.map((s) => (s.id === strategyId ? { ...s, images: s.images.filter((i) => i.fileId !== fileId) } : s)) });
+}
+
+/** A receipt is evidence only: the record's amounts, dates and statuses stay exactly as they are. */
+export function putRecordReceipt(recordId: string, receipt: EvidenceFile | undefined) {
+  store.set({
+    cash: store.get().cash.map((r) => {
+      if (r.id !== recordId) return r;
+      const { receipt: _old, ...rest } = r;
+      void _old;
+      return receipt ? { ...rest, receipt } : rest;
+    }),
+  });
+}
+
+export function putSavedCertificate(certificate: Certificate) {
+  const { certificates } = store.get();
+  const known = certificates.some((c) => c.id === certificate.id);
+  store.set({ certificates: known ? certificates.map((c) => (c.id === certificate.id ? certificate : c)) : [certificate, ...certificates] });
+}
+
+export const dropSavedCertificate = (id: string) => store.set({ certificates: store.get().certificates.filter((c) => c.id !== id) });
+
+export const putProfilePhoto = (photoFileId: string | undefined) => store.set({ profile: { ...store.get().profile, photo: "", photoFileId } });
 
 /** Personal mode: every exchange rate after one was saved or corrected, and records whose locked rate a correction replaced. */
 export function putSavedRates(rates: ExchangeRate[], records: readonly CashRecord[] = []) {

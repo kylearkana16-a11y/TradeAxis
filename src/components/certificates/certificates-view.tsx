@@ -4,17 +4,28 @@ import { Glyph } from "@/components/ui/glyph";
 import { Card } from "@/components/ui/card";
 import { useState } from "react";
 import { accountLabel } from "@/components/common/filters";
-import { Badge, DataImage, Notice, PageFooter, PageHeader, SectionTitle } from "@/components/common/primitives";
+import { Badge, Notice, PageFooter, PageHeader, SectionTitle } from "@/components/common/primitives";
+import { EvidenceImage } from "@/components/common/private-file";
 import { Button } from "@/components/ui/button";
 import { DrawerDialog } from "@/components/ui/dialog";
 import { NativeSelect, toOptions } from "@/components/ui/native-select";
 import { CERTIFICATE_TYPES, filterCertificates, isImageCertificate } from "@/lib/certificates";
 import { isActive, type Certificate } from "@/lib/domain/types";
 import { downloadUrl, isEvidenceData, openPdf } from "@/lib/files";
-import { removeCertificate, useWorkspace } from "@/state/workspace-store";
+import { PERSONAL } from "@/lib/mode";
+import { removeCertificateAction } from "@/server/actions/files";
+import { downloadPrivateFile, openPrivateFile } from "@/state/files";
+import { callServer } from "@/state/saved-records";
+import { dropSavedCertificate, removeCertificate, useWorkspace } from "@/state/workspace-store";
+import { CertificateEditor } from "./certificate-editor";
 import { CertificateForm } from "./certificate-form";
 
-const download = (c: Certificate) => downloadUrl(c.data, c.filename);
+/** Demo: the data URL. Personal (P2H): a fresh 5-minute address that saves under the original name. */
+async function download(c: Certificate): Promise<string> {
+  if (!c.fileId) return (downloadUrl(c.data, c.filename), "");
+  const result = await downloadPrivateFile(c.fileId);
+  return result.ok ? "" : `Download failed. ${result.error}`;
+}
 
 export function CertificatesView() {
   const { accounts, certificates, unsaved } = useWorkspace();
@@ -22,8 +33,9 @@ export function CertificatesView() {
   const [type, setType] = useState("all");
   const [formOpen, setFormOpen] = useState(false);
   const [viewedId, setViewedId] = useState<string | null>(null);
+  const [status, setStatus] = useState("");
 
-  const valid = certificates.filter((c) => isEvidenceData(c.data));
+  const valid = certificates.filter((c) => c.fileId || isEvidenceData(c.data));
   const shown = filterCertificates(valid, account, type);
   const viewed = valid.find((c) => c.id === viewedId);
   const accountOf = (c: Certificate) => accounts.find((a) => a.id === c.account);
@@ -33,8 +45,18 @@ export function CertificatesView() {
     setAccount("all");
     setType("all");
   };
-  const remove = (c: Certificate) => {
-    if (window.confirm("Remove this certificate from the preview?")) removeCertificate(c.id);
+  const remove = async (c: Certificate) => {
+    if (!PERSONAL) {
+      if (window.confirm("Remove this certificate from the preview?")) removeCertificate(c.id);
+      return;
+    }
+    if (!window.confirm(`Remove "${c.title}" and delete its stored file? The account, its status and payouts do not change.`)) return;
+    setStatus("Removing…");
+    const result = await callServer(() => removeCertificateAction(c.id));
+    if (!result.ok) return setStatus(`Not removed. ${result.error}`);
+    dropSavedCertificate(c.id);
+    if (viewedId === c.id) setViewedId(null);
+    setStatus(result.data.objectRemoved ? "Certificate removed." : "Certificate removed. Deleting the stored file is queued and will be retried.");
   };
 
   return (
@@ -49,8 +71,10 @@ export function CertificatesView() {
         }
       />
       <Notice>
-        <b>Evidence library</b> Uploaded documents are owner-provided; TradeAxis has not verified their authenticity. They are private in
-        this preview and will be shared only if selected for export.
+        <b>Evidence library</b> Uploaded documents are owner-provided; TradeAxis has not verified their authenticity.{" "}
+        {PERSONAL
+          ? "Files are stored in private storage and opened only through short-lived links. Uploading a certificate never changes an account's status or payouts."
+          : "They are private in this preview and will be shared only if selected for export."}
       </Notice>
       {formOpen && <CertificateForm accounts={accounts.filter(isActive)} onSaved={saved} onCancel={() => setFormOpen(false)} />}
       <SectionTitle title="Saved evidence">
@@ -73,7 +97,7 @@ export function CertificatesView() {
         <div className="cert-grid">
           {shown.map((c) => (
             <Card key={c.id} className="panel cert-card">
-              {isImageCertificate(c) ? <DataImage className="cert-thumb" src={c.data} alt={c.title} /> : <div className="cert-pdf">PDF</div>}
+              {isImageCertificate(c) ? <EvidenceImage className="cert-thumb" image={c} alt={c.title} /> : <div className="cert-pdf">PDF</div>}
               <div className="cert-info">
                 <Badge label="Owner-provided" tone="neutral" />
                 <h2>{c.title}</h2>
@@ -82,7 +106,7 @@ export function CertificatesView() {
                 <p>{`Issued: ${c.date}`}</p>
                 <p>{c.filename}</p>
                 <div className="cert-actions">
-                  <Button size="small" aria-label={`Download ${c.title}`} onClick={() => download(c)}>
+                  <Button size="small" aria-label={`Download ${c.title}`} onClick={async () => setStatus(await download(c))}>
                     <Glyph char="↓" /> Download
                   </Button>
                   <Button size="small" aria-label={`View ${c.title}`} onClick={() => setViewedId(c.id)}>
@@ -110,33 +134,50 @@ export function CertificatesView() {
           </Button>
         </Card>
       )}
+      {status && (
+        <p className="status-message" role="status">
+          {status}
+        </p>
+      )}
       <PageFooter>
-        {unsaved.includes("certificates")
+        {PERSONAL
+          ? "Certificates are saved in your private workspace. Files are private and never shared through a public link."
+          : unsaved.includes("certificates")
           ? "Browser storage unavailable or full; recently added files may be session-only."
           : "Files stored in this browser only. Storage is temporary, holds about 5 MB in total and is lost when browser data is cleared."}
       </PageFooter>
       <DrawerDialog open={Boolean(viewed)} onClose={() => setViewedId(null)} title={viewed?.title ?? "Certificate"}>
-        {viewed && <CertificatePreview certificate={viewed} accountLabel={accountOf(viewed)?.label ?? "Unlinked account"} />}
+        {viewed && (
+          <>
+            <CertificatePreview certificate={viewed} accountLabel={accountOf(viewed)?.label ?? "Unlinked account"} onStatus={setStatus} />
+            {PERSONAL && <CertificateEditor certificate={viewed} accounts={accounts.filter((a) => isActive(a) || a.id === viewed.account)} />}
+          </>
+        )}
       </DrawerDialog>
     </>
   );
 }
 
-function CertificatePreview({ certificate: c, accountLabel }: { certificate: Certificate; accountLabel: string }) {
+function CertificatePreview({ certificate: c, accountLabel, onStatus }: { certificate: Certificate; accountLabel: string; onStatus: (text: string) => void }) {
   const image = isImageCertificate(c);
+  const open = async () => {
+    if (!c.fileId) return openPdf(c.data);
+    const result = await openPrivateFile(c.fileId);
+    if (!result.ok) onStatus(`Could not open the PDF. ${result.error}`);
+  };
   return (
     <>
       <p>{`${c.type} · ${accountLabel}`}</p>
-      {image ? <DataImage className="cert-preview" src={c.data} alt={c.title} /> : <p>{`PDF document · ${c.filename}`}</p>}
+      {image ? <EvidenceImage className="cert-preview" image={c} alt={c.title} /> : <p>{`PDF document · ${c.filename}`}</p>}
       {c.notes && <p>{`Notes: ${c.notes}`}</p>}
       <p>Owner-provided evidence · not independently verified.</p>
       <div className="report-actions">
         {!image && (
-          <Button variant="primary" onClick={() => openPdf(c.data)}>
+          <Button variant="primary" onClick={open}>
             Open PDF
           </Button>
         )}
-        <Button onClick={() => download(c)}>{image ? "Download original" : "Download PDF"}</Button>
+        <Button onClick={async () => onStatus(await download(c))}>{image ? "Download original" : "Download PDF"}</Button>
       </div>
     </>
   );

@@ -33,6 +33,7 @@ TradeAxis launches as a **public multi-user application on Vercel**.
 | Abuse protection | Registration abuse protection: rate limits per IP and per address on sign-up, sign-in, resend and recovery, a bot check, no enumeration of addresses. Use only free options unless the owner approves a purchase |
 | Multi-user isolation | A/B tests across every module (accounts, prop firms, connections, ledger, settlements, trades, journal, strategies, analytics, reports, currency, files, imports, sync) at the database and server layers, plus a browser test with two users |
 | Grant review | The open ROADMAP P2K items: narrow table-wide `UPDATE` on `ledger_entries`, `trades`, `journal_entries` and `strategies` |
+| Private files (P2H) | Per-user storage quotas decided (Supabase Free: 1 GB of Storage per project, shared by every user; 50 MB per file globally, the app caps at 3 MB); the two-user Storage policy tests (`tests/auth/storage-policies.spec.ts`) pass against the public configuration; the file backup routine (`operations.md`, "Private files") has a schedule |
 | Security and regression | Automated security tests (secrets in the bundle, headers, auth bypass, RLS catalog) and the full unit, database and browser suites pass in CI |
 
 ## P2L: production deployment (owner authorization required)
@@ -40,16 +41,18 @@ TradeAxis launches as a **public multi-user application on Vercel**.
 1. **Rotate exposed credentials before public access.** That means the `postgres` password, the secret/service role key, the `tradeaxis_app`
    password, and any other credential exposed in a transcript (`security.md`, "Incident record"). The owner declined rotation during
    development. It is required before the app gets a public address.
-2. Set the production environment variables in Vercel. Only the Supabase URL and publishable key may be public. Database URLs and secret
+2. Uploads go straight from the browser to Supabase Storage with a signed URL, so Vercel's 4.5 MB function body limit never applies to
+   files; the Supabase URL must stay reachable from browsers (CORS is handled by Supabase). The service role key is not needed at runtime.
+3. Set the production environment variables in Vercel. Only the Supabase URL and publishable key may be public. Database URLs and secret
    keys stay server-only, and `.env.local` never leaves this computer.
-3. Point the Supabase authentication URLs (site URL and redirect allow list) at the production domain instead of `localhost`.
-4. Configure the Vercel deployment: project, production branch, build command and the app mode for a multi-user build.
-5. Turn on public email registration in Supabase (`enable_signup`, email confirmation required). Anonymous sign-in stays off.
-6. Set the SMTP rate limits the owner approves, plus the resend cooldown.
-7. Verify real email delivery to an address outside the Supabase organization.
-8. Verify registration, email confirmation, sign-in, sign-out and password recovery on the production URL.
-9. Verify MT5 synchronization and workspace isolation in production, using two separate users.
-10. Run the production acceptance test, then the owner accepts it.
+4. Point the Supabase authentication URLs (site URL and redirect allow list) at the production domain instead of `localhost`.
+5. Configure the Vercel deployment: project, production branch, build command and the app mode for a multi-user build.
+6. Turn on public email registration in Supabase (`enable_signup`, email confirmation required). Anonymous sign-in stays off.
+7. Set the SMTP rate limits the owner approves, plus the resend cooldown.
+8. Verify real email delivery to an address outside the Supabase organization.
+9. Verify registration, email confirmation, sign-in, sign-out and password recovery on the production URL.
+10. Verify MT5 synchronization and workspace isolation in production, using two separate users.
+11. Run the production acceptance test, then the owner accepts it.
 
 ## Open questions for the owner before P2L (no purchase without approval)
 

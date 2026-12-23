@@ -4,13 +4,16 @@ import { Input, Textarea } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { useState, type FormEvent } from "react";
 import { Notice } from "@/components/common/primitives";
+import { FileUploader } from "@/components/common/private-file";
 import { ProfilePhoto } from "@/components/layout/sidebar";
 import { Button } from "@/components/ui/button";
 import { Field, formText, TextField } from "@/components/ui/field";
 import { IMAGE_ACCEPT } from "@/lib/files";
 import { PERSONAL } from "@/lib/mode";
 import { cleanProfile, MAX_BIO, MAX_PHOTO_MB, readProfilePhoto } from "@/lib/profile";
-import { saveProfile, useWorkspace } from "@/state/workspace-store";
+import { removeFileAction } from "@/server/actions/files";
+import { callServer } from "@/state/saved-records";
+import { putProfilePhoto, saveProfile, useWorkspace } from "@/state/workspace-store";
 
 export function ProfileSettings() {
   const { profile, hydrated, unsaved } = useWorkspace();
@@ -51,8 +54,19 @@ export function ProfileSettings() {
     setStatus(saveProfile({ photo: result.photo }) ? "Profile image saved locally." : "Photo saved for this session only.");
   }
 
+  /** Personal (P2H): the stored photo is deleted and the initials come back. Name, email and sign-in never change here. */
+  async function removeStoredPhoto() {
+    const fileId = profile.photoFileId;
+    if (!fileId || !window.confirm("Remove your profile photo? The stored image is deleted and your initials are shown instead.")) return;
+    setStatus("Removing…");
+    const result = await callServer(() => removeFileAction(fileId));
+    if (!result.ok) return setStatus(`Not removed. ${result.error}`);
+    putProfilePhoto(undefined);
+    setStatus(result.data.objectRemoved ? "Profile photo removed." : "Profile photo removed. Deleting the stored image is queued and will be retried.");
+  }
+
   const removePhoto = () =>
-    setStatus(saveProfile({ photo: "" }) ? "Profile photo removed." : "Photo removed for this session.");
+    PERSONAL ? void removeStoredPhoto() : setStatus(saveProfile({ photo: "" }) ? "Profile photo removed." : "Photo removed for this session.");
 
   const idleStatus = unsaved.includes("profile")
     ? "Browser storage unavailable; edits remain for this session."
@@ -63,20 +77,36 @@ export function ProfileSettings() {
       <Notice>
         <b>Trader profile</b>{" "}
         {PERSONAL
-          ? "Edits last until this page is closed; saving them comes with the next phase. Your sign-in address does not change here."
+          ? "Your profile photo is saved privately. Text edits last until this page is closed; saving them comes with a later phase. Your sign-in address does not change here."
           : "Edits are stored in this browser preview only; no authenticated account or email address is changed on Supabase."}
       </Notice>
       <div className="profile-layout">
         <Card className="panel profile-card">
           <div className="profile-avatar-large">
-            <ProfilePhoto photo={profile.photo} name={profile.name} />
+            <ProfilePhoto photo={profile.photo} name={profile.name} fileId={profile.photoFileId} />
           </div>
           <h2>{profile.name}</h2>
           <p>{profile.displayName}</p>
           <p>{profile.email || "No email provided"}</p>
-          <Input type="file" accept={IMAGE_ACCEPT} aria-label="Upload profile image" onChange={(e) => upload(e.currentTarget)} />
-          <span className="muted photo-help">{`PNG, JPG, WEBP or GIF · up to ${MAX_PHOTO_MB} MB`}</span>
-          <Button size="small" onClick={removePhoto} disabled={!profile.photo}>
+          {PERSONAL ? (
+            <FileUploader
+              id="profilePhotoUpload"
+              purpose="profile"
+              targetId={null}
+              label={profile.photoFileId ? "Replace profile image" : "Upload profile image"}
+              onSaved={(result) => {
+                if (result.purpose !== "profile") return;
+                putProfilePhoto(result.file.id);
+                setStatus(result.replaced ? "Profile photo replaced." : "Profile photo saved.");
+              }}
+            />
+          ) : (
+            <>
+              <Input type="file" accept={IMAGE_ACCEPT} aria-label="Upload profile image" onChange={(e) => upload(e.currentTarget)} />
+              <span className="muted photo-help">{`PNG, JPG, WEBP or GIF · up to ${MAX_PHOTO_MB} MB`}</span>
+            </>
+          )}
+          <Button size="small" onClick={removePhoto} disabled={PERSONAL ? !profile.photoFileId : !profile.photo}>
             Remove photo
           </Button>
         </Card>

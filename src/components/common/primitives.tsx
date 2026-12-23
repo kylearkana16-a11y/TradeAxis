@@ -144,8 +144,8 @@ export function Tabs<T extends string>({ items, value, onChange, label, variant 
   );
 }
 
-/** Owner-supplied image held as a data URL, which next/image cannot optimize. */
-export function DataImage({ src, alt, className, onClick }: { src: string; alt: string; className?: string; onClick?: () => void }) {
+/** Owner-supplied image held as a data URL or behind a short-lived private address, which next/image cannot optimize. */
+export function DataImage({ src, alt, className, onClick, onError }: { src: string; alt: string; className?: string; onClick?: () => void; onError?: () => void }) {
   const interactive = onClick && {
     role: "button",
     tabIndex: 0,
@@ -156,6 +156,7 @@ export function DataImage({ src, alt, className, onClick }: { src: string; alt: 
       onClick();
     },
   };
+  // A private address is a temporary bearer link: no referrer is sent with it.
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt={alt} className={className} {...interactive} />;
+  return <img src={src} alt={alt} className={className} referrerPolicy="no-referrer" onError={onError} {...interactive} />;
 }

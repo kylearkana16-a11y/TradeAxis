@@ -150,7 +150,7 @@ jobs:
       - name: Start Supabase
         run: |
           printf '\n[auth.rate_limit]\nemail_sent = 100\n' >> supabase/config.toml
-          npx --yes supabase@2.109.1 start -x realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor,postgrest > /dev/null
+          npx --yes supabase@2.109.1 start -x realtime,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor,postgrest > /dev/null
           npx --yes supabase@2.109.1 status -o env > "$RUNNER_TEMP/stack.env" 2> /dev/null
           . "$RUNNER_TEMP/stack.env"
           {
@@ -170,17 +170,24 @@ jobs:
         run: |
           ! grep -rlE '87041026|15048291' .next/static .next/server --include='*.js' --include='*.html' --include='*.rsc'
           ! grep -rlE 'tradeaxis_app|DATABASE_URL|DIRECT_URL|SERVICE_ROLE|OWNER_ID|sb_secret_' .next/static
+      # P2H: the bucket and its policies came with the migration; files are reached only through the signed-in user's own session.
+      - name: Private bucket and no privileged key in the application
+        run: |
+          docker exec "$(docker ps --format '{{.Names}}' | grep '^supabase_db_')" psql -U postgres -tAc \
+            "select (select count(*) from storage.buckets where id = 'workspace-files' and not public and file_size_limit = 3145728), (select count(*) from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname like 'tradeaxis_files_%'), (select count(*) from storage.buckets where public)" | tee storage
+          grep -qx '1|3|0' storage
+          ! grep -rlE 'SERVICE_ROLE|service_role|sb_secret_' src
       - run: npm run test:auth -- --trace=retain-on-failure --reporter=list,html
         env:
           PLAYWRIGHT_HTML_OPEN: never
       # The account, ledger, trading and acceptance tests delete every firm, account, connection, financial record, settlement, trade,
-      # journal entry and plan they made. Three synthetic strategies and 15 exchange-rate rows (the acceptance test's nine, the payout-currency test's six; rates are never
+      # journal entry, plan and stored file they made (objects removed through the Storage API). Three synthetic strategies and 15 exchange-rate rows (the acceptance test's nine, the payout-currency test's six; rates are never
       # deleted; a correction is a new row) stay in this disposable database, and the reporting currency is back at USD.
       - name: One profile and one empty workspace
         run: |
           docker exec "$(docker ps --format '{{.Names}}' | grep '^supabase_db_')" psql -U postgres -tAc \
-            "select (select count(*) from app.user_profiles), (select count(*) from app.workspaces), (select count(*) from app.accounts), (select count(*) from app.prop_firms), (select count(*) from app.account_connections), (select count(*) from app.ledger_entries), (select count(*) from app.payout_settlements), (select count(*) from auth.users), (select count(*) from app.trades), (select count(*) from app.journal_entries), (select count(*) from app.strategy_accounts), (select count(*) from app.strategies), (select count(*) from app.exchange_rates), (select string_agg(base_currency, ',') from app.workspaces)" | tee counts
-          grep -qx '1|1|0|0|0|0|0|1|0|0|0|3|15|USD' counts
+            "select (select count(*) from app.user_profiles), (select count(*) from app.workspaces), (select count(*) from app.accounts), (select count(*) from app.prop_firms), (select count(*) from app.account_connections), (select count(*) from app.ledger_entries), (select count(*) from app.payout_settlements), (select count(*) from auth.users), (select count(*) from app.trades), (select count(*) from app.journal_entries), (select count(*) from app.strategy_accounts), (select count(*) from app.strategies), (select count(*) from app.exchange_rates), (select string_agg(base_currency, ',') from app.workspaces), (select count(*) from app.files), (select count(*) from app.certificates), (select count(*) from storage.objects)" | tee counts
+          grep -qx '1|1|0|0|0|0|0|1|0|0|0|3|15|USD|0|0|0' counts
       # Synthetic evidence of the authenticated acceptance: PDFs (A4 and Letter), HTML and CSV exports, database readback and timings.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

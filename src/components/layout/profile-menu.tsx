@@ -31,7 +31,7 @@ export function ProfileMenu({ profile, collapsed }: { profile: TraderProfile; co
         <DropdownMenuTrigger asChild>
           <button type="button" className="sidebar-profile" aria-label="Trader account menu" title="Trader account menu">
             <span className="sidebar-profile-avatar">
-              <ProfilePhoto photo={profile.photo} name={profile.name} />
+              <ProfilePhoto photo={profile.photo} name={profile.name} fileId={profile.photoFileId} />
             </span>
             <span className="sidebar-profile-text">
               <strong>{profile.name}</strong>

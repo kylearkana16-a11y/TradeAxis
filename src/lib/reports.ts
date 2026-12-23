@@ -73,7 +73,7 @@ export function reportData(data: ReportInput, settings: ReportSettings) {
     })),
     months: byMonth(trades).reverse(),
     importedCount: trades.filter((t) => t.ticket).length,
-    certificates: settings.includeCertificates ? data.certificates.filter((c) => ids.has(c.account) && isEvidenceData(c.data)) : [],
+    certificates: settings.includeCertificates ? data.certificates.filter((c) => ids.has(c.account) && (Boolean(c.fileId) || isEvidenceData(c.data))) : [],
   };
 }
 

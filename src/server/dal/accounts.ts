@@ -5,6 +5,7 @@ import { initials } from "@/lib/accounts/manual-account";
 import type { Prisma } from "@/generated/prisma/client";
 import type { VerifiedClaims } from "@/server/db";
 import { ACCOUNT, accountRecords, audit, dateColumn, type Db, inWorkspace, isUniqueViolation, RecordError, toRecord } from "./core";
+import { stageParentFiles } from "./files";
 import { createInitialEntries } from "./ledger";
 
 export { RecordError } from "./core";
@@ -193,6 +194,8 @@ export function deleteAccount(viewer: VerifiedClaims, id: string, phrase: string
     if (!sameCounts(counts, confirmed)) {
       throw new RecordError("changed", "The linked records changed while this was open. Nothing was deleted. Review the new counts and confirm again.");
     }
+    // P2H: its screenshots, certificates and own receipts go with it; their objects are removed after the commit.
+    await stageParentFiles(db, workspaceId, { accountId: id });
     // The account key on ledger entries takes no action on delete, so the entries are handled first.
     await db.ledgerEntry.updateMany({ where: { workspaceId, accountId: id, group: { in: GENERAL_GROUPS } }, data: { accountId: null } });
     await db.ledgerEntry.deleteMany({ where: { workspaceId, accountId: id } });
