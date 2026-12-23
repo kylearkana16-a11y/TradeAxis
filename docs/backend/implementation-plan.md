@@ -323,5 +323,5 @@ only): `artifacts/p2e-r/`, 60 checks over desktop and mobile in both themes.
 
 ## Exact next task
 
-Owner acceptance of P2E with P2E-R on http://localhost:3000. Then the ROADMAP P2E rows become Complete. P2E.1 or P2F only after the owner
-approves it.
+The owner accepted P2E with P2E-R on 2026-12-23 (P2E_FINANCIAL_LEDGER_PERSISTENCE_COMPLETE) and authorized P2E.1 (advanced financial
+ledger: partial payout settlement, settlement reversal, partial deductibility). P2F only after the owner approves it.
