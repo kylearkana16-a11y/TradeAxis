@@ -22,10 +22,9 @@ asking Supabase. The session cookies are httpOnly, so the browser client (`src/l
 ### Email
 
 - Settings are in `supabase/config.toml`; review the printed differences before a push.
-- The built-in service sends 2 messages an hour, and only to members of the Supabase organization that owns the project.
-- The project is on the free plan and was created after 2026-06-03, so Supabase refuses custom templates until custom SMTP is set. The branded
-  templates wait in `supabase/templates/`, and CI tests them. Until then Supabase's own texts are sent. They may hold only a link, without a
-  code; every flow works with the link.
+- Limit: 10 messages an hour for the project, and one a minute per address.
+- Gmail SMTP is on since 2026-12-23, so the branded templates in `supabase/templates/` are live (pushed with `config.toml`); CI tests them.
+  The free plan accepts custom templates only with custom SMTP.
 - Supabase's own link works only in the browser profile that asked. The branded recovery link carries the one-time token instead
   (`token_hash`) and works in any browser on this computer, because the owner's mail opened elsewhere twice. Anyone who reads that email
   and reaches this server could therefore use the link; until the app has a public address, that means this computer or its network.
@@ -45,7 +44,7 @@ Approved by the owner on 2026-12-21; free. The owner enters the app password in 
 2. https://supabase.com/dashboard/project/srrkstlurqsajqsikcwm/auth/smtp: turn on custom SMTP. Host `smtp.gmail.com`, port `587`
    (STARTTLS), username and sender address = the full Gmail address, sender name `TradeAxis`, password = the app password without spaces.
 3. Authentication > Rate Limits: 10 emails an hour. Supabase sets 30 when SMTP is turned on. Keep 60 seconds between messages to one address.
-4. Append `supabase/templates.toml` to `config.toml`, run `supabase config push`, and read the differences first: SMTP must stay as it is.
+4. `supabase config push --project-ref srrkstlurqsajqsikcwm`. The CLI may apply without waiting for an answer, so review `git diff` first.
 5. Changing the Google password revokes the app password. Email then stops until a new one is entered.
 
 Sources: [custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp), [rate limits](https://supabase.com/docs/guides/auth/rate-limits),

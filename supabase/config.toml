@@ -31,3 +31,27 @@ otp_expiry = 3600
 [auth.mfa.totp]
 enroll_enabled = true
 verify_enabled = true
+# Branded messages. Need custom SMTP on this free project; Gmail SMTP is set in the dashboard (2026-12-23), and its password never appears
+# here. Without an [auth.email.smtp] table, a push leaves SMTP and the email rate limit as the dashboard has them.
+
+[auth.email.template.confirmation]
+subject = "Confirm your TradeAxis email address"
+content_path = "./supabase/templates/confirmation.html"
+
+[auth.email.template.magic_link]
+subject = "Your TradeAxis sign-in code"
+content_path = "./supabase/templates/magic_link.html"
+
+[auth.email.template.recovery]
+subject = "Reset your TradeAxis password"
+content_path = "./supabase/templates/recovery.html"
+
+[auth.email.template.email_change]
+subject = "Confirm your new TradeAxis email address"
+content_path = "./supabase/templates/email_change.html"
+
+# The CLI reads a notification from this folder, and a template from the project root.
+[auth.email.notification.password_changed]
+enabled = true
+subject = "Your TradeAxis password was changed"
+content_path = "./templates/password_changed.html"
