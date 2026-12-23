@@ -69,7 +69,59 @@ password**, which MT5 itself limits to viewing; and TradeAxis has no endpoint th
 
 Tables added then: `open_positions` and `pending_orders`, keyed by (account, ticket).
 
+## Owner automation requirements
+
+Recorded 2026-12-23 as permanent requirements for P2H, P2I and P2J (summary in `CLAUDE.md`). They extend Stage A and Stage B above.
+
+**Synchronized data (P2J).** Once a connection is live the owner records no trade by hand. The agent sends, read-only:
+
+| Data | Lands in |
+| --- | --- |
+| Balance, equity, floating P&L, margin, free margin | `account_snapshots` (floating P&L = equity − balance when the terminal gives no field) |
+| Open positions, orders where the terminal exposes them | `open_positions`, `pending_orders`; never realized P&L |
+| Closed trades and deals: entry and exit prices, timestamps, direction, volume, commission, swap, other execution costs | `trade_deals`, then the rebuilt `trades` row |
+| Broker identifiers (login, server, deal, order and position tickets) and source provenance (connection, sync run, observed time) | `trade_deals`, `trades.external_key`, `sync_runs`, `audit_events` |
+
+A sync creates or updates the trade and its journal record, then the shared engine recalculates Overview, Accounts, Calendar, Analytics,
+Strategies and Reports. No figure is computed in the agent or in SQL. Trading P&L never enters the financial ledger; balance deals follow the
+Stage A classification rules.
+
+**Risk.** Keep the original stop loss and take profit from the opening deal or order when the terminal reports them; a later modification never
+replaces the original. Original monetary risk and planned RR are calculated only when entry, original stop, volume and the symbol's contract
+value are all known. Realized R = net P&L / original monetary risk. Otherwise R stays unavailable: an unknown initial risk is never inferred and is
+never 0R.
+
+**Screenshots.**
+
+- P2H: private storage (`security.md`) for manually uploaded and automatically captured trade screenshots, with source `manual` or `captured`.
+- P2J: evaluate, then build if compatible, automatic chart capture at trade entry and exit. First verify that ACG and each broker allow the
+  agent and a chart capture.
+- Each capture keeps account id, trade and deal identifiers, symbol, timeframe and capture time.
+- Only the chart is captured: never other desktop content, windows or credentials.
+- No historical screenshot is ever generated or back-filled. A missing capture stays missing.
+- A failed capture or upload is recorded with its stage and reason, never shown as success.
+
+**Manual entry and duplicates.** Manual trades stay available for unsupported, unconnected and historical accounts. When a CSV row or a
+synced position matches a manual trade (same account, symbol, direction, close time within tolerance, volume), the server links them instead of
+adding a second trade, keeps the owner's annotations and records the link in `audit_events`. An uncertain match is shown for the owner to confirm;
+nothing merges or overwrites silently.
+
+**Editability.**
+
+| Field | Rule |
+| --- | --- |
+| Broker-sourced financial and execution values (prices, times, volume, direction, P&L, costs, tickets) | Protected from ordinary edits; changed only through an audited correction or override where supported, with the source value kept |
+| Strategy assignment, journal notes, lessons learned, trade reviews, extra images, supported risk annotations | Always editable |
+
+A sync of an existing trade updates only broker-sourced fields and never erases or replaces journal content.
+
+**Connection safety.** The connector is read-only and has no order placement, modification or closing. No broker master password is stored in
+Supabase (the agent uses the investor password locally, and the server holds only the hashed connection token). Connected is shown only after a
+real successful sync. The page shows the actual last synchronization time and the offline, stale and failed states.
+
 ## To verify before building
+
+- That ACG and each broker allow chart screenshots from the agent, and which timeframe the chart shows at entry and exit.
 
 - A real history report from each broker used, with private values removed. The report layout described here is from general MT5 knowledge.
 - How each broker's server time relates to UTC and daylight saving.

@@ -111,10 +111,13 @@ One private bucket, `workspace-files`. Object key: `{workspace_id}/{purpose}/{fi
 
 | Purpose | Types | Limit |
 | --- | --- | --- |
-| Journal screenshots | PNG, JPEG, WebP, GIF | 3 MB, 8 per trade |
+| Journal screenshots (uploaded or captured) | PNG, JPEG, WebP, GIF | 3 MB, 8 per trade |
 | Strategy images | Same | 2 MB, 4 per strategy |
 | Certificates, receipts | Same + PDF | 3 MB |
 | Profile photo | Same images | 2 MB |
+
+Captured trade screenshots (P2H storage, P2J capture) also keep account id, trade and deal identifiers, symbol, timeframe, capture time and
+capture status; a failed capture or upload is recorded, never shown as a file. Rules: `mt5-integration.md`, "Owner automation requirements".
 
 These are the current frontend limits. The bucket allows 3 MB and these types at most; the server enforces the stricter ones. SVG and HTML are
 refused.
