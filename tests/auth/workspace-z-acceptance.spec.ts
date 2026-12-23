@@ -800,9 +800,12 @@ test("performance: production build, signed in, measured on the CI runner", asyn
 test("clean-up through the pages: the general records, the three accounts with their trades and records, and the firm", async () => {
   await open(page, "/finances");
   await allTime();
+  // The confirmation names the saved amount in the record's own currency, as the server checks it, also for a converted record
+  // (the EUR and PHP ones here): before the fix it named the converted amount, which the server refused, so they could not be deleted.
   for (const [kind, amount] of [["Education", "100.00"], ["Trading software", "200.00"], ["Market data", "3000.00"], ["VPS and hosting", "50.00"]]) {
     await page.getByRole("button", { name: `Delete ${kind} of ${D.d10}` }).click();
     const dialog = page.getByRole("alertdialog", { name: "Delete financial record permanently?" });
+    await expect(dialog.locator("code")).toHaveText(`DELETE ${kind} ${amount}`);
     await dialog.getByLabel("Enter this text exactly to confirm").fill(`DELETE ${kind} ${amount}`);
     await dialog.getByRole("button", { name: "Delete record" }).click();
     await expect(status("Financial record deleted.")).toBeVisible();
