@@ -48,6 +48,7 @@
     "@types/react-dom": "^19.3.0",
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.5.3",
+    "pdfjs-dist": "^6.5.438",
     "pg": "8.23.1",
     "pixelmatch": "^8.0.0",
     "pngjs": "^7.0.0",

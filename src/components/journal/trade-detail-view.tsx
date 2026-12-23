@@ -254,7 +254,7 @@ function EditJournal({ trade, account, onDirty }: { trade: Trade; account: Accou
             <Label htmlFor="tradeImprovements" className="mt-4 block">Improvements</Label>
             <Textarea id="tradeImprovements" className="mt-1.5 min-h-24" placeholder="What will you change next time?" {...text("improvements")} />
             <h3 className="mt-4">Risk annotations</h3>
-            <RiskAnnotationFields draft={form} disabled={saving} onChange={(risk) => set(risk)} />
+            <RiskAnnotationFields draft={form} disabled={saving} currency={trade.currency} onChange={(risk) => set(risk)} />
             <div className="journal-actions">
               <span role={message.error ? "alert" : "status"} className={message.error ? "text-xs text-negative" : "text-xs text-muted-foreground"}>
                 {message.text || (dirty ? "Unsaved changes." : `${journalKind(trade)} trade · execution values are protected`)}
