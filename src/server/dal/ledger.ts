@@ -88,10 +88,10 @@ async function lockedEntry(db: Db, workspaceId: string, id: string): Promise<Ent
  * Validates a form against the workspace's own accounts with the shared builders, and returns the record with the exact decimal text
  * that was typed. An account id of another workspace is simply not found.
  */
-function validated(draft: LedgerDraft, accounts: readonly Account[], id: string, today: string): { record: CashRecord; amount: string } {
+function validated(draft: LedgerDraft, accounts: readonly Account[], id: string, today: string, keptAccount = ""): { record: CashRecord; amount: string } {
   const built =
     draft.scope === "general"
-      ? buildGeneralRecord(draft.fields, accounts, id, undefined, today)
+      ? buildGeneralRecord(draft.fields, accounts, id, undefined, today, keptAccount)
       : buildFinancialRecord(draft.fields, accounts, id);
   if ("error" in built) throw new RecordError("invalid", built.error);
   const amount = exactMoney(draft.fields.amount);
@@ -149,7 +149,8 @@ export function updateLedgerEntry(viewer: VerifiedClaims, id: string, draft: Led
     if (isGeneral(before) !== (draft.scope === "general")) throw new RecordError("invalid", "A record cannot move between general and account-specific.");
     const settlement = await db.payoutSettlement.findFirst({ where: { workspaceId, pendingEntryId: id } });
     const linked = await db.payoutSettlement.findFirst({ where: { workspaceId, receiptEntryId: id }, select: { pendingEntry: { select: { entryDate: true } } } });
-    const { record, amount } = validated(draft, await accountsOf(db, workspaceId), id, today);
+    // A historical link to a demo account may stay on its own record; a new one is refused.
+    const { record, amount } = validated(draft, await accountsOf(db, workspaceId), id, today, before.account);
     let settlementChanged = false;
     let saved: CashRecord;
     if (settlement && !settlement.receiptEntryId) {

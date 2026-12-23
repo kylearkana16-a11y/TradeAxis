@@ -1,4 +1,5 @@
 import { groupByDirection, groupByDuration, groupByInstrument, groupByMonth, groupBySession, groupByStrategy, groupByWeekday } from "@/lib/analytics/groups";
+import { isDemo } from "@/lib/accounts/environment";
 import { analyze } from "@/lib/analytics/query";
 import { dayStreaks, tradeStreaks } from "@/lib/analytics/streaks";
 import { DEMO_TODAY, isValidIsoDate } from "@/lib/dates";
@@ -331,7 +332,9 @@ function tradingReport(source: ReportSource, settings: ReportSettings): Omit<Bui
   };
 }
 
-function financeReport(source: ReportSource, settings: ReportSettings): Omit<BuiltReport, "title" | "currency"> {
+function financeReport(source: ReportSource, chosen: ReportSettings): Omit<BuiltReport, "title" | "currency"> {
+  // Actual money only: a scope left on a demo account reads as All accounts.
+  const settings = { ...chosen, scope: financeScopeOf(source.accounts, chosen.scope) };
   const { type, from, to, currency, scope } = settings;
   const accounts = filterReportAccounts(source.accounts, settings);
   const narrowed = scope !== "all" || settings.firm !== "all" || settings.accountType !== "all";
@@ -384,10 +387,10 @@ function financeReport(source: ReportSource, settings: ReportSettings): Omit<Bui
       const totals = deductibilityTotals(expenses, currency);
       return {
         figures: [
-          figure("Potentially deductible", totals.potential, "money", "Your review"),
-          figure("Partially deductible", totals.partial, "money", "Full amounts, not the deductible part"),
+          figure("Deductible", totals.potential, "money", "Your review, full amounts"),
+          figure("Partially deductible", totals.partial, "money", "Full amounts, no deductible part stored"),
           figure("Non-deductible", totals.non, "money", "Your review"),
-          figure("Unreviewed", totals.unreviewed, "money", "Still to review"),
+          figure("Needs review", totals.unreviewed, "money", "Not classified yet"),
         ],
         tables: [reviewTable(expenses, currency), categoryTable(expenses), yearlyExpenses(expenses)],
         notes: [...notes, NOT_TAX],
@@ -494,6 +497,10 @@ function financeReport(source: ReportSource, settings: ReportSettings): Omit<Bui
 
 const TRADING_TYPES: readonly ReportType[] = ["portfolio", "account", "strategy", "analytics"];
 export const isTradingReport = (type: ReportType) => TRADING_TYPES.includes(type);
+
+/** The account scope of a financial report: a demo account is never one, so it falls back to all accounts. */
+export const financeScopeOf = (accounts: readonly Account[], scope: string) =>
+  accounts.some((a) => a.id === scope && isDemo(a)) ? "all" : scope;
 
 /** Any report as figures, tables and notes. Null when the date range is invalid. */
 export function buildReport(source: ReportSource, chosen: ReportSettings): BuiltReport | null {

@@ -49,15 +49,18 @@ export const accountOptions = (accounts: readonly Account[], allLabel?: string):
 ];
 
 /** Period, account and CSV controls shared by the portfolio-wide pages. */
-export function PageFilters({ trades, withAccount = true, fileName = "axis-synthetic-trades.csv", children }: {
+export function PageFilters({ trades, withAccount = true, choices, fileName = "axis-synthetic-trades.csv", children }: {
   /** Trades currently in view; these are what Export writes. */
   trades: readonly Trade[];
   withAccount?: boolean;
+  /** Accounts the filter offers; every account by default. */
+  choices?: readonly Account[];
   fileName?: string;
   children?: ReactNode;
 }) {
   const { accountFilter } = useUi("accountFilter");
-  const { accounts, strategies } = useWorkspace();
+  const { accounts: all, strategies } = useWorkspace();
+  const accounts = choices ?? all;
   const exportTrades = () =>
     downloadText(
       toCsv([

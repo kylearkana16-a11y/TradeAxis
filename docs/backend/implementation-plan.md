@@ -298,6 +298,30 @@ account + fee with rollback, payouts and repeats, matching, demo isolation, acco
 The personal browser spec saves a real account with its fee, a demo-linked general expense, a pending payout marked received, checks totals
 after a reload and no browser storage, deletes by exact text; CI checks that no ledger row or settlement remains.
 
+## P2E-R: finance scope, account-specific form, Deductibility Review, 2026-12-23
+
+Owner decisions: Finances record actual money only; Deductibility Review stays as an optional record-keeping label. **No migration.**
+
+- Real accounts only in every actual-finance selector: the Finances account filter, the account-specific account list, the optional
+  linked account of a general record, and the account and firm choices of the financial reports. A filter or report scope left on a demo
+  account reads as All accounts. Demo accounts stay in Accounts, Overview, Calendar, Journal, Analytics, Strategies and trading reports.
+- A real account is eligible whatever its platform or connection (Manual / Not connected included); archived accounts follow the existing
+  rule (offered only for the record that already uses them). The account type decides the types: prop = fees (evaluation, reset,
+  activation, subscription, other), payout pending or received, refund; live = deposit, withdrawal, account expenses.
+- Without a real account the form opens on General records with no linked-account field; Account-specific shows "No eligible real
+  accounts", a Go to Accounts link and a disabled save.
+- Server (`buildGeneralRecord`, `validated`): a new or moved link from a general record to a demo account is refused. A record saved with
+  a demo link before this rule keeps it when corrected and still counts once in All Finances; nothing is unlinked or deleted.
+- Deductibility: stored values unchanged (database check `unreviewed | potential | partial | non`), shown as Needs review, Deductible,
+  Partially deductible, Non-deductible. Offered only on expenses (prop and live account expenses, general expenses), never on deposits,
+  withdrawals, payouts or refunds. Unset = Needs review. It changes no amount or total. **Limitation:** a partial review stores no
+  amount or percentage, so reports show partially deductible records at their full amount and never derive a deductible portion.
+
+Tests: unit 206 (+3), database 145 (+1; the demo-link case now expects refusal and covers the historical link), personal browser spec
+updated (Finances filter without demo, empty state, type-dependent review control). Screenshots (demo-mode preview, browser storage
+only): `artifacts/p2e-r/`, 60 checks over desktop and mobile in both themes.
+
 ## Exact next task
 
-Owner acceptance of P2E on http://localhost:3000. P2F only after the owner approves it.
+Owner acceptance of P2E with P2E-R on http://localhost:3000. Then the ROADMAP P2E rows become Complete. P2E.1 or P2F only after the owner
+approves it.
