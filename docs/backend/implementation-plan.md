@@ -464,6 +464,12 @@ that path instead of adding a second engine or new tables.
 - **Not in P2G:** currency conversion (P2G-R; other currencies stay separate), stored screenshots and files (P2H), CSV import (P2I),
   broker balance, equity, margin, open positions, floating P&L and MAE/MFE (P2J; shown as unavailable).
 
+**Released and accepted (2026-12-23):** PR #25 merged, release main `ce6dbb5`, no migration. Reported validation: unit 243 and
+database 170 locally, demo-preview browser checks 38/38 (six pages, both themes, desktop and mobile, no horizontal overflow), personal
+browser suite and all 8 CI checks green. The owner accepted P2G. Known limitations kept on record: personal-mode page load times were not
+measured (they need the owner's sign-in; demo dev-server loads of 1.7 to 7 s are not representative), and the calendar screenshot script
+captured only one display mode. Screenshots stay local (`artifacts/p2g/`, gitignored).
+
 ## Exact next task
 
-P2G owner acceptance. P2G-R starts only when the owner approves it.
+P2G-R (multi-currency conversion), authorized by the owner on 2026-12-23.
