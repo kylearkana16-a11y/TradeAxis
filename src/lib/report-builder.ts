@@ -507,7 +507,7 @@ function financeReport(source: ReportSource, chosen: ReportSettings): Omit<Built
         tables: [
           {
             title: "Funding and trading by account",
-            columns: [["Account", "text"], ["Deposits", "money"], ["Withdrawals", "money"], ["Net funding", "signed"], ["Account expenses", "money"], ["Net trading P&L (USD)", "signed"]],
+            columns: [["Account", "text"], ["Deposits", "money"], ["Withdrawals", "money"], ["Net funding", "signed"], ["Account expenses", "money"], ["Net trading P&L", "signed"]],
             rows: accounts.filter(isLive).map((a) => {
               const own = financialSummary(records.filter((r) => r.account === a.id), currency).live;
               const stats = tradeStats(forAccounts(trades, [a]));

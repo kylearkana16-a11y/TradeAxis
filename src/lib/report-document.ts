@@ -1,4 +1,5 @@
 import { manilaTime } from "@/lib/dates";
+import { PERSONAL } from "@/lib/mode";
 
 /** V13's light, self-contained stylesheet for the exported report. It does not follow the app theme. */
 const STYLES = `
@@ -42,9 +43,9 @@ h3{break-after:avoid}
 a{color:#17232e}}
 `;
 
-/** Wraps the on-screen report markup, so the HTML export and the PDF always match the preview. */
+/** Wraps the on-screen report markup, so the HTML export and the PDF always match the preview. Only the demo's title says DEMO. */
 export const reportDocument = (body: string, title = "Trading Portfolio") =>
-  `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AXIS ${title} — DEMO</title><style>${STYLES}</style></head><body>${body}<p class="report-meta">Generated ${manilaTime(new Date().toISOString())} · Asia/Manila</p></body></html>`;
+  `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AXIS ${title}${PERSONAL ? "" : " — DEMO"}</title><style>${STYLES}</style></head><body>${body}<p class="report-meta">Generated ${manilaTime(new Date().toISOString())} · Asia/Manila</p></body></html>`;
 
 /** Opens the report in its own window with the browser's print dialog. Returns false when the window is blocked. */
 export function printReport(body: string, title?: string): boolean {

@@ -10,7 +10,7 @@ import { Field, TextField } from "@/components/ui/field";
 import { NativeSelect } from "@/components/ui/native-select";
 import { isActive, type Trade } from "@/lib/domain/types";
 import { realizedR } from "@/lib/finance/r-multiple";
-import { formatR, formatIn, formatUsd } from "@/lib/format";
+import { formatR, formatIn } from "@/lib/format";
 import { manualTradeDraft, parseManualTrade, removalPhrase, type ManualTradeInput } from "@/lib/trades/manual-trade";
 import { useNavigate } from "@/state/navigation";
 import { correctTrade, removeSavedTrade } from "@/state/trading-saves";
@@ -90,7 +90,7 @@ export function TradeCorrectionForm({ trade, onSaved, onCancel }: { trade: Trade
           <TextField id="tradePlannedRrEntry" label="Planned risk : reward (optional)" placeholder="1:2" {...field("plannedRr")} />
         </div>
         <p className="muted" style={{ fontSize: 12 }} role="status">
-          {`Net P&L ${net === null ? "—" : formatUsd(net, true)} · Realized R ${r === null ? "N/A (initial risk not supplied)" : formatR(r)}`}
+          {`Net P&L ${net === null ? "—" : formatIn(net, trade.currency, true)} · Realized R ${r === null ? "N/A (initial risk not supplied)" : formatR(r)}`}
         </p>
         <div role="alert" className="text-xs text-negative">
           {error}

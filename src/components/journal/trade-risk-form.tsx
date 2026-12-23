@@ -8,7 +8,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import type { Trade } from "@/lib/domain/types";
 import { formatPlannedRr, parseRatio, ratioOf, RR_PRESETS } from "@/lib/finance/r-multiple";
 import { signedCents } from "@/lib/trades/manual-trade";
-import { formatUsd } from "@/lib/format";
+import { formatIn } from "@/lib/format";
 import { PERSONAL } from "@/lib/mode";
 import { correctNet } from "@/state/trading-saves";
 import { saveTradeRisk } from "@/state/workspace-store";
@@ -45,9 +45,9 @@ function withPlan(draft: RiskDraft, changed: keyof RiskDraft): RiskDraft {
 
 /**
  * Risk annotations inside the Edit Journal form. They supplement a trade whose original monetary risk is unavailable; realized R comes
- * only from the saved initial risk and the actual net P&L, never from the result alone.
+ * only from the saved initial risk and the actual net P&L, never from the result alone. Amounts are in the account's currency (P2G-R).
  */
-export function RiskAnnotationFields({ draft, onChange, disabled }: { draft: RiskDraft; onChange: (next: RiskDraft) => void; disabled?: boolean }) {
+export function RiskAnnotationFields({ draft, onChange, disabled, currency = "USD" }: { draft: RiskDraft; onChange: (next: RiskDraft) => void; disabled?: boolean; currency?: string }) {
   const ratio = parseRatio(draft.plannedRr);
   const preset = PRESETS.find((p) => p.value === String(ratio))?.value ?? CUSTOM;
   const change = (key: keyof RiskDraft, value: string) => onChange(withPlan({ ...draft, [key]: value }, key));
@@ -56,7 +56,7 @@ export function RiskAnnotationFields({ draft, onChange, disabled }: { draft: Ris
     <div className="mt-3 grid grid-cols-2 items-start gap-3">
       <TextField
         id="tradeInitialRisk"
-        label="Initial risk (USD)"
+        label={`Initial risk (${currency})`}
         inputMode="decimal"
         placeholder="Not recorded"
         help="Original monetary risk. Enter it only when the source did not record it."
@@ -66,8 +66,8 @@ export function RiskAnnotationFields({ draft, onChange, disabled }: { draft: Ris
         <NativeSelect id="tradeRrPreset" value={preset} options={PRESETS} disabled={disabled} onValueChange={(v) => change("plannedRr", v === CUSTOM ? "" : `1:${v}`)} />
       </Field>
       <TextField id="tradePlannedRr" label="Planned risk : reward" placeholder="1:2.35" {...field("plannedRr")} />
-      <TextField id="tradePlannedRisk" label="Planned risk (USD)" inputMode="decimal" placeholder="100.00" {...field("plannedRisk")} />
-      <TextField id="tradePlannedReward" label="Planned reward (USD)" inputMode="decimal" placeholder="200.00" {...field("plannedReward")} />
+      <TextField id="tradePlannedRisk" label={`Planned risk (${currency})`} inputMode="decimal" placeholder="100.00" {...field("plannedRisk")} />
+      <TextField id="tradePlannedReward" label={`Planned reward (${currency})`} inputMode="decimal" placeholder="200.00" {...field("plannedReward")} />
     </div>
   );
 }
@@ -77,6 +77,7 @@ export function RiskAnnotationFields({ draft, onChange, disabled }: { draft: Ris
  * is its own save, never part of Save Journal. A manual record is corrected with Correct trade.
  */
 export function NetCorrectionForm({ trade }: { trade: Trade }) {
+  const currency = trade.currency ?? "USD";
   const recorded = trade.recordedNet ?? trade.net;
   const [net, setNet] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -87,7 +88,7 @@ export function NetCorrectionForm({ trade }: { trade: Trade }) {
     e.preventDefault();
     if (saving) return;
     const cents = signedCents(value.replace("\u2212", "-"));
-    if (cents === undefined) return setMessage({ error: true, text: "Net realized P&L must be a USD amount with two decimals maximum, e.g. -83.33." });
+    if (cents === undefined) return setMessage({ error: true, text: `Net realized P&L must be a ${currency} amount with two decimals maximum, e.g. -83.33.` });
     setSaving(true);
     if (PERSONAL) {
       const result = await correctNet(trade.id, value);
@@ -115,8 +116,8 @@ export function NetCorrectionForm({ trade }: { trade: Trade }) {
       <form onSubmit={submit} autoComplete="off" noValidate>
         <TextField
           id="tradeNet"
-          label="Net realized P&L (USD)"
-          help={trade.recordedNet === undefined ? "After costs. A separate, audited correction." : `Corrected. Recorded: ${formatUsd(recorded, true)}`}
+          label={`Net realized P&L (${currency})`}
+          help={trade.recordedNet === undefined ? "After costs. A separate, audited correction." : `Corrected. Recorded: ${formatIn(recorded, currency, true)}`}
           value={value}
           disabled={saving}
           onChange={(e) => setNet(e.target.value)}

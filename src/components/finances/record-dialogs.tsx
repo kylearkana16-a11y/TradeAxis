@@ -113,12 +113,13 @@ export function DeleteRecordDialog({ record, onClose, onDeleted }: { record: Cas
           </Button>
         ) : (
         <ConfirmPhraseForm
-          phrase={recordPhrase(record)}
+          // The phrase names the saved amount in its own currency, as the server checks it; a converted record lists its converted amount above.
+          phrase={recordPhrase(nativeRecord(record))}
           action="Delete record"
           onConfirm={async () => {
             if (PERSONAL) {
               // Deleted on the server first; the page changes only after its answer.
-              const result = await callServer(() => deleteLedgerEntryAction(record.id, recordPhrase(record)));
+              const result = await callServer(() => deleteLedgerEntryAction(record.id, recordPhrase(nativeRecord(record))));
               if (!result.ok) return result.error;
               dropSavedCash(record.id, result.data.settlements);
               return void onDeleted("Financial record deleted. All totals updated.");
