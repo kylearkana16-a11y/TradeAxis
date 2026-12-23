@@ -16,6 +16,13 @@ test("explorer filters combine, and no filter keeps every trade", () => {
   expect(found.every((t) => t.symbol === "XAUUSD" && t.direction === "Buy" && t.net > 0)).toBe(true);
 });
 
+test("the explorer keeps the demo trades its page chose to show", () => {
+  const demo = { ...accounts[0], environment: "demo" as const };
+  const shown = trades.filter((t) => t.account === demo.id);
+  expect(shown.length).toBeGreaterThan(0);
+  expect(exploreTrades(shown, DEFAULT_VIEW, { ...data, accounts: [demo, ...accounts.slice(1)] })).toHaveLength(shown.length);
+});
+
 test("missing values sort last in both directions", () => {
   const rows = [{ id: "a", v: 2 }, { id: "b", v: null }, { id: "c", v: -1 }, { id: "d", v: 10 }];
   expect(sortRows(rows, (r) => r.v, true).map((r) => r.id)).toEqual(["d", "a", "c", "b"]);

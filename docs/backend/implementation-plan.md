@@ -356,6 +356,44 @@ $40 deductible). Status: P2E1_ADVANCED_FINANCIAL_LEDGER_COMPLETE.
 For P2K: `tradeaxis_app` keeps the pre-existing table-wide UPDATE on `app.ledger_entries` (all columns, including `id`, `workspace_id`,
 `created_at`). Not changed by P2E.1; RLS still confines writes to the user's workspace. Review and narrow it in P2K.
 
+## P2F: trades, journal and strategies, 2026-12-23
+
+Branch `feat/p2f-trades-journal-strategies`. **No migration**: `trades`, `trade_deals`, `strategies`, `strategy_accounts`,
+`journal_entries` and `audit_events` of the first migration already hold every field, with RLS and the restricted grants.
+
+- **Server:** `src/server/dal/trading.ts` and `src/server/actions/trading.ts`. Every call runs in `inWorkspace` (verified session,
+  workspace found on the server, one transaction under RLS as `tradeaxis_app`). A browser id only selects inside that workspace; an id of
+  another workspace is "missing" or, for a create, "duplicate" with no detail. Writes name their columns: never `id`, `workspace_id`,
+  `created_at`, `external_key`, `ticket` or `import_batch_id`. Each change writes one audit line with field names only.
+- **Reads:** the workspace layout reads accounts, ledger and trading together (`listTrading`): trades not voided, every strategy
+  (archived included, so tagged history keeps its name), plans and journal notes. A failed read shows the workspace as not loaded.
+- **Manual trade** (`src/lib/trades/manual-trade.ts`, shared by the form and the server): account of the workspace and not archived,
+  instrument, Buy/Sell, closing time (Manila, stored as UTC; `trading_day` = Manila closing day), optional opening time, lots, prices, stop,
+  target, costs, initial risk and planned ratio. Empty stays null. P&L is entered **net** (costs recorded, never subtracted again) or
+  **gross** (commission, swap and other fees all required, subtracted once in whole cents; a negative swap is a credit). The form chooses
+  the id once, so a repeated submission saves one trade. No broker identifier is ever written for a manual trade.
+- **Source** is derived, not stored: Manual = no `import_batch_id` and no `external_key`; CSV = an import batch; Sync = an external key
+  without a batch. Only Manual is implemented.
+- **Correction** (manual trades only) keeps the id, creation time, journal and strategy; it replaces the entry, so an earlier net
+  correction is folded in (`corrected_net` cleared). Imported or synchronized trades keep their broker values; only risk, plan and
+  `corrected_net` change (`saveTradeRisk`). **Removal** sets `voided_at` after the exact text `REMOVE <SYMBOL>`; row, journal and audit stay.
+- **Realized R** = net P&L / initial risk, computed by the existing engine (`r-multiple.ts`), never stored. Missing risk = N/A with
+  coverage; planned ratio stays separate. Win rate, profit factor, expectancy, retention and breakeven are unchanged.
+- **Journal**: notes and lessons per trade (`journal_entries`), saved apart from trade values. Screenshots and strategy reference images
+  are not stored until P2H; the pages say so and the strategy image field is disabled in personal mode.
+- **Strategies**: create, edit, archive, restore; names unique per workspace, case ignored, "Unassigned" reserved, archived names stay
+  reserved. Archived: kept for tagged trades and figures, out of new tags and new plans, listed under "Archived". No strategy is seeded.
+- **Plans** (`strategy_accounts`): many strategies per account and one strategy on many accounts. A plan never tags a trade; removing one
+  keeps every attribution. A trade has one primary strategy or Unassigned, set only by the owner.
+- **Scope**: Journal, strategy list and strategy page follow Real (default) / Demo / All, with the simulated or mixed notice. Demo trades
+  persist; no trade writes a ledger record, so demo or real trading P&L never reaches cash totals. Finances selectors are unchanged.
+- **Tests:** unit `tests/unit/manual-trade.test.ts`; database `tests/db/trading.test.ts` (persistence, exact decimals, idempotency,
+  correction, risk, removal, imported-trade refusal, strategies, plans, archive, scope, ledger separation, User A / User B, RLS and role);
+  personal browser `tests/auth/workspace-trading.spec.ts` (CI only); CI checks trades, journal entries and plans are back to 0.
+- **Limitations:** CSV import in personal mode still lasts for the visit only (P2I); no screenshots (P2H); no database analytics (P2G);
+  no MT5 import or sync (P2I, P2J). A partial close, several deals per position, netting, hedging and broker adjustments are mapped through
+  `trade_deals.position_ticket` to one stable trade by rules written with P2I/P2J; one deal is never assumed to be one closed trade.
+
 ## Exact next task
 
-None started. P2F (performance with large workspaces) begins only when the owner approves it.
+P2F owner acceptance. P2G starts only when the owner approves it.

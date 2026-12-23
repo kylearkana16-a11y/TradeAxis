@@ -5,6 +5,10 @@ the synthetic fixtures with owner data once; every page reads that result.
 
 - **Trade:** `date` is the closing day in Asia/Manila. `openedAt` and `closedAt` are UTC instants, with `sourceTimezone` beside them. Prices,
   lots, pips, commission, swap and initial risk are optional; a missing value stays missing. Sample trades carry synthetic times and costs.
+- **Saved trade (P2F, personal mode):** from `trades` through `toTrade`. `net` = corrected net or recorded net; `commission`, `swap` and
+  `otherFees` are the recorded costs and `fees` their sum, null when none was recorded. `source` is Manual, CSV or Sync. A manual P&L is
+  net (costs not subtracted again) or gross (every cost entered, subtracted once). Removed trades are not read. `strategyId`, risk and
+  plan come with the trade, so `attribution` and `tradeRisks` stay empty. Journal entries carry notes and lessons; images are not saved.
 - **Account inputs:** `size` (prop allocation), `balance` with `observedAt` (snapshot), `openingBalance` and `openedOn`. The opening balance is
   used only without a snapshot. The edit and setup forms accept both.
 - **Risk inputs:** `tradeRisks` holds the initial risk, planned ratio, planned amounts and an optional corrected net result. `recordedNet` keeps

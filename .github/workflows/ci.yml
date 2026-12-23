@@ -168,12 +168,13 @@ jobs:
       - run: npm run test:auth -- --trace=retain-on-failure --reporter=list,html
         env:
           PLAYWRIGHT_HTML_OPEN: never
-      # The account and ledger tests delete every firm, account, connection, financial record and settlement they made.
+      # The account, ledger and trading tests delete every firm, account, connection, financial record, settlement, trade, journal entry
+      # and plan they made. The trading test's two synthetic strategies stay in this disposable database.
       - name: One profile and one empty workspace
         run: |
           docker exec "$(docker ps --format '{{.Names}}' | grep '^supabase_db_')" psql -U postgres -tAc \
-            "select (select count(*) from app.user_profiles), (select count(*) from app.workspaces), (select count(*) from app.accounts), (select count(*) from app.prop_firms), (select count(*) from app.account_connections), (select count(*) from app.ledger_entries), (select count(*) from app.payout_settlements), (select count(*) from auth.users)" | tee counts
-          grep -qx '1|1|0|0|0|0|0|1' counts
+            "select (select count(*) from app.user_profiles), (select count(*) from app.workspaces), (select count(*) from app.accounts), (select count(*) from app.prop_firms), (select count(*) from app.account_connections), (select count(*) from app.ledger_entries), (select count(*) from app.payout_settlements), (select count(*) from auth.users), (select count(*) from app.trades), (select count(*) from app.journal_entries), (select count(*) from app.strategy_accounts), (select count(*) from app.strategies)" | tee counts
+          grep -qx '1|1|0|0|0|0|0|1|0|0|0|2' counts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
