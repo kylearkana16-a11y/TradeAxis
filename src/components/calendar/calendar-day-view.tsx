@@ -15,6 +15,7 @@ import { tradeStats, winLossText } from "@/lib/finance/trading";
 import { formatPercent, formatRatio, formatUsd, toneOf } from "@/lib/format";
 import { safeReturnPath } from "@/state/use-open";
 import { usePathValue, useQueryState } from "@/state/use-query-state";
+import { useUi } from "@/state/ui-store";
 import { useTaggedWorkspace, type Workspace } from "@/state/workspace-store";
 
 /** An amount, or an em dash when nothing of that kind was recorded. */
@@ -23,6 +24,7 @@ const recorded = (has: boolean, value: number | null, signed = false) => (has ? 
 export function CalendarDayView({ date: requestedDate }: { date: string }) {
   const [date, setDate] = usePathValue(requestedDate, isValidIsoDate);
   const [params, update] = useQueryState();
+  const { environment } = useUi("environment");
   const { workspace, strategy } = useTaggedWorkspace(params.get("strategy"));
   const { accounts, hydrated } = workspace;
   const requested = params.get("scope") ?? "all";
@@ -30,9 +32,9 @@ export function CalendarDayView({ date: requestedDate }: { date: string }) {
   // Owner-added accounts are known only after browser storage has loaded.
   if (!known && !hydrated) return null;
   const scope = known ? requested : "all";
-  const activity = activityFor(date, scope, workspace);
+  const activity = activityFor(date, scope, workspace, environment);
   const stats = tradeStats(activity.trades);
-  const ofType = (type: "prop" | "live") => activityFor(date, type, { ...workspace, trades: activity.trades });
+  const ofType = (type: "prop" | "live") => activityFor(date, type, { ...workspace, trades: activity.trades }, environment);
 
   // Replaces the history entry, so the browser's Back button also returns to the calendar.
   const moveDate = (delta: number) => setDate((current) => addDays(current, delta));
@@ -106,7 +108,8 @@ function DaySummary({ activity, fees, prop, live }: { activity: Activity; fees: 
 }
 
 function AccountBreakdown({ workspace, date, scope, onSelect }: { workspace: Workspace; date: string; scope: string; onSelect: (accountId: string) => void }) {
-  const rows = accountsInScope(workspace.accounts, scope)
+  const { environment } = useUi("environment");
+  const rows = accountsInScope(workspace.accounts, scope, environment)
     .map((account) => ({ account, day: activityFor(date, account.id, workspace) }))
     .filter(({ day }) => day.trades.length > 0 || day.cash.length > 0);
   return (

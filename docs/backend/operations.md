@@ -30,6 +30,7 @@ and the host name. `DIRECT_URL` for the Prisma CLI only encrypts (`sslmode=requi
 4. The browser suite needs the demo: `NEXT_PUBLIC_APP_MODE=demo npm run build`, then `npm run test:e2e`.
 
 Before the first real record (P2D): make both backup files below, restore them into a local database once, and record the row counts.
+Done 2026-12-23 (P2D-R), see the backup log below.
 
 ## Local database
 
@@ -88,8 +89,17 @@ pg_dump --format=custom --data-only --table=auth.users --table=auth.identities -
 3. A few lost or wrong records: copy only those back, in a reviewed transaction.
 4. The whole project is lost: the owner decides on the target. Restore the auth file first, then the app file.
 
-CI dumps and restores the migrated schema on every pull request. A restore of real data has not been tested; do it once with the first manual
-backup.
+CI dumps and restores the migrated schema on every pull request.
+
+### Backup log
+
+Client tools on the owner's computer: PostgreSQL 17.12 binaries (EnterpriseDB zip) in `C:\Users\kaile\tools\pg17\pgsql\bin`, not installed
+system-wide. Backup files stay outside the repository, in `C:\Users\kaile\TradeAxis-backups\`; the auth file holds password hashes, so
+never copy it anywhere shared. Connect with `PGSSLMODE=verify-full` and `PGSSLROOTCERT` set to the certificate in `src/server/supabase-ca.ts`.
+
+| Date | Files | Restore test (local PostgreSQL 17) |
+| --- | --- | --- |
+| 2026-12-23, before the P2D-R migration | `tradeaxis-app-2026-12-23-pre-p2d-r.dump`, `tradeaxis-auth-2026-12-23-pre-p2d-r.dump` | Passed: 1 workspace, 1 firm, 1 account, 1 connection, 2 audit lines, 0 trades, 0 ledger entries, 22 tables with RLS, 1 migration. The P2D-R migration then applied to the restored copy |
 
 ## Synthetic and real records
 

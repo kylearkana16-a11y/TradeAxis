@@ -90,6 +90,7 @@ export function chartSeries(metric: ChartMetric, { analysis, data, range, cash }
     }
     case "balance": {
       if (split) return missing("Account balance after each active day", UNAVAILABLE.tradeFilter);
+      if (analysis.mixed) return missing("Account balance after each active day", UNAVAILABLE.mixedEnvironments);
       const balance = portfolioBalance(accounts, data);
       if (!balance) return missing("Account balance after each active day", UNAVAILABLE.noBalance);
       const description = combined

@@ -19,7 +19,7 @@ import { isValidIsoDate } from "@/lib/dates";
 import type { Account, Trade } from "@/lib/domain/types";
 import { byInstrument, byMonth } from "@/lib/finance/analytics";
 import { isAssigned, relevantAccounts, taggedTrades } from "@/lib/finance/attribution";
-import { accountsInScope, forAccounts, inPeriod } from "@/lib/finance/scope";
+import { accountChoices, accountsInScope, forAccounts, inPeriod } from "@/lib/finance/scope";
 import { byDateDesc, cumulativeByDate, tradeStats } from "@/lib/finance/trading";
 import { formatPercent, formatRatio, formatUsd, toneOf } from "@/lib/format";
 import { useIntent, useNavigate } from "@/state/navigation";
@@ -70,7 +70,7 @@ export function StrategyDetailView({ strategyId }: { strategyId: string }) {
 
   const scope = oneOf(params.get("scope"), SCOPES, "all");
   const tab = oneOf(params.get("tab"), TAB_IDS, "overview");
-  const choices = accountsInScope(relevantAccounts(strategyId, workspace), scope);
+  const choices = accountChoices(relevantAccounts(strategyId, workspace), scope);
   const accountId = oneOf(params.get("account"), choices.map((a) => a.id), "all");
   const shown = accountsInScope(choices, accountId);
   const allTrades = forAccounts(taggedTrades(workspace.trades, strategyId), shown);

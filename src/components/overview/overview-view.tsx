@@ -6,7 +6,8 @@ import { ActivityCalendar, CalendarModeButtons } from "@/components/calendar/act
 import { MonthlyChart } from "@/components/charts/monthly-chart";
 import { PerformanceChart } from "@/components/charts/performance-chart";
 import { RadialBreakdown } from "@/components/charts/radial-breakdown";
-import { accountOptions, PeriodSelect } from "@/components/common/filters";
+import { accountOptions, EnvironmentSelect, PeriodSelect } from "@/components/common/filters";
+import { SimulatedNotice } from "@/components/common/simulated-notice";
 import { AllFinanceMetrics, LiveTradingMetrics, PropCashMetrics, TradingMetrics } from "@/components/common/metrics";
 import { PageFooter, PageHeader, PanelHead } from "@/components/common/primitives";
 import { Button } from "@/components/ui/button";
@@ -32,13 +33,20 @@ const CHART_METRICS: ChartMetric[] = ["growth", "balance", "profit", "profitRete
 const selectAccount = (id: string) => setUi({ overviewAccount: id, accountFilter: "all" });
 
 export function OverviewView() {
-  const { period, overviewType: type, overviewAccount, overviewStrategy, overviewChart } = useUi("period", "overviewType", "overviewAccount", "overviewStrategy", "overviewChart");
+  const { period, overviewType: type, overviewAccount, overviewStrategy, overviewChart, environment } = useUi(
+    "period",
+    "overviewType",
+    "overviewAccount",
+    "overviewStrategy",
+    "overviewChart",
+    "environment",
+  );
   const { accounts, trades, cash, strategies } = useWorkspace();
   const open = useOpen();
   const strategyId = overviewStrategy === UNASSIGNED || strategies.some((s) => s.id === overviewStrategy) ? overviewStrategy : "all";
   const data = useMemo(
-    () => overviewData({ accounts, trades, cash, period, type, accountId: overviewAccount, strategyId }),
-    [accounts, trades, cash, period, type, overviewAccount, strategyId],
+    () => overviewData({ accounts, trades, cash, period, type, accountId: overviewAccount, strategyId, environment }),
+    [accounts, trades, cash, period, type, overviewAccount, strategyId, environment],
   );
 
   return (
@@ -49,6 +57,7 @@ export function OverviewView() {
         actions={
           <div className="ov-filter-bar">
             <PeriodSelect label="Overview period" />
+            <EnvironmentSelect label="Overview environment" />
             <NativeSelect
               aria-label="Overview account"
               value={data.selected}
@@ -101,6 +110,7 @@ export function OverviewView() {
         <Card className="p-4 text-muted-foreground">No accounts connected.</Card>
       )}
       <h2 className="mt-5 mb-3">Trading performance</h2>
+      <SimulatedNotice simulated={data.simulated} mixed={data.mixed} />
       <TradingMetrics stats={data.stats} netLabel="Net P&L" />
       <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-4 min-[1101px]:grid-cols-[minmax(0,7fr)_minmax(0,3fr)]">
         <PerformanceChart

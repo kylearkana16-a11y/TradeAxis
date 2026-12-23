@@ -1,5 +1,5 @@
 import { DEMO_ALL_TIME_START, DEMO_MONTH_START, DEMO_TODAY, DEMO_WEEK_START, setToday, shiftMonth } from "@/lib/dates";
-import type { AccountScope, Period } from "@/lib/domain/types";
+import type { AccountScope, EnvironmentScope, Period } from "@/lib/domain/types";
 import type { ExplorerView } from "@/lib/analytics/explorer";
 import type { BreakdownKind } from "@/lib/analytics/breakdown";
 import type { ChartMetric } from "@/lib/analytics/series";
@@ -19,6 +19,8 @@ export interface UiState {
   sidebarCollapsed: boolean;
   mobileNavOpen: boolean;
   period: Period;
+  /** Trading environment of group scopes. Starts at "real" on every visit; cash flow is always real only. */
+  environment: EnvironmentScope;
   accountFilter: string;
   analyticsInstrument: string;
   /** "all", "unassigned" or a strategy id. */
@@ -55,6 +57,7 @@ const initial: UiState = {
   sidebarCollapsed: false,
   mobileNavOpen: false,
   period: "month",
+  environment: "real",
   accountFilter: "all",
   analyticsInstrument: "all",
   analyticsStrategy: "all",

@@ -12,6 +12,7 @@ import type { AccountScope } from "@/lib/domain/types";
 import type { FinanceType } from "@/lib/finance/overview";
 import { formatGain, formatPercent, formatR, formatRatio, formatUsd, formatUsdAxis } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useUi } from "@/state/ui-store";
 import { useOpen } from "@/state/use-open";
 import { useWorkspace } from "@/state/workspace-store";
 import { CategoryBarChart } from "./category-bar-chart";
@@ -66,7 +67,8 @@ export const MonthlyChart = memo(function MonthlyChart({ title, scope, type, str
   const [metric, setMetric] = useState<MonthlyMetric>("net");
   const [year, setYear] = useState(Number(DEMO_TODAY.slice(0, 4)));
   const [pick, setPick] = useState<{ id: string; context: string } | null>(null);
-  const input = useMemo(() => ({ accounts, trades, cash, scope, type, strategyId }), [accounts, trades, cash, scope, type, strategyId]);
+  const { environment } = useUi("environment");
+  const input = useMemo(() => ({ accounts, trades, cash, scope, type, strategyId, environment }), [accounts, trades, cash, scope, type, strategyId, environment]);
   const months = useMemo(() => monthlyValues(metric, year, input), [metric, year, input]);
   const years = useMemo(() => recordYears([...trades, ...cash]), [trades, cash]);
   const { format, tick, minRange } = FORMATS[metric];

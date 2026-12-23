@@ -4,7 +4,8 @@ import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, formText, TextField } from "@/components/ui/field";
 import { NativeSelect, toOptions } from "@/components/ui/native-select";
-import { ACCOUNT_STATUSES, buildAccountEdit, PROP_STAGES } from "@/lib/accounts/edit-account";
+import { ACCOUNT_STATUSES, buildAccountEdit } from "@/lib/accounts/edit-account";
+import { ENVIRONMENTS, STAGE_CHOICES, stageChoiceOf } from "@/lib/accounts/environment";
 import { isProp, type Account } from "@/lib/domain/types";
 import { PERSONAL } from "@/lib/mode";
 import { updateAccountAction } from "@/server/actions/accounts";
@@ -37,6 +38,7 @@ export function AccountEditForm({ account, onClose }: { account: Account; onClos
         server: text("editServer"),
         status: text("editStatus"),
         stage: text("editStage"),
+        environment: text("editEnvironment"),
         size: text("editSize"),
         openedOn: text("editOpenedOn"),
         ...(!observed && { openingBalance: text("editOpening") }),
@@ -56,6 +58,8 @@ export function AccountEditForm({ account, onClose }: { account: Account; onClos
           login: edit.login,
           server: edit.server,
           status: edit.status,
+          environment: edit.environment,
+          stage: edit.stage ?? "",
           size: prop ? text("editSize") : "",
           openedOn: text("editOpenedOn"),
           openingBalance: text("editOpening"),
@@ -85,13 +89,23 @@ export function AccountEditForm({ account, onClose }: { account: Account; onClos
           </Field>
           {prop ? (
             <Field label="Stage" htmlFor="editStage">
-              <NativeSelect id="editStage" name="editStage" defaultValue={account.type} options={toOptions(PROP_STAGES)} />
+              <NativeSelect id="editStage" name="editStage" defaultValue={stageChoiceOf(account)} options={toOptions(STAGE_CHOICES)} />
             </Field>
           ) : (
             <TextField id="editType" label="Type" defaultValue={account.type} disabled />
           )}
         </div>
-        <TextField id="editLogin" label="MT5 account number" inputMode="numeric" defaultValue={account.login} required />
+        <div className="grid grid-cols-2 items-start gap-3">
+          <Field label="Environment" htmlFor="editEnvironment">
+            <NativeSelect
+              id="editEnvironment"
+              name="editEnvironment"
+              defaultValue={account.environment ?? "real"}
+              options={ENVIRONMENTS.map(([value, label]) => ({ value, label }))}
+            />
+          </Field>
+          <TextField id="editLogin" label="MT5 account number" inputMode="numeric" defaultValue={account.login} required />
+        </div>
         <TextField id="editServer" label="Exact broker server" defaultValue={account.server} required maxLength={120} />
         {prop && (
           <TextField

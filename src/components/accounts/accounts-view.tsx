@@ -5,7 +5,7 @@ import { Glyph } from "@/components/ui/glyph";
 import { PageFooter, PageHeader, Tabs } from "@/components/common/primitives";
 import { ButtonLink } from "@/components/ui/button";
 import { isActive, isLive, isProp } from "@/lib/domain/types";
-import { accountsInScope, firmNames } from "@/lib/finance/scope";
+import { accountChoices, firmNames } from "@/lib/finance/scope";
 import { setUi, useUi } from "@/state/ui-store";
 import { PERSONAL } from "@/lib/mode";
 import { useWorkspace, useWorkspaceStatus } from "@/state/workspace-store";
@@ -19,7 +19,7 @@ export function AccountsView() {
   const status = useWorkspaceStatus();
   const accounts = workspace.accounts.filter(isActive);
   const archived = workspace.accounts.filter((a) => !isActive(a));
-  const listed = accountTab === "archived" ? archived : accountsInScope(accounts, accountTab);
+  const listed = accountTab === "archived" ? archived : accountChoices(accounts, accountTab);
   const groups =
     accountTab === "prop"
       ? firmNames(accounts).map((firm) => ({ title: firm, rows: listed.filter((a) => a.name === firm) }))
@@ -60,9 +60,10 @@ export function AccountsView() {
           <AccountList accounts={rows} />
         </Card>
       ))}
-      <PageFooter>*Latest snapshot. Manual setup does not connect or retrieve trading data.</PageFooter>
+      {/* One footer: in a personal workspace PageFooter shows the private-workspace notice in place of either text. */}
       <PageFooter>
-        TradeAxis · Interactive design preview. All figures, account records and transactions are synthetic; no broker or Supabase connection.
+        *Latest snapshot. Manual setup does not connect or retrieve trading data. All figures, account records and transactions are synthetic; no
+        broker or Supabase connection.
       </PageFooter>
     </>
   );

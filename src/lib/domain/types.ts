@@ -1,5 +1,17 @@
 export type AccountType = "Prop Funded" | "Prop Evaluation" | "Personal Live";
 export type AccountStatus = "Active" | "Breached" | "Created";
+export type AccountEnvironment = "real" | "demo";
+export type AccountStage = "Free Trial";
+/** Environment filter of trading views. "real" is the default; cash flow always counts real accounts only. */
+export type EnvironmentScope = "real" | "demo" | "all";
+
+/** Broker connection of a saved account. Separate from the lifecycle status; set only by the server. */
+export interface AccountConnectionState {
+  method: "manual" | "file" | "agent";
+  status: "never" | "current" | "delayed" | "error" | "revoked";
+  /** Last synchronization that succeeded. Null until a real one has. */
+  lastSuccessAt: string | null;
+}
 
 export interface Account {
   id: string;
@@ -29,6 +41,12 @@ export interface Account {
   addedAt?: string;
   /** Date the owner archived the account. Its history still counts; it only leaves the lists used for new work. */
   archivedAt?: string;
+  /** Demo or real. Absent on synthetic fixtures, which count as real. Demo results stay out of real portfolio totals. */
+  environment?: AccountEnvironment;
+  /** Evaluation stage. "Free Trial" is a demo Prop Evaluation. */
+  stage?: AccountStage | null;
+  /** Saved accounts only. */
+  connection?: AccountConnectionState | null;
 }
 
 export interface Trade {

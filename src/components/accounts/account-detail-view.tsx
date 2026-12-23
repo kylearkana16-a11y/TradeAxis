@@ -17,6 +17,7 @@ import { TradeActivity } from "@/components/common/trade-explorer";
 import { TradeTable } from "@/components/common/trade-table";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { isProp, type Account, type Trade } from "@/lib/domain/types";
+import { connectionLabel } from "@/lib/accounts/environment";
 import { PERSONAL } from "@/lib/mode";
 import { accountData, type AccountData } from "@/lib/finance/account";
 import { byDateDesc, monthsDesc, tradeStats } from "@/lib/finance/trading";
@@ -27,6 +28,7 @@ import { oneOf, useQueryState } from "@/state/use-query-state";
 import { useWorkspace } from "@/state/workspace-store";
 import { AccountPerformance } from "./account-performance";
 import { AccountStrategies } from "./account-strategies";
+import { DemoBadge } from "./demo-badge";
 
 const TABS = [
   ["overview", "Overview"],
@@ -78,19 +80,30 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
               <span>USD</span>
               <Badge label={account.status} />
               {account.archivedAt && <Badge label="Archived" tone="neutral" />}
+              <DemoBadge account={account} />
             </div>
           </div>
         </div>
         <PageFilters trades={data.trades} withAccount={false} fileName={`axis-${account.id}-sample-trades.csv`} />
       </div>
-      <Notice>
-        <b>Read-only preview</b> Sample account data.{" "}
-        {account.observedAt ? `As of ${account.observedAt} · not live.` : "No current snapshot available."}
-      </Notice>
+      {PERSONAL ? (
+        // A saved account: its real connection state. Nothing here comes from the broker until a synchronization succeeds.
+        <Notice>
+          <b>{connectionLabel(account).label}</b>{" "}
+          {connectionLabel(account).synced
+            ? "Balance and equity come from the broker's latest snapshot."
+            : "Nothing is synchronized from the broker. Balance and equity stay unavailable until a real synchronization."}
+        </Notice>
+      ) : (
+        <Notice>
+          <b>Read-only preview</b> Sample account data.{" "}
+          {account.observedAt ? `As of ${account.observedAt} · not live.` : "No current snapshot available."}
+        </Notice>
+      )}
       {tab !== "cash" && actions}
       <MetricGrid className="account-summary">
-        <Metric label="Balance" value={formatUsd(account.balance)} hint="Latest account balance" context="Latest snapshot" />
-        <Metric label="Equity" value={formatUsd(account.equity)} hint="Latest account equity" context="Latest snapshot" />
+        <Metric label="Balance" value={formatUsd(account.balance)} hint="Latest account balance" context={account.observedAt ? "Latest snapshot" : "No broker snapshot"} />
+        <Metric label="Equity" value={formatUsd(account.equity)} hint="Latest account equity" context={account.observedAt ? "Latest snapshot" : "No broker snapshot"} />
         <Metric label="Floating P&L" value={formatUsd(data.floating, true)} hint="Equity minus balance" context="Equity minus balance" tone={toneOf(data.floating)} />
         <Metric label="Realized net P&L" value={formatUsd(data.stats.net, true)} hint="Selected period · net costs" context="Selected period, after costs" tone={toneOf(data.stats.net)} />
       </MetricGrid>
@@ -209,7 +222,7 @@ function ConnectionTab({ account }: { account: Account }) {
       <DetailPair label="Server" value={account.server} />
       <DetailPair label="Platform" value={account.platform} />
       <DetailPair label={PERSONAL ? "Setup" : "Permission model"} value={PERSONAL ? "Manual" : "Read-only"} />
-      <DetailPair label="Sync state" value={<Badge label="Not connected" tone="neutral" />} />
+      <DetailPair label="Sync state" value={<Badge label={connectionLabel(account).label} tone="neutral" />} />
       <ButtonLink variant="primary" style={{ marginTop: 15 }} href="/accounts/connections">
         Manage connections <Glyph char="›" />
       </ButtonLink>

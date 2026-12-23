@@ -1,4 +1,4 @@
-import type { Account, CashRecord, Period, Strategy, Trade } from "@/lib/domain/types";
+import type { Account, CashRecord, EnvironmentScope, Period, Strategy, Trade } from "@/lib/domain/types";
 import { queryAccounts, queryTrades, UNASSIGNED } from "@/lib/analytics/query";
 import { propCash } from "./cash";
 import { forAccounts, inPeriod } from "./scope";
@@ -14,6 +14,8 @@ export interface AnalyticsFilter {
   instrument: string;
   /** "all", "unassigned" or a strategy id. */
   strategyId: string;
+  /** Trading environment; real by default. */
+  environment?: EnvironmentScope;
 }
 
 export interface GroupStats {
@@ -41,12 +43,13 @@ interface AnalyticsInput {
  * Every Analytics figure, derived from one set of filtered trades.
  * Cash has no instrument or strategy, so it follows the account and period only.
  */
-export function analyticsData(data: AnalyticsInput, { period, accountId, instrument, strategyId }: AnalyticsFilter) {
-  const query = { scope: accountId, instrument, strategyId };
+export function analyticsData(data: AnalyticsInput, { period, accountId, instrument, strategyId, environment }: AnalyticsFilter) {
+  const query = { scope: accountId, instrument, strategyId, environment };
   const shown = queryAccounts(data.accounts, query);
   const keyOf = (t: Trade) => t.strategyId ?? UNASSIGNED;
   const trades = queryTrades({ accounts: data.accounts, trades: inPeriod(data.trades, period) }, query);
-  const cash = forAccounts(inPeriod(data.cash, period), shown);
+  // Cash is always the real portfolio's, whatever the trading environment.
+  const cash = forAccounts(inPeriod(data.cash, period), queryAccounts(data.accounts, { scope: accountId }));
   const groups = [...data.strategies, { id: UNASSIGNED, name: "Unassigned" }].filter(
     (s) => strategyId === "all" || s.id === strategyId,
   );

@@ -7,11 +7,13 @@ import { Card } from "@/components/ui/card";
 import { UNAVAILABLE } from "@/lib/analytics/availability";
 import type { StreakSummary } from "@/lib/analytics/streaks";
 import { longDate, shortDate } from "@/lib/dates";
+import { connectionLabel, isDemo } from "@/lib/accounts/environment";
 import { isProp } from "@/lib/domain/types";
 import type { AccountData } from "@/lib/finance/account";
 import type { Coverage } from "@/lib/finance/trading";
 import { formatDuration, formatGain, formatNumber, formatPercent, formatRatio, formatUsd, plural, toneOf } from "@/lib/format";
 import { useWorkspace } from "@/state/workspace-store";
+import { PERSONAL } from "@/lib/mode";
 
 const TABS = [
   ["information", "Information"],
@@ -116,7 +118,8 @@ function General({ data: { account, firstTrade } }: { data: AccountData }) {
       <Row label="Server" value={account.server} />
       <Row label="Platform" value={account.platform} />
       <Row label="Currency" value="USD" />
-      <Row label="Account type" value={account.type} />
+      <Row label="Account type" value={account.stage ? `${account.type} · ${account.stage}` : account.type} />
+      {PERSONAL && <Row label="Environment" value={isDemo(account) ? "Demo. Not counted in real portfolio totals" : "Real"} />}
       <Row label="Status" value={<Badge label={account.status} />} />
       <Row label="Leverage" value={unknown} />
       <Row label="Trading since" value={firstTrade ? longDate(firstTrade) : "No closed trades"} />
@@ -124,8 +127,8 @@ function General({ data: { account, firstTrade } }: { data: AccountData }) {
       <Row label="Broker time zone" value={unknown} />
       <Row label="Displayed time zone" value="Asia/Manila" />
       <Row label="Assigned strategies" value={assigned.join(", ") || "None"} />
-      <Row label="Connection method" value="None. Records are manual or imported" />
-      <Row label="Sync status" value={<Badge label="Not connected" tone="neutral" />} />
+      <Row label="Connection method" value={PERSONAL ? "Manual. Nothing is synchronized from the broker" : "None. Records are manual or imported"} />
+      <Row label="Sync status" value={<Badge label={connectionLabel(account).label} tone="neutral" />} />
     </>
   );
 }

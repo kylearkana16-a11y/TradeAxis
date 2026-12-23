@@ -52,7 +52,7 @@ test("a prop firm is saved and survives a reload; a duplicate name is refused", 
   await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
 });
 
-test("an account is saved with its firm, takes no fee or deposit, and appears in every selector", async () => {
+test("a demo Free Trial account is saved with its firm, takes no fee or deposit, and appears in every selector", async () => {
   await open(page, "/accounts/connections");
   await page.getByRole("button", { name: "Add connection" }).click();
   await expect(page.getByLabel("Amount actually paid (USD)")).toBeDisabled();
@@ -61,13 +61,43 @@ test("an account is saved with its firm, takes no fee or deposit, and appears in
   await page.getByLabel("MT5 account number").fill("90000001");
   await page.getByLabel("Exact broker server").fill("Test-Server");
   await page.getByLabel("Nominal account size (USD)").fill("50000");
+  await page.getByLabel("Prop account stage").selectOption("Free Trial");
+  await page.getByRole("button", { name: "Save account" }).click();
+  // A Free Trial is a demo account: a real one is refused and nothing is saved.
+  await expect(page.getByRole("alert").filter({ hasText: "Choose Demo" })).toBeVisible();
+  await page.getByLabel("Environment", { exact: true }).selectOption("demo");
   await page.getByRole("button", { name: "Save account" }).click();
   await expect(page.getByRole("status").filter({ hasText: "manual / not connected" })).toBeVisible();
 
   await page.reload();
-  await expect(page.locator(".connection-card").getByText(LABEL)).toBeVisible();
+  const card = page.locator(".connection-card").filter({ hasText: LABEL });
+  await expect(card).toBeVisible();
+  await expect(card.getByText("Manual / Not connected")).toBeVisible();
+  await expect(card.getByText("Last sync: —")).toBeVisible();
+
+  // Lifecycle status and broker connection are separate; the Demo badge is on the row; the page has one footer.
+  await open(page, "/accounts");
+  const row = page.getByRole("row").filter({ hasText: LABEL });
+  await expect(row.getByText("Demo", { exact: true })).toBeVisible();
+  await expect(row.getByText("Created", { exact: true })).toBeVisible();
+  await expect(row.getByText("Manual / Not connected")).toBeVisible();
+  await expect(page.locator(".footer")).toHaveCount(1);
+  // Overview starts at Real: the demo account is not offered until Demo or All is chosen, and nothing simulated is shown.
+  await open(page, "/");
+  await expect(page.getByLabel("Overview environment")).toHaveValue("real");
+  await expect(page.getByLabel("Overview account").locator("option", { hasText: LABEL })).toHaveCount(0);
+  await expect(page.getByText("Simulated results")).toHaveCount(0);
+  await page.getByLabel("Overview environment").selectOption("demo");
+  await expect(page.getByLabel("Overview account").locator("option", { hasText: `${LABEL} · Demo` })).toHaveCount(1);
+  await expect(page.getByText("Simulated results", { exact: true })).toBeVisible();
+  // With no real account in this workspace, All holds only the demo account, so it is not a mix.
+  await page.getByLabel("Overview environment").selectOption("all");
+  await expect(page.getByLabel("Overview account").locator("option", { hasText: `${LABEL} · Demo` })).toHaveCount(1);
+  await expect(page.getByText("Simulated results", { exact: true })).toBeVisible();
+  await expect(page.getByText("Real and simulated results")).toHaveCount(0);
+  await page.getByLabel("Overview environment").selectOption("real");
+
   const selectors: [string, string][] = [
-    ["/", "Overview account"],
     ["/calendar", "Calendar account scope"],
     ["/journal", "Account filter"],
     ["/analytics", "Account filter"],
@@ -77,7 +107,7 @@ test("an account is saved with its firm, takes no fee or deposit, and appears in
   ];
   for (const [path, label] of selectors) {
     await open(page, path);
-    await expect(page.getByLabel(label, { exact: true }).locator("option", { hasText: LABEL }), path).toHaveCount(1);
+    await expect(page.getByLabel(label, { exact: true }).locator("option", { hasText: `${LABEL} · Demo` }), path).toHaveCount(1);
   }
   // The firm's saved name is used, whatever the case typed.
   await open(page, "/prop-firms");
@@ -105,6 +135,17 @@ test("an edit keeps the account's address, and it persists after signing out and
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview");
   await open(page, address);
   await expect(page.getByRole("heading", { level: 1 })).toContainText(RENAMED);
+  // Demo and Free Trial survive the edit, the reload and the new session.
+  await expect(page.locator(".account-meta").getByText("Demo", { exact: true })).toBeVisible();
+  // The real connection state, never the sample-data notice, and no balance presented as synchronized.
+  await expect(page.getByText("Sample account data")).toHaveCount(0);
+  await expect(page.getByRole("main").getByText("Manual / Not connected").first()).toBeVisible();
+  await expect(page.getByText("No broker snapshot").first()).toBeVisible();
+  await open(page, "/accounts");
+  await page.getByRole("button", { name: `Edit ${RENAMED}` }).click();
+  await expect(page.getByLabel("Stage", { exact: true })).toHaveValue("Free Trial");
+  await expect(page.getByLabel("Environment", { exact: true })).toHaveValue("demo");
+  await page.getByRole("button", { name: "Cancel" }).click();
 });
 
 test("archive and restore persist; a firm with accounts cannot be deleted", async () => {

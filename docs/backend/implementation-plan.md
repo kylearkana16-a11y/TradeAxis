@@ -76,6 +76,7 @@ databases.
 | Schema, isolation and rule tests | 105 passed locally; CI runs them on Supabase's PostgreSQL |
 | Rest of the preflight on the official project | Done, 2026-12-21 |
 | Migration of the official project | Applied, 2026-12-21. Tables, keys, checks, indexes, policies and grants match the migration; all tables are empty |
+| Second migration `20261223000000_account_environment` | Applied 2026-12-23 with the owner's approval (P2D-R, below) |
 | Login for `tradeaxis_app` | Done, 2026-12-21. Verified through the transaction pooler: no superuser, no BYPASSRLS, no schema changes, no memberships, certificate and host name checked |
 | Registration | Closed on the official project, 2026-12-21; a test registration was refused |
 | Owner account and real email | Verified 2026-12-23: Gmail delivery, recovery, password, sign-in, persistence and sign-out (owner's 10 tests; Auth records below) |
@@ -188,6 +189,64 @@ sign in, create, edit, reload, sign out and in, archive, refuse a firm deletion,
 
 Open: the owner's acceptance on the official project (steps in the P2D report).
 
+## P2D-R: owner account verification and demo support, 2026-12-23
+
+The owner registered "ACG Free Trial 50K" through the app. Verified read-only on the official project (read-only transaction through
+`DIRECT_URL`): one workspace, owned by the only Auth user, not a test workspace; one firm, Alpha Capital Group (`ACG`, key
+`alpha capital group`); one account `6f68167f-aef9-4158-af8e-f6851ca31a00` in that workspace and firm: Prop Evaluation, Created, size
+50000.00, MT5, login 3145096, server ACGMarkets-Main, opened 2026-12-23, no opening balance, not archived; one connection, manual, never
+synchronized, no cursor or token; audit `prop_firm.created` and `account.created`; no snapshot, sync run, trade or ledger entry.
+
+Built:
+
+- Migration `20261223000000_account_environment`: `accounts.environment` (`real` or `demo`, default `real`) and `accounts.stage`
+  (`Free Trial` or null). Check: a Free Trial is a demo Prop Evaluation. Columns only; a constant default rewrites no row. No new table,
+  grant or policy (the app role's table-wide grant and the existing policies cover them).
+- One rule set in `src/lib/accounts/environment.ts` for forms, server validation and the database check. The forms offer "Free Trial" as a
+  stage and an Environment choice; the server validates both again.
+- Lifecycle status (Created, Active, Breached) and broker connection are separate. The connection label comes from `account_connections`:
+  "Manual / Not connected" until a synchronization has succeeded (`last_success_at`). Nothing writes that column yet.
+- Demo results stay out of real portfolio totals by default: `accountsInScope` drops demo accounts from the All, Prop and Live groups, so
+  Overview, Finances, Calendar, Analytics, Reports and Prop Firms totals leave them out. Chosen alone, a demo account shows its own results.
+  Lists and selectors use `accountChoices`, which keeps it, marked "· Demo". A subtle Demo badge is on the row and the account header.
+- Accounts page: one footer instead of two (in personal mode both showed the same private-workspace notice).
+- Backup readiness: PostgreSQL 17 client tools, the first manual backup and a restore test (`operations.md`, backup log).
+
+Tests: unit 186 (10 new), database 126 (2 new: persistence of demo and Free Trial with the same id, firm and connection; the database
+refuses a real Free Trial, a funded Free Trial and an unknown environment). The personal browser spec creates a demo Free Trial (a real one
+is refused), checks the badge, "Manual / Not connected", the single footer, every selector, the edit form and persistence after signing out
+and in.
+
+Applied 2026-12-23 with the owner's approval:
+
+- Preflight: CI green on PR #14; migration file SHA-256 `61b295f63e5a241d060e075c4c2de29bdfea8eebd6553881c9641040984c1b95`, the
+  checksum Prisma recorded; rehearsal on a restored copy of the real data passed; fresh backup taken and restore-tested (`operations.md`);
+  `db:status` showed the official project's session pooler and exactly this pending migration.
+- After `db:deploy`: history holds both migrations, none rolled back; `environment` text not null default 'real', `stage` text null;
+  `accounts_environment_check` and `accounts_stage_check` present and validated; 22 tables, all with RLS; 84 policies; no browser grant;
+  `tradeaxis_app` neither superuser nor bypassing RLS; every row and id unchanged (1 workspace, 1 firm, 1 account, 1 connection).
+- Classification: one transaction as `tradeaxis_app` under RLS with the owner's claims, matched on id, workspace, firm, login 3145096,
+  Prop Evaluation, real and no stage; exactly one row changed to demo / Free Trial; one audit line `account.updated`, fields
+  `environment`, `stage`, source "P2D-R owner-authorized classification". Id, owner, workspace, firm, MT5, server, size, status and the two
+  earlier audit lines are unchanged. Paid evaluations stay Real Prop Evaluations; a real classification never makes firm capital owned.
+
+Environment filter (`EnvironmentSelect`, UI state `environment`, Real on every visit; shown only when a demo account exists): Real, Demo or
+Real and demo, on Overview, Calendar and Analytics, independent of the finance type, account, period and strategy filters. One rule,
+`accountsInScope(accounts, scope, environment)`, feeds Overview, Analytics, the monthly chart, the calendars and period performance. An account
+chosen on its own always shows its own results. Cash flow, payouts and financial ROI count real accounts only, whatever the filter
+(`cashInScope`, Analytics cash). With both environments, P&L is combined but labelled "Real and simulated results", and balance, growth,
+drawdown and returns are unavailable (`UNAVAILABLE.mixedEnvironments`), so demo capital is never added to real capital.
+
+Account page in a personal workspace: the sample-data notice is replaced by the real connection state ("Manual / Not connected", nothing
+synchronized); balance and equity say "No broker snapshot" until one exists.
+
+Tests after the filter: unit 189, database 126, typecheck and lint; the personal browser spec also checks Real by default, the Demo and All
+notices, the account notice and "No broker snapshot".
+
+Limitations: no MT5 synchronization exists, so no balance, equity or snapshot is shown for any saved account; the environment filter is not
+on Journal, Finances, Reports or strategy pages (they count real accounts, or the one account chosen); the choice is not remembered between
+visits.
+
 ## Exact next task
 
-P2D owner verification. P2E (financial ledger) only after the owner authorizes it.
+Owner's final verification of P2D and P2D-R on http://localhost:3000. P2E (financial ledger) only after the owner authorizes it.

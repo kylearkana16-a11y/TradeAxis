@@ -121,6 +121,35 @@ describe("accounts", () => {
     expect((await dal.listAccountData(viewer)).firms).toHaveLength(1);
   });
 
+  test("demo and Free Trial persist on the same row; reclassifying keeps the id, the firm and the manual connection", async () => {
+    const { viewer, workspace } = await newUser();
+    const { account } = await create(viewer);
+    expect(account).toMatchObject({ environment: "real", stage: null, connection: { method: "manual", status: "never", lastSuccessAt: null } });
+    const trial = values({ login: account.login, environment: "demo", stage: "Free Trial" });
+    const { account: after } = await dal.updateAccount(viewer, account.id, trial, firmKey(trial.providerName));
+    expect(after).toMatchObject({ id: account.id, propFirmId: account.propFirmId, environment: "demo", stage: "Free Trial", status: "Created" });
+    const [listed] = (await dal.listAccountData(viewer)).accounts;
+    expect(listed).toMatchObject({ id: account.id, environment: "demo", stage: "Free Trial", connection: { method: "manual", status: "never", lastSuccessAt: null } });
+    expect(await count("accounts", "workspace_id", workspace)).toBe(1);
+    expect(await count("account_connections", "account_id", account.id)).toBe(1);
+    expect(await count("account_snapshots", "account_id", account.id)).toBe(0);
+    const { rows } = await admin.query("SELECT changes FROM app.audit_events WHERE entity_id = $1 AND action = 'account.updated'", [account.id]);
+    expect(rows[0].changes.fields.sort()).toEqual(["environment", "stage"]);
+  });
+
+  test("the database refuses a Free Trial that is not a demo evaluation, and an unknown environment", async () => {
+    const { viewer } = await newUser();
+    const { account } = await create(viewer, values({ environment: "demo", stage: "Free Trial" }));
+    const bad = [
+      ["environment = 'real'", "accounts_stage_check"],
+      ["type = 'Prop Funded'", "accounts_stage_check"],
+      ["environment = 'paper'", "accounts_environment_check"],
+    ];
+    for (const [set, constraint] of bad) {
+      await expect(admin.query(`UPDATE app.accounts SET ${set} WHERE id = $1`, [account.id])).rejects.toMatchObject({ constraint });
+    }
+  });
+
   test("archive and restore keep the account, its firm and its records", async () => {
     const { viewer, workspace } = await newUser();
     const { account } = await create(viewer);

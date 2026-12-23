@@ -102,6 +102,10 @@ model Account {
   server         String             @db.Text
   serverKey      String             @map("server_key") @db.Text
   platform       String             @default("MT5") @db.Text
+  /// "real" or "demo". Demo results stay out of real portfolio totals.
+  environment    String             @default("real") @db.Text
+  /// Evaluation stage: "Free Trial" (a demo Prop Evaluation) or null.
+  stage          String?            @db.Text
   openedOn       DateTime?          @map("opened_on") @db.Date
   openingBalance Decimal?           @map("opening_balance") @db.Decimal(20, 2)
   archivedAt     DateTime?          @map("archived_at") @db.Timestamptz(6)

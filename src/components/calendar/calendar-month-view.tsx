@@ -21,6 +21,7 @@ import { financialSummary } from "@/lib/finance/summary";
 import { formatDuration, formatGain, formatPercent, formatUsd, plural, toneOf } from "@/lib/format";
 import { safeReturnPath } from "@/state/use-open";
 import { usePathValue, useQueryState } from "@/state/use-query-state";
+import { useUi } from "@/state/ui-store";
 import { useTaggedWorkspace } from "@/state/workspace-store";
 import { ActivityCalendar, CalendarModeButtons } from "./activity-calendar";
 
@@ -30,6 +31,7 @@ const longest = (streak: Streak | null, noun: string) => (streak ? plural(streak
 export function CalendarMonthView({ month: requestedMonth }: { month: string }) {
   const [id, setMonth] = usePathValue(requestedMonth, parseMonth);
   const [params] = useQueryState();
+  const { environment } = useUi("environment");
   const { workspace, strategy, strategyId } = useTaggedWorkspace(params.get("strategy"));
   const { accounts, strategies, hydrated } = workspace;
   const requested = params.get("scope") ?? "all";
@@ -39,7 +41,7 @@ export function CalendarMonthView({ month: requestedMonth }: { month: string }) 
   const scope = known ? requested : "all";
   const { year, month } = parseMonth(id)!;
   const range = monthRange(id);
-  const analysis = analyze(workspace, { scope, strategyId, ...range });
+  const analysis = analyze(workspace, { scope, strategyId, environment, ...range });
   const { trades, stats, returns, unavailable } = analysis;
   const cash = inRange(cashInScope(workspace.cash, accounts, scope), range);
   const summary = financialSummary(cash);

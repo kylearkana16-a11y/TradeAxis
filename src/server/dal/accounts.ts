@@ -1,7 +1,7 @@
 import "server-only";
 import type { AccountValues, AccountRecord, FirmRecord, FirmValues } from "@/lib/accounts/account-input";
 import { initials } from "@/lib/accounts/manual-account";
-import type { AccountStatus, AccountType } from "@/lib/domain/types";
+import type { AccountConnectionState, AccountEnvironment, AccountStage, AccountStatus, AccountType } from "@/lib/domain/types";
 import type { Prisma } from "@/generated/prisma/client";
 import { type VerifiedClaims, withUser } from "@/server/db";
 
@@ -48,7 +48,9 @@ const ACCOUNT = {
   openingBalance: true,
   createdAt: true,
   archivedAt: true,
-  connection: { select: { method: true, status: true } },
+  environment: true,
+  stage: true,
+  connection: { select: { method: true, status: true, lastSuccessAt: true } },
 } as const satisfies Prisma.AccountSelect;
 
 const FIRM = { id: true, name: true, code: true } as const satisfies Prisma.PropFirmSelect;
@@ -78,7 +80,13 @@ function toRecord(row: AccountRow): AccountRecord {
     openingBalance: row.openingBalance?.toFixed(2) ?? null,
     createdOn: manilaDay(row.createdAt),
     archivedOn: row.archivedAt ? manilaDay(row.archivedAt) : null,
-    connection: row.connection,
+    environment: row.environment as AccountEnvironment,
+    stage: row.stage as AccountStage | null,
+    connection: row.connection && {
+      method: row.connection.method as AccountConnectionState["method"],
+      status: row.connection.status as AccountConnectionState["status"],
+      lastSuccessAt: row.connection.lastSuccessAt?.toISOString() ?? null,
+    },
   };
 }
 
@@ -154,6 +162,8 @@ export async function createAccount(viewer: VerifiedClaims, values: AccountValue
           serverKey: values.serverKey,
           openedOn: dateColumn(values.openedOn),
           openingBalance: values.openingBalance,
+          environment: values.environment,
+          stage: values.stage,
         },
         select: { id: true },
       });
@@ -194,6 +204,8 @@ export async function updateAccount(viewer: VerifiedClaims, id: string, values: 
         serverKey: values.serverKey,
         openedOn: dateColumn(values.openedOn),
         openingBalance: values.openingBalance,
+        environment: values.environment,
+        stage: values.stage,
       };
       const row = await db.account.update({ where: { id: before.id }, data, select: ACCOUNT });
       const after = toRecord(row);

@@ -78,6 +78,7 @@ Design, blockers and owner decisions: `docs/backend/implementation-plan.md`.
 | P2B.3 | Prisma schema, first migration, RLS, isolation tests, backup procedure | Complete; first migration applied to the official project on 2026-12-21 |
 | P2C | Authentication, protected routes, demo and personal mode | Complete; Gmail SMTP and the owner's real sign-in verified 2026-12-23 (P2C-R2) |
 | P2D | Accounts, prop firms and manual account connections saved on the server, with audit lines | Built and tested; awaiting the owner's verification |
+| P2D-R | Owner account verified; Demo/Real and Free Trial saved per account; connection status shown apart from lifecycle; demo results out of real totals; first backup and restore test | Migration applied and ACG account classified 2026-12-23; Real/Demo/All filter; awaiting the owner's final verification |
 | P2E | Persistent financial ledger: fees, deposits, withdrawals, payouts, settlements (named by the owner in the P2D instruction) | Not started |
 | Later | Trades, strategies, goals and journal on the server; private file storage | Not started; order set by the owner |
 | P2F | Performance with large workspaces | Not started |
