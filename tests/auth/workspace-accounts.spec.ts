@@ -82,8 +82,19 @@ test("a demo Free Trial account is saved with its firm, takes no fee or deposit,
   await expect(row.getByText("Created", { exact: true })).toBeVisible();
   await expect(row.getByText("Manual / Not connected")).toBeVisible();
   await expect(page.locator(".footer")).toHaveCount(1);
+  // Overview starts at Real: the demo account is not offered until Demo or All is chosen, and nothing simulated is shown.
+  await open(page, "/");
+  await expect(page.getByLabel("Overview environment")).toHaveValue("real");
+  await expect(page.getByLabel("Overview account").locator("option", { hasText: LABEL })).toHaveCount(0);
+  await expect(page.getByText("Simulated results")).toHaveCount(0);
+  await page.getByLabel("Overview environment").selectOption("demo");
+  await expect(page.getByLabel("Overview account").locator("option", { hasText: `${LABEL} · Demo` })).toHaveCount(1);
+  await expect(page.getByText("Simulated results", { exact: true })).toBeVisible();
+  await page.getByLabel("Overview environment").selectOption("all");
+  await expect(page.getByText("Real and simulated results", { exact: true })).toBeVisible();
+  await page.getByLabel("Overview environment").selectOption("real");
+
   const selectors: [string, string][] = [
-    ["/", "Overview account"],
     ["/calendar", "Calendar account scope"],
     ["/journal", "Account filter"],
     ["/analytics", "Account filter"],
@@ -123,6 +134,10 @@ test("an edit keeps the account's address, and it persists after signing out and
   await expect(page.getByRole("heading", { level: 1 })).toContainText(RENAMED);
   // Demo and Free Trial survive the edit, the reload and the new session.
   await expect(page.locator(".account-meta").getByText("Demo", { exact: true })).toBeVisible();
+  // The real connection state, never the sample-data notice, and no balance presented as synchronized.
+  await expect(page.getByText("Sample account data")).toHaveCount(0);
+  await expect(page.getByRole("main").getByText("Manual / Not connected").first()).toBeVisible();
+  await expect(page.getByText("No broker snapshot").first()).toBeVisible();
   await open(page, "/accounts");
   await page.getByRole("button", { name: `Edit ${RENAMED}` }).click();
   await expect(page.getByLabel("Stage", { exact: true })).toHaveValue("Free Trial");

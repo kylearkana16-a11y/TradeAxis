@@ -2,6 +2,8 @@ export type AccountType = "Prop Funded" | "Prop Evaluation" | "Personal Live";
 export type AccountStatus = "Active" | "Breached" | "Created";
 export type AccountEnvironment = "real" | "demo";
 export type AccountStage = "Free Trial";
+/** Environment filter of trading views. "real" is the default; cash flow always counts real accounts only. */
+export type EnvironmentScope = "real" | "demo" | "all";
 
 /** Broker connection of a saved account. Separate from the lifecycle status; set only by the server. */
 export interface AccountConnectionState {

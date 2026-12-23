@@ -1,6 +1,6 @@
-import { isActive, type Account, type AccountScope, type CashRecord, type Trade } from "@/lib/domain/types";
+import { isActive, type Account, type AccountScope, type EnvironmentScope, type CashRecord, type Trade } from "@/lib/domain/types";
 import { BASE_CURRENCY } from "@/lib/finance/cash";
-import { accountsInScope } from "@/lib/finance/scope";
+import { accountsInScope, mixesEnvironments } from "@/lib/finance/scope";
 import { tradeStats } from "@/lib/finance/trading";
 import { inRange, pnlDrawdown, portfolioReturns, type DateRange } from "./returns";
 import { sessionOf, type SessionKey } from "./sessions";
@@ -12,6 +12,8 @@ export const UNASSIGNED = "unassigned";
 export interface AnalyticsQuery extends DateRange {
   /** "all", "prop", "live" or an account id. */
   scope?: AccountScope;
+  /** Environment of a group scope; real by default. */
+  environment?: EnvironmentScope;
   firm?: string;
   lifecycle?: "all" | "active" | "archived";
   currency?: string;
@@ -25,9 +27,9 @@ export interface AnalyticsQuery extends DateRange {
 
 const matches = (filter: string | undefined, value: string) => !filter || filter === "all" || filter === value;
 
-export const queryAccounts = (accounts: readonly Account[], { scope = "all", firm, lifecycle, currency }: AnalyticsQuery): Account[] =>
+export const queryAccounts = (accounts: readonly Account[], { scope = "all", environment, firm, lifecycle, currency }: AnalyticsQuery): Account[] =>
   matches(currency, BASE_CURRENCY)
-    ? accountsInScope(accounts, scope).filter((a) => matches(firm, a.name) && matches(lifecycle, isActive(a) ? "active" : "archived"))
+    ? accountsInScope(accounts, scope, environment).filter((a) => matches(firm, a.name) && matches(lifecycle, isActive(a) ? "active" : "archived"))
     : [];
 
 export function queryTrades(data: { accounts: readonly Account[]; trades: readonly Trade[] }, query: AnalyticsQuery): Trade[] {
@@ -61,14 +63,25 @@ export function analyze(data: { accounts: readonly Account[]; trades: readonly T
   const trades = queryTrades(data, query);
   const single = accounts.length === 1 ? accounts[0] : null;
   const split = splitsTrades(query);
-  const returns = split ? null : portfolioReturns(accounts, data, query);
+  // Demo and real capital are never combined: mixed accounts keep their P&L but have no portfolio returns.
+  const mixed = mixesEnvironments(accounts);
+  const returns = split || mixed ? null : portfolioReturns(accounts, data, query);
   return {
     accounts,
     trades,
     stats: tradeStats(trades),
     account: single,
     returns,
-    unavailable: returns ? null : split ? ("tradeFilter" as const) : accounts.length ? ("noBase" as const) : ("noTrades" as const),
+    mixed,
+    unavailable: returns
+      ? null
+      : split
+        ? ("tradeFilter" as const)
+        : mixed
+          ? ("mixedEnvironments" as const)
+          : accounts.length
+            ? ("noBase" as const)
+            : ("noTrades" as const),
     pnlDrawdown: trades.length ? pnlDrawdown(trades) : null,
     recoveryFactor: recoveryFactor(trades),
   };

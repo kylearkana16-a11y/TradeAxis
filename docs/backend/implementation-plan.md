@@ -76,6 +76,7 @@ databases.
 | Schema, isolation and rule tests | 105 passed locally; CI runs them on Supabase's PostgreSQL |
 | Rest of the preflight on the official project | Done, 2026-12-21 |
 | Migration of the official project | Applied, 2026-12-21. Tables, keys, checks, indexes, policies and grants match the migration; all tables are empty |
+| Second migration `20261223000000_account_environment` | Applied 2026-12-23 with the owner's approval (P2D-R, below) |
 | Login for `tradeaxis_app` | Done, 2026-12-21. Verified through the transaction pooler: no superuser, no BYPASSRLS, no schema changes, no memberships, certificate and host name checked |
 | Registration | Closed on the official project, 2026-12-21; a test registration was refused |
 | Owner account and real email | Verified 2026-12-23: Gmail delivery, recovery, password, sign-in, persistence and sign-out (owner's 10 tests; Auth records below) |
@@ -216,10 +217,36 @@ refuses a real Free Trial, a funded Free Trial and an unknown environment). The 
 is refused), checks the badge, "Manual / Not connected", the single footer, every selector, the edit form and persistence after signing out
 and in.
 
-Open, needs the owner: approval to apply the migration to the official project; then classify the ACG account as Demo / Free Trial (same id,
-one audit line) and the owner's acceptance.
+Applied 2026-12-23 with the owner's approval:
+
+- Preflight: CI green on PR #14; migration file SHA-256 `61b295f63e5a241d060e075c4c2de29bdfea8eebd6553881c9641040984c1b95`, the
+  checksum Prisma recorded; rehearsal on a restored copy of the real data passed; fresh backup taken and restore-tested (`operations.md`);
+  `db:status` showed the official project's session pooler and exactly this pending migration.
+- After `db:deploy`: history holds both migrations, none rolled back; `environment` text not null default 'real', `stage` text null;
+  `accounts_environment_check` and `accounts_stage_check` present and validated; 22 tables, all with RLS; 84 policies; no browser grant;
+  `tradeaxis_app` neither superuser nor bypassing RLS; every row and id unchanged (1 workspace, 1 firm, 1 account, 1 connection).
+- Classification: one transaction as `tradeaxis_app` under RLS with the owner's claims, matched on id, workspace, firm, login 3145096,
+  Prop Evaluation, real and no stage; exactly one row changed to demo / Free Trial; one audit line `account.updated`, fields
+  `environment`, `stage`, source "P2D-R owner-authorized classification". Id, owner, workspace, firm, MT5, server, size, status and the two
+  earlier audit lines are unchanged. Paid evaluations stay Real Prop Evaluations; a real classification never makes firm capital owned.
+
+Environment filter (`EnvironmentSelect`, UI state `environment`, Real on every visit; shown only when a demo account exists): Real, Demo or
+Real and demo, on Overview, Calendar and Analytics, independent of the finance type, account, period and strategy filters. One rule,
+`accountsInScope(accounts, scope, environment)`, feeds Overview, Analytics, the monthly chart, the calendars and period performance. An account
+chosen on its own always shows its own results. Cash flow, payouts and financial ROI count real accounts only, whatever the filter
+(`cashInScope`, Analytics cash). With both environments, P&L is combined but labelled "Real and simulated results", and balance, growth,
+drawdown and returns are unavailable (`UNAVAILABLE.mixedEnvironments`), so demo capital is never added to real capital.
+
+Account page in a personal workspace: the sample-data notice is replaced by the real connection state ("Manual / Not connected", nothing
+synchronized); balance and equity say "No broker snapshot" until one exists.
+
+Tests after the filter: unit 189, database 126, typecheck and lint; the personal browser spec also checks Real by default, the Demo and All
+notices, the account notice and "No broker snapshot".
+
+Limitations: no MT5 synchronization exists, so no balance, equity or snapshot is shown for any saved account; the environment filter is not
+on Journal, Finances, Reports or strategy pages (they count real accounts, or the one account chosen); the choice is not remembered between
+visits.
 
 ## Exact next task
 
-P2D-R: owner's approval of the remote migration, then the classification and the owner's acceptance of P2D and P2D-R. P2E (financial
-ledger) only after the owner authorizes it.
+Owner's final verification of P2D and P2D-R on http://localhost:3000. P2E (financial ledger) only after the owner authorizes it.

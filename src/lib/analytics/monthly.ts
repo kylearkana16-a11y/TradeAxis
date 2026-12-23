@@ -1,8 +1,8 @@
 import { DEMO_TODAY, isoDate, monthLayout, monthName } from "@/lib/dates";
-import { isLive, type Account, type AccountScope, type CashRecord, type Trade } from "@/lib/domain/types";
+import { isLive, type Account, type AccountScope, type EnvironmentScope, type CashRecord, type Trade } from "@/lib/domain/types";
 import { currencyOf, BASE_CURRENCY } from "@/lib/finance/cash";
 import { cashFlowNet, cashFlowOf, type FinanceType } from "@/lib/finance/overview";
-import { accountsInScope, cashInScope } from "@/lib/finance/scope";
+import { accountsInScope, cashInScope, mixesEnvironments } from "@/lib/finance/scope";
 import { financialSummary } from "@/lib/finance/summary";
 import { UNAVAILABLE } from "./availability";
 import { tradeStats } from "@/lib/finance/trading";
@@ -39,6 +39,8 @@ interface MonthlyInput {
   trades: readonly Trade[];
   cash: readonly CashRecord[];
   scope: AccountScope;
+  /** Environment of a group scope, real by default. Cash metrics always count real accounts only. */
+  environment?: EnvironmentScope;
   /** Decides what "cash flow" means, as on the Overview cards. */
   type: FinanceType;
   /** "all", "unassigned" or a strategy id. */
@@ -77,7 +79,7 @@ type MonthReader = (range: { from: string; to: string }) => number | null;
 
 /** Collects the records in scope once, then reads the metric month by month. */
 function monthlyReader(metric: MonthlyMetric, input: MonthlyInput, today: string): MonthReader {
-  const { accounts, scope, type, strategyId } = input;
+  const { accounts, scope, type, strategyId, environment } = input;
   const split = splitsStrategy(input);
   if (CASH_METRICS.includes(metric)) {
     if (split) return () => null;
@@ -89,17 +91,19 @@ function monthlyReader(metric: MonthlyMetric, input: MonthlyInput, today: string
       return cashFlowNet(type, records);
     };
   }
-  const shown = accountsInScope(accounts, scope);
+  const shown = accountsInScope(accounts, scope, environment);
+  // Demo and real capital are never combined.
+  const mixed = mixesEnvironments(shown);
   if (metric === "balance") {
-    const balance = split ? null : portfolioBalance(shown, input);
+    const balance = split || mixed ? null : portfolioBalance(shown, input);
     // The current month shows the balance so far.
     return ({ to }) => balance?.on(to < today ? to : today) ?? null;
   }
   if (metric === "gain") {
-    const returns = split ? null : portfolioDailyReturns(shown, input);
+    const returns = split || mixed ? null : portfolioDailyReturns(shown, input);
     return (range) => returns && gainOf(inRange(returns, range));
   }
-  const trades = queryTrades(input, { scope, strategyId });
+  const trades = queryTrades(input, { scope, strategyId, environment });
   return (range) => {
     const stats = tradeStats(inRange(trades, range));
     if (!stats.count) return null;
@@ -109,12 +113,13 @@ function monthlyReader(metric: MonthlyMetric, input: MonthlyInput, today: string
 
 /** Why a whole year has no value, when records exist but do not support the metric. */
 export function monthlyGap(metric: MonthlyMetric, input: MonthlyInput): string {
-  const { accounts, scope, type } = input;
+  const { accounts, scope, type, environment } = input;
   if (splitsStrategy(input)) {
     if (CASH_METRICS.includes(metric)) return UNAVAILABLE.cashSplit;
     if (metric === "gain" || metric === "balance") return UNAVAILABLE.tradeFilter;
   }
-  const shown = accountsInScope(accounts, scope);
+  const shown = accountsInScope(accounts, scope, environment);
+  if ((metric === "gain" || metric === "balance") && mixesEnvironments(shown)) return UNAVAILABLE.mixedEnvironments;
   if (metric === "margin") return type === "live" || (shown.length && shown.every(isLive)) ? UNAVAILABLE.marginLive : "No payout received in this year.";
   if (CASH_METRICS.includes(metric)) return "No settled records in this year.";
   if (metric === "gain" && shown.length && !portfolioDailyReturns(shown, input)) return UNAVAILABLE.noBase;

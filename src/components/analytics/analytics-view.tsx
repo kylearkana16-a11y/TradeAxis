@@ -5,7 +5,9 @@ import { CashBarChart } from "@/components/charts/cash-bar-chart";
 import { ChartPanel, LegendItem } from "@/components/charts/chart-panel";
 import { UsdAreaChart } from "@/components/charts/area-chart";
 import { OutcomeBar } from "@/components/charts/outcome-bar";
-import { PageFilters } from "@/components/common/filters";
+import { EnvironmentSelect, PageFilters } from "@/components/common/filters";
+import { SimulatedNotice } from "@/components/common/simulated-notice";
+import { isDemo } from "@/lib/accounts/environment";
 import { TradingMetrics } from "@/components/common/metrics";
 import { PerformanceTable } from "@/components/common/performance-table";
 import { PeriodPerformance } from "@/components/common/period-performance";
@@ -52,18 +54,19 @@ const TAB_IDS = TABS.map(([id]) => id);
 const NO_TRADES = "No matching trades.";
 
 export function AnalyticsView() {
-  const { period, accountFilter, analyticsInstrument, analyticsStrategy } = useUi("period", "accountFilter", "analyticsInstrument", "analyticsStrategy");
+  const { period, accountFilter, analyticsInstrument, analyticsStrategy, environment } = useUi("period", "accountFilter", "analyticsInstrument", "analyticsStrategy", "environment");
   const workspace = useWorkspace();
   const data = analyticsData(workspace, {
     period,
     accountId: accountFilter,
     instrument: analyticsInstrument,
     strategyId: analyticsStrategy,
+    environment,
   });
   const { stats, prop, trades } = data;
   const [params, updateParams] = useQueryState();
   const tab = oneOf(params.get("tab"), TAB_IDS, "summary");
-  const query = { scope: accountFilter, instrument: analyticsInstrument, strategyId: analyticsStrategy };
+  const query = { scope: accountFilter, instrument: analyticsInstrument, strategyId: analyticsStrategy, environment };
   const tradeFiltered = analyticsInstrument !== "all" || analyticsStrategy !== "all";
   const range = periodRange(period);
   const analysis = analyze(workspace, { ...query, ...range });
@@ -146,6 +149,7 @@ export function AnalyticsView() {
         description="Compare realized results by strategy and account."
         actions={
           <PageFilters trades={trades}>
+            <EnvironmentSelect />
             <NativeSelect
               aria-label="Instrument filter"
               value={analyticsInstrument}
@@ -165,6 +169,7 @@ export function AnalyticsView() {
           </PageFilters>
         }
       />
+      <SimulatedNotice simulated={analysis.accounts.some(isDemo)} mixed={analysis.mixed} />
       <TradingMetrics stats={stats} dashWhenEmpty={false} />
       <Tabs label="Analytics sections" variant="underline" items={TABS} value={tab} onChange={(next: Tab) => updateParams({ tab: next === "summary" ? null : next })} />
       {tab === "summary" && summary}

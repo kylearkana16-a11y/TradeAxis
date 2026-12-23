@@ -3,6 +3,7 @@ import { parseAccountFields, toAccount, type AccountRecord } from "@/lib/account
 import { buildAccountEdit } from "@/lib/accounts/edit-account";
 import { connectionLabel, fromStageChoice, isDemo, stageChoiceOf } from "@/lib/accounts/environment";
 import { buildManualAccount } from "@/lib/accounts/manual-account";
+import { UNAVAILABLE } from "@/lib/analytics/availability";
 import { monthlyValues } from "@/lib/analytics/monthly";
 import type { Account } from "@/lib/domain/types";
 import { accountChoices, accountsInScope, cashInScope } from "@/lib/finance/scope";
@@ -101,15 +102,56 @@ describe("demo results stay out of real portfolio totals", () => {
       expect(real.stats.net).toBe(expected.stats.net);
       expect(real.stats.count).toBe(expected.stats.count);
       expect(real.summary.net).toBe(expected.summary.net);
-      expect(real.choices.some((a) => a.id === demoId)).toBe(true);
+      // The Real view offers real accounts only; the demo account is chosen under Demo.
+      expect(real.choices.some((a) => a.id === demoId)).toBe(false);
       const month = (data: { accounts: readonly Account[] }) => monthlyValues("net", 2026, { ...data, trades, cash, scope: type, type })[11].value;
       expect(month({ accounts })).toBe(month(withoutDemo));
     }
   });
 
   test("the demo account on its own shows its own results", () => {
-    const own = overviewData({ accounts, trades, cash, period: "all", type: "prop", accountId: demoId });
+    const own = overviewData({ accounts, trades, cash, period: "all", type: "prop", accountId: demoId, environment: "demo" });
     expect(own.selected).toBe(demoId);
     expect(own.stats.count).toBe(trades.filter((t) => t.account === demoId).length);
+  });
+});
+
+describe("environment filter: Real (default), Demo, All", () => {
+  const demoId = fixtureAccounts[1].id;
+  const accounts = fixtureAccounts.map((a) => (a.id === demoId ? { ...a, environment: "demo" as const } : a));
+  const demoTrades = trades.filter((t) => t.account === demoId);
+  const base = { accounts, trades, cash, period: "all" as const, accountId: "all", type: "all" as const };
+
+  test("Real excludes demo, Demo shows only demo, All has both", () => {
+    const real = overviewData(base);
+    const demo = overviewData({ ...base, environment: "demo" });
+    const all = overviewData({ ...base, environment: "all" });
+    expect(real.stats.count + demo.stats.count).toBe(all.stats.count);
+    expect(demo.stats.count).toBe(demoTrades.length);
+    expect(demo.choices.map((a) => a.id)).toEqual([demoId]);
+    expect(real.choices.some(isDemo)).toBe(false);
+    expect(all.choices).toHaveLength(accounts.length);
+    expect([real.simulated, demo.simulated, all.simulated]).toEqual([false, true, true]);
+    expect([real.mixed, demo.mixed, all.mixed]).toEqual([false, false, true]);
+  });
+
+  test("virtual capital never enters real cash, whatever the environment", () => {
+    const real = overviewData(base);
+    for (const environment of ["demo", "all"] as const) {
+      const other = overviewData({ ...base, environment });
+      expect(other.summary).toEqual(real.summary);
+      expect(other.cash).toEqual(real.cash);
+    }
+  });
+
+  test("All never combines demo and real capital: returns and balance are unavailable, P&L is not", () => {
+    const all = overviewData({ ...base, environment: "all" });
+    expect(all.chart("growth").value).toBeNull();
+    expect(all.chart("balance").value).toBeNull();
+    expect(all.chart("balance").unavailable).toBe(UNAVAILABLE.mixedEnvironments);
+    expect(all.chart("growth").unavailable).toBe(UNAVAILABLE.mixedEnvironments);
+    const input = { accounts, trades, cash, scope: "all", type: "all" as const, environment: "all" as const };
+    expect(monthlyValues("gain", 2026, input).every((m) => m.value === null)).toBe(true);
+    expect(monthlyValues("net", 2026, input)[11].value).toBe(monthlyValues("net", 2026, { ...input, environment: "real" })[11].value! + (monthlyValues("net", 2026, { ...input, environment: "demo" })[11].value ?? 0));
   });
 });

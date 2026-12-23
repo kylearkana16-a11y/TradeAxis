@@ -3,6 +3,7 @@ export const UNAVAILABLE = {
   noBase: "Needs a balance snapshot or opening balance (live), or a nominal allocation (prop).",
   noBalance: "Needs a balance snapshot or an opening balance.",
   noTrades: "No closed trades in this selection.",
+  mixedEnvironments: "Demo and real capital are never combined. Choose Real or Demo for balances and returns.",
   tradeFilter: "Account returns are not split by instrument, strategy or other trade filters.",
   equity: "Needs recorded equity snapshots from a broker connection.",
   margin: "Needs recorded margin snapshots from a broker connection.",

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Glyph } from "@/components/ui/glyph";
 import { NativeSelect, type SelectOption } from "@/components/ui/native-select";
 import { isDemo } from "@/lib/accounts/environment";
-import type { Account, Period, Trade } from "@/lib/domain/types";
+import type { Account, EnvironmentScope, Period, Trade } from "@/lib/domain/types";
 import { downloadText, toCsv } from "@/lib/files";
 import { strategyName } from "@/lib/finance/attribution";
 import { setUi, useUi } from "@/state/ui-store";
@@ -20,6 +20,23 @@ const PERIODS: SelectOption[] = [
 export function PeriodSelect({ label }: { label: string }) {
   const { period } = useUi("period");
   return <NativeSelect aria-label={label} value={period} options={PERIODS} onValueChange={(v) => setUi({ period: v as Period })} />;
+}
+
+const ENVIRONMENT_OPTIONS: SelectOption[] = [
+  { value: "real", label: "Real accounts" },
+  { value: "demo", label: "Demo accounts" },
+  { value: "all", label: "Real and demo" },
+];
+
+/**
+ * Real (default), Demo or All for trading figures, independent of the finance type, account, period and strategy filters. Shown only
+ * when the workspace has a demo account. Cash flow, payouts and financial ROI always count real accounts only.
+ */
+export function EnvironmentSelect({ label = "Environment" }: { label?: string }) {
+  const { environment } = useUi("environment");
+  const { accounts } = useWorkspace();
+  if (!accounts.some(isDemo)) return null;
+  return <NativeSelect aria-label={label} value={environment} options={ENVIRONMENT_OPTIONS} onValueChange={(v) => setUi({ environment: v as EnvironmentScope })} />;
 }
 
 /** Account name in a filter. Archived accounts stay selectable there, so their history can be reviewed. */

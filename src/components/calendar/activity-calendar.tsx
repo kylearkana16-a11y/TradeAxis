@@ -11,7 +11,7 @@ import { portfolioDailyReturns } from "@/lib/analytics/returns";
 import { isLive, type AccountScope } from "@/lib/domain/types";
 import { activityFor, type Activity } from "@/lib/finance/activity";
 import { cashFlowNet, type FinanceType } from "@/lib/finance/overview";
-import { accountsInScope, scopeLabel } from "@/lib/finance/scope";
+import { accountsInScope, mixesEnvironments, scopeLabel } from "@/lib/finance/scope";
 import { formatUsd, toneOf } from "@/lib/format";
 import { moveMonth, setUi, useUi, type CalendarMode } from "@/state/ui-store";
 import { useOpen } from "@/state/use-open";
@@ -54,7 +54,7 @@ interface ActivityCalendarProps {
 
 /** Trading and cash activity of the accounts in scope. */
 export const ActivityCalendar = memo(function ActivityCalendar({ scope, type, showScopeFilter, strategyId = "all", visible }: ActivityCalendarProps) {
-  const { calendarMode: mode, resultDisplay: display, ...shared } = useUi("calendarMode", "resultDisplay", "year", "month");
+  const { calendarMode: mode, resultDisplay: display, environment, ...shared } = useUi("calendarMode", "resultDisplay", "environment", "year", "month");
   const { year, month } = visible ?? shared;
   const records = useWorkspace();
   const split = strategyId !== "all";
@@ -66,9 +66,13 @@ export const ActivityCalendar = memo(function ActivityCalendar({ scope, type, sh
   const scopeName = scopeLabel(workspace.accounts, scope);
   const weeks = monthWeeks(year, month);
   const range = { from: weeks[0].from, to: weeks[weeks.length - 1].to };
-  const monthActivity = activityFor(range, scope, workspace);
+  const monthActivity = activityFor(range, scope, workspace, environment);
   const { accounts, trades, cash: ledger } = workspace;
-  const returns = useMemo(() => (split ? null : portfolioDailyReturns(accountsInScope(accounts, scope), { trades, cash: ledger })), [split, accounts, trades, ledger, scope]);
+  const returns = useMemo(() => {
+    const shown = accountsInScope(accounts, scope, environment);
+    // Demo and real capital are never combined.
+    return split || mixesEnvironments(shown) ? null : portfolioDailyReturns(shown, { trades, cash: ledger });
+  }, [split, accounts, trades, ledger, scope, environment]);
   const totals = monthTotals(monthActivity.trades, returns, range);
   const noGain = returns ? null : UNAVAILABLE[split ? "tradeFilter" : "noBase"];
   const trading = mode !== "cash";
@@ -129,14 +133,14 @@ export const ActivityCalendar = memo(function ActivityCalendar({ scope, type, sh
       }
       note={trading ? displayNote(totals, display, noGain) : null}
       renderWeek={(week) => {
-        const activity = activityFor(week, scope, workspace);
+        const activity = activityFor(week, scope, workspace, environment);
         const result = spanResult(activity.trades, returns, week);
         return cell(activity, result, "no activity", true);
       }}
       onOpenDay={(date) => open.day(date, scope, strategyId)}
       dayIntent={(date) => open.intent.day(date, scope, strategyId)}
       renderDay={(date) => {
-        const activity = activityFor(date, scope, workspace);
+        const activity = activityFor(date, scope, workspace, environment);
         const day = cell(activity, spanResult(activity.trades, returns, { from: date, to: date }), "");
         return { ...day, label: `View ${date} details for ${scopeName}${day.label && `: ${day.label}`}` };
       }}
