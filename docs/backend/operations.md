@@ -18,6 +18,8 @@ Copy `.env.example` to `.env.local` (ignored by Git) and fill in the values from
 The migration creates `tradeaxis_app` without a login. `npm run db:app-role` gives it a random password, sends the server only its SCRAM
 verifier and writes `DATABASE_URL` to `.env.local`. Run it again to rotate the password, then restart the app.
 
+`npm run env:check` shows which settings are present without their secret values; use it instead of opening or searching `.env.local`.
+
 The app requires `sslmode=verify-full`: it checks the certificate against Supabase's CA (`src/server/supabase-ca.ts`, valid until 2031-04-26)
 and the host name. `DIRECT_URL` for the Prisma CLI only encrypts (`sslmode=require`).
 

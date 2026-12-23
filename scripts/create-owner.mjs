@@ -4,6 +4,11 @@
 import { createInterface } from "node:readline/promises";
 import { createClient } from "@supabase/supabase-js";
 import { loadLocalEnv, saveLocalEnv } from "./local-env.mjs";
+import { exitWithRedactedError } from "./redact.mjs";
+
+// Any failure prints a masked message only, never the raw error (it could hold the service role key).
+process.on("uncaughtException", exitWithRedactedError);
+process.on("unhandledRejection", exitWithRedactedError);
 
 loadLocalEnv();
 const { NEXT_PUBLIC_SUPABASE_URL: url, SUPABASE_SERVICE_ROLE_KEY: key } = process.env;

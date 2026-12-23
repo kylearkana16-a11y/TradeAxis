@@ -179,7 +179,8 @@ V13 stays in docs/design for phases not yet modernized.
   No separate or paid development project is required. Staging and production may be split later.
 - Only reviewed, non-destructive migrations reach it. Never reset, truncate, `db push` or drop there.
   The earlier project is retired: never inspect, link or query it.
-- Never expose credentials or secrets.
+- Never expose credentials or secrets. Inspect `.env.local` only with `npm run env:check`; never grep, cat, cut or print its lines,
+  and never display a complete connection string (P2G-R-S, docs/backend/security.md).
 - Never use real financial records as test fixtures.
 - No fake production authentication.
 - No database or migration changes without authorization.
