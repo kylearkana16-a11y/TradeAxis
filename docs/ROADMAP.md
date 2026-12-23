@@ -82,12 +82,13 @@ Design, blockers and owner decisions: `docs/backend/implementation-plan.md`.
 | P2E | Persistent financial ledger: fees, deposits, withdrawals, payouts, settlements, general expenses, initial account fee and deposit | Complete: accepted by the owner with P2E-R, 2026-12-23 (PR #16, main `f1c7cc0`; no migration) (P2E_FINANCIAL_LEDGER_PERSISTENCE_COMPLETE) |
 | P2E-R | Actual-finance-only account selectors (no Demo); account-specific form and its empty state; optional Deductibility Review | Complete: accepted by the owner 2026-12-23 (PR #17, main `59fd713`; no migration) |
 | Removed | Dedicated Paid Prep Expense category | Cancelled by the owner 2026-12-23; existing categories unchanged |
-| P2E.1 | Partial payout settlement, multiple receipt transactions, remaining outstanding amounts, settlement reversal with reasons and audit history, reconciliation safeguards, partial deductible amounts | Built 2026-12-23 on `feat/p2e1-advanced-financial-ledger`; migration `20261223100000_partial_payout_settlement` awaits owner approval before it is applied or merged |
+| P2E.1 | Partial payout settlement, multiple receipt transactions, remaining outstanding amounts, settlement reversal with reasons and audit history, reconciliation safeguards, partial deductible amounts | Complete: migration `20261223100000_partial_payout_settlement` applied 2026-12-23 (owner-approved, checksum `41610404`, backup restore-tested, data unchanged); PR #19, main `f9e8003`; accepted by the owner 2026-12-23 (P2E1_ADVANCED_FINANCIAL_LEDGER_COMPLETE) |
 | P2F | Performance with large workspaces | Not started |
 | P2G-R | Multi-currency: original currency kept, historical exchange rate per transaction, manual rate entry first, no paid rate API at first | Not started |
 | P2H | Private file attachments: financial receipts, invoices, payout confirmations, deposit and withdrawal proofs, journal screenshots, certificates, profile photos | Not started |
 | P2I | MT5 CSV import and trade correction history | Not started |
 | P2J | Read-only automatic MT5 synchronization: account snapshots, trading history, duplicate prevention, connection status and last synchronized time | Not started |
+| P2K | Security review. Open item from P2E.1: `tradeaxis_app` still holds table-wide UPDATE on `app.ledger_entries` (every column, including `id`, `workspace_id`, `created_at`); row level security keeps writes inside the user's own workspace, but the grant should be narrowed to the editable columns | Not started |
 | Later | Trades, strategies, goals and journal on the server; production readiness and deployment | Not started; order set by the owner |
 
 ## Deferred to the backend phases

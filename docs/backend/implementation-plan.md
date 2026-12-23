@@ -345,7 +345,17 @@ over-payment refusal, recording-error and returned-money reversal (demo), two-pa
 Limits: a receipt is reversed whole, not in part; an error-reversed linked receipt cannot be linked again to another request; editing the
 requested amount after a receipt is refused (reconciliation of a changed request is a later task); payouts stay USD per account.
 
+Release, 2026-12-23: owner approved the migration. Pre-checks passed (official project, checksum `41610404`, only this migration
+pending, 8/8 CI on `900a21c`); fresh backup `tradeaxis-{app,auth}-2026-12-23-pre-p2e1-apply.dump` (outside Git) restored locally without
+error. Applied with `prisma migrate deploy`; every app table count unchanged, no financial entries added, ACG account still Demo / Free
+Trial, RLS on all 22 tables, `tradeaxis_app` not superuser and without BYPASSRLS, receipt amount update refused, reversal columns
+updatable. PR #19 merged, main `f9e8003`; personal build on localhost:3000. Owner acceptance passed 2026-12-23 on an isolated demo
+preview ($2,500 requested, $1,500 + $1,000 received, Fully Received, one reversal, overpayment and duplicate refused, $100 expense with
+$40 deductible). Status: P2E1_ADVANCED_FINANCIAL_LEDGER_COMPLETE.
+
+For P2K: `tradeaxis_app` keeps the pre-existing table-wide UPDATE on `app.ledger_entries` (all columns, including `id`, `workspace_id`,
+`created_at`). Not changed by P2E.1; RLS still confines writes to the user's workspace. Review and narrow it in P2K.
+
 ## Exact next task
 
-Owner approval of migration `20261223100000_partial_payout_settlement` on the official project, after the pre-migration backup and its
-restore test. Then apply, verify, merge PR, owner acceptance of P2E.1. P2F only after the owner approves it.
+None started. P2F (performance with large workspaces) begins only when the owner approves it.
