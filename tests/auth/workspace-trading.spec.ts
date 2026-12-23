@@ -106,6 +106,7 @@ test("journal notes persist after a reload and a new sign-in, and survive a trad
   await page.getByLabel("Date range").selectOption("all");
   await page.getByLabel("Trade strategy", { exact: true }).selectOption({ label: "SNR" });
   await page.getByRole("button", { name: /^Open journal for/ }).first().click();
+  await expect(page).toHaveURL(/\/journal\/[0-9a-f-]{36}/);
   const address = page.url();
   await page.getByLabel("Trade notes").fill("Clean break and retest");
   await page.getByLabel("Lessons & improvements").fill("Wait for the close");
