@@ -282,8 +282,8 @@ test("D, P: a receipt PDF is stored privately, viewed and downloaded intact; the
   const popup = page.waitForEvent("popup");
   await page.getByRole("button", { name: "View", exact: true }).first().click();
   const viewer = await popup;
-  await viewer.waitForLoadState();
-  expect(viewer.url()).toMatch(/\/storage\/v1\/object\/sign\/workspace-files\//);
+  // The tab opens blank at once (so pop-up blockers allow it), then moves to the short-lived address.
+  await viewer.waitForURL(/\/storage\/v1\/object\/sign\/workspace-files\//);
   await viewer.close();
   await page.getByRole("button", { name: "Cancel" }).click();
   expect(await money()).toEqual(before);
