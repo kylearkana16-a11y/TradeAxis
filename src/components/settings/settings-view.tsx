@@ -7,6 +7,7 @@ import { DetailPair, PageFooter, PageHeader, Tabs } from "@/components/common/pr
 import { ButtonLink } from "@/components/ui/button";
 import { toggleTheme, useUi } from "@/state/ui-store";
 import { oneOf, useQueryState } from "@/state/use-query-state";
+import { CurrencySettings } from "./currency-settings";
 import { ProfileSettings } from "./profile-settings";
 
 const TABS = [
@@ -47,10 +48,10 @@ export function SettingsView() {
 function WorkspacePreferences() {
   const { theme } = useUi("theme");
   return (
+    <>
     <Card className="panel info-card">
       <h2>Workspace</h2>
       <DetailPair label="Name" value="My Workspace" />
-      <DetailPair label="Reporting currency" value="USD" />
       <DetailPair label="Reporting timezone" value="Asia/Manila" />
       <div className="detail-pair">
         <span>Dark mode</span>
@@ -60,5 +61,7 @@ function WorkspacePreferences() {
         </label>
       </div>
     </Card>
+    <CurrencySettings />
+    </>
   );
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { SUPPORTED_CURRENCIES } from "@/lib/finance/currency";
+import { accountCurrency } from "@/lib/finance/fx";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, formText, TextField } from "@/components/ui/field";
@@ -63,6 +65,7 @@ export function AccountEditForm({ account, onClose }: { account: Account; onClos
           size: prop ? text("editSize") : "",
           openedOn: text("editOpenedOn"),
           openingBalance: text("editOpening"),
+          currency: text("editCurrency"),
         }),
       );
       setSaving(false);
@@ -107,10 +110,15 @@ export function AccountEditForm({ account, onClose }: { account: Account; onClos
           <TextField id="editLogin" label="MT5 account number" inputMode="numeric" defaultValue={account.login} required />
         </div>
         <TextField id="editServer" label="Exact broker server" defaultValue={account.server} required maxLength={120} />
+        {PERSONAL && (
+          <Field label="Account currency" htmlFor="editCurrency" help="Stays once the account has trades or financial records. The reporting currency never changes it.">
+            <NativeSelect id="editCurrency" name="editCurrency" defaultValue={accountCurrency(account)} options={toOptions(SUPPORTED_CURRENCIES)} />
+          </Field>
+        )}
         {prop && (
           <TextField
             id="editSize"
-            label="Nominal account size (USD)"
+            label={`Nominal account size (${accountCurrency(account)})`}
             inputMode="decimal"
             defaultValue={account.size ?? ""}
             required
@@ -121,7 +129,7 @@ export function AccountEditForm({ account, onClose }: { account: Account; onClos
           <TextField id="editOpenedOn" label="Opened on (optional)" type="date" defaultValue={account.openedOn ?? ""} />
           <TextField
             id="editOpening"
-            label="Opening balance (USD)"
+            label={`Opening balance (${accountCurrency(account)})`}
             inputMode="decimal"
             defaultValue={account.openingBalance?.toFixed(2) ?? ""}
             disabled={observed}

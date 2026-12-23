@@ -1,5 +1,5 @@
 import type { CashRecord, Trade } from "@/lib/domain/types";
-import { BASE_CURRENCY, currencyOf, signedAmount } from "@/lib/finance/cash";
+import { reportingCurrency, currencyOf, signedAmount } from "@/lib/finance/cash";
 import { sumBy } from "@/lib/finance/money";
 import { cumulativeByDate, retentionCurve, START } from "@/lib/finance/trading";
 import { plural } from "@/lib/format";
@@ -72,7 +72,7 @@ export function chartSeries(metric: ChartMetric, { analysis, data, range, cash }
     }
     case "cash": {
       if (split) return missing(cash.description, UNAVAILABLE.cashSplit);
-      const counted = cash.records.filter((r) => currencyOf(r) === BASE_CURRENCY);
+      const counted = cash.records.filter((r) => currencyOf(r) === reportingCurrency());
       const value = counted.length ? sumBy(counted, signedAmount) : null;
       return { ...base, description: cash.description, ...led(cumulativeByDate(counted, signedAmount)), value, signed: cash.signed };
     }

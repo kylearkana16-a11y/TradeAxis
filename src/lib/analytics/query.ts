@@ -1,5 +1,5 @@
 import { isActive, type Account, type AccountScope, type EnvironmentScope, type CashRecord, type Trade } from "@/lib/domain/types";
-import { BASE_CURRENCY } from "@/lib/finance/cash";
+import { reportingCurrency } from "@/lib/finance/cash";
 import { accountsInScope, mixesEnvironments } from "@/lib/finance/scope";
 import { tradeStats } from "@/lib/finance/trading";
 import { inRange, pnlDrawdown, portfolioReturns, type DateRange } from "./returns";
@@ -28,7 +28,7 @@ export interface AnalyticsQuery extends DateRange {
 const matches = (filter: string | undefined, value: string) => !filter || filter === "all" || filter === value;
 
 export const queryAccounts = (accounts: readonly Account[], { scope = "all", environment, firm, lifecycle, currency }: AnalyticsQuery): Account[] =>
-  matches(currency, BASE_CURRENCY)
+  matches(currency, reportingCurrency())
     ? accountsInScope(accounts, scope, environment).filter((a) => matches(firm, a.name) && matches(lifecycle, isActive(a) ? "active" : "archived"))
     : [];
 

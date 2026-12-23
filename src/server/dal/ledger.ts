@@ -9,9 +9,12 @@ import { buildReceipt, buildReversal, type ReceiptInput, type ReversalInput } fr
 import type { Prisma } from "@/generated/prisma/client";
 import type { VerifiedClaims } from "@/server/db";
 import { accountRecords, audit, type Db, inWorkspace, isUniqueViolation, RecordError } from "./core";
+import { lockedRateFor, type RecordRate } from "./currency";
 
 /** A form as the browser sends it. Every field is read again as text and validated by the same builders the pages use. */
-export type LedgerDraft = { scope: "general"; fields: GeneralRecordInput } | { scope: "account"; fields: FinancialRecordInput };
+export type LedgerDraft = { scope: "general"; fields: GeneralRecordInput; rate?: RecordRate } | { scope: "account"; fields: FinancialRecordInput };
+
+const NO_RATE: RecordRate = { rate: "", source: "" };
 
 const ENTRY = {
   id: true,
@@ -27,6 +30,7 @@ const ENTRY = {
   recurring: true,
   deductibility: true,
   deductibleAmount: true,
+  fxRateId: true,
 } as const satisfies Prisma.LedgerEntrySelect;
 type EntryRow = Prisma.LedgerEntryGetPayload<{ select: typeof ENTRY }>;
 
@@ -58,6 +62,7 @@ export function toCashRecord(row: EntryRow): CashRecord {
     status: row.status as CashStatus,
     source: "Manual",
     ...(row.reference && { reference: row.reference }),
+    ...(row.fxRateId && { fxRateId: row.fxRateId }),
   };
 }
 
@@ -141,7 +146,7 @@ function validated(draft: LedgerDraft, accounts: readonly Account[], id: string,
   return { record: built.record, amount };
 }
 
-const columns = (record: CashRecord, amount: string) => ({
+const columns = (record: CashRecord, amount: string, fxRateId: string | null = null) => ({
   accountId: record.account || null,
   group: record.group,
   kind: record.kind,
@@ -154,6 +159,7 @@ const columns = (record: CashRecord, amount: string) => ({
   recurring: record.recurring ?? null,
   deductibility: record.deductibility ?? null,
   deductibleAmount: record.deductibleAmount === undefined ? null : record.deductibleAmount.toFixed(2),
+  fxRateId,
 });
 
 const changedFields = (before: CashRecord, after: CashRecord) =>
@@ -168,7 +174,11 @@ const changedFields = (before: CashRecord, after: CashRecord) =>
 export function createLedgerEntry(viewer: VerifiedClaims, id: string, draft: LedgerDraft, today: string) {
   return inWorkspace(viewer, async (db, workspaceId) => {
     const { record, amount } = validated(draft, await accountsOf(db, workspaceId), id, today);
-    const { count } = await db.ledgerEntry.createMany({ data: [{ id, workspaceId, source: "manual", ...columns(record, amount) }], skipDuplicates: true });
+    const known = await db.ledgerEntry.findFirst({ where: { id, workspaceId }, select: ENTRY });
+    if (known) return { record: toCashRecord(known), repeated: true };
+    // The rate is resolved (and a typed one saved) before the record, in the same transaction: both are saved or neither is.
+    const fxRateId = await lockedRateFor(db, viewer, workspaceId, record, draft.scope === "general" ? (draft.rate ?? NO_RATE) : NO_RATE, today);
+    const { count } = await db.ledgerEntry.createMany({ data: [{ id, workspaceId, source: "manual", ...columns(record, amount, fxRateId) }], skipDuplicates: true });
     const row = await db.ledgerEntry.findFirst({ where: { id, workspaceId }, select: ENTRY });
     // The id exists outside this workspace: refuse without saying more.
     if (!row) throw new RecordError("duplicate", "This record could not be saved. Reload the page and enter it again.");
@@ -202,7 +212,9 @@ export function updateLedgerEntry(viewer: VerifiedClaims, id: string, draft: Led
       if (record.date !== before.date && linked.reversalKind === "returned") throw new RecordError("invalid", "This receipt was returned, so its date stays.");
       if (record.date < since && !linked.reversalKind) throw new RecordError("invalid", `This payout is a receipt of one pending since ${since}. Enter a date from ${since}.`);
     }
-    const saved = toCashRecord(await db.ledgerEntry.update({ where: { id }, data: columns(record, amount), select: ENTRY }));
+    // An unchanged currency and date keep the rate the record was saved with (historical protection).
+    const fxRateId = await lockedRateFor(db, viewer, workspaceId, record, draft.scope === "general" ? (draft.rate ?? NO_RATE) : NO_RATE, today, before);
+    const saved = toCashRecord(await db.ledgerEntry.update({ where: { id }, data: columns(record, amount, fxRateId), select: ENTRY }));
     if (linked && !linked.reversalKind && saved.date !== before.date) {
       await db.payoutSettlement.update({ where: { id: linked.id }, data: { receivedDate: dateColumn(saved.date) } });
     }

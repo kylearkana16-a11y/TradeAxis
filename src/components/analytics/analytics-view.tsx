@@ -1,5 +1,6 @@
 "use client";
 
+import { reportingCurrency } from "@/lib/finance/reporting";
 import { Card, CardContent } from "@/components/ui/card";
 import { CashBarChart } from "@/components/charts/cash-bar-chart";
 import { ChartPanel, LegendItem } from "@/components/charts/chart-panel";
@@ -76,7 +77,7 @@ export function AnalyticsView() {
       <div className="chart-grid">
         <ChartPanel
           title="Realized trading P&L"
-          description="Cumulative net result in USD"
+          description={`Cumulative net result in ${reportingCurrency()}`}
           aside={<Badge label="Realized" tone="info" />}
           value={formatUsd(stats.net, true)}
           valueTone={toneOf(stats.net)}
@@ -92,7 +93,7 @@ export function AnalyticsView() {
         </ChartPanel>
         <ChartPanel
           title="Prop business cash flow"
-          description={tradeFiltered ? "Account and period only · not split by instrument or strategy" : "Settled financial activity in USD"}
+          description={tradeFiltered ? "Account and period only · not split by instrument or strategy" : `Settled financial activity in ${reportingCurrency()}`}
           aside={<Badge label="Cash only" tone="neutral" />}
           value={formatUsd(prop.net, true)}
           valueTone={toneOf(prop.net)}

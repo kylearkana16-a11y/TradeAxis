@@ -15,14 +15,16 @@ Formulas stay as defined in `docs/analytics/metric-definitions.md`. This policy 
 | Planned RR | `numeric(6,2)` | Average, unrounded | Up to 2 decimals |
 | Realized R | Never stored | `net / initial_risk`, unrounded; signed values summed, then rounded for display | Up to 2 decimals |
 | Gain, ROI, win rate, retention, margin | Never stored | Unrounded ratio of cent-exact inputs | As now |
-| Exchange rate (later) | `numeric(20,10)` | One conversion per record with its dated rate, rounded once | Rate and date shown |
+| Exchange rate | `numeric(20,10)`, positive, at most 10 integer and 10 decimal digits | Exact decimal (BigInt) original × rate, or ÷ rate for a same-day inverse; rounded once, half away from zero, to the reporting currency's minor units | Rate (trailing zeros trimmed), date and source shown |
+| Converted amounts | Never stored | Rounded per record, then summed | 2 decimals; JPY 0 |
 | Report exports | Never stored | Same results as the page | CSV and page agree to the cent |
 
 - `real`, `double precision` and `money` are not allowed for financial columns.
 - Prisma returns `Decimal`. The DTO mapper converts a 2-decimal value to a `number`. Below about 90 trillion this is exact to the cent, so the
   validated engine runs unchanged. A value outside the safe range is an error, never a silent rounding.
 - Input with more than two decimals is refused, as `parseCents` and the CSV review do now. Rounding applies only to totals built from broker deals.
-- Different currencies are never added. Conversion stays off until the owner approves a rate source and a rate date rule.
+- Different currencies are never added. Since P2G-R a record is converted to the reporting currency with the owner's manually entered rate of
+  its own date; without one it is left out and disclosed. No rate API, scheduler or float arithmetic is used. JPY input with decimals is refused.
 - SQL checks compare stored totals; they never replace the engine.
 
 ## The 1-cent differences

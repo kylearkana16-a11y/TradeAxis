@@ -2,6 +2,7 @@ import "server-only";
 import type { VerifiedClaims } from "@/server/db";
 import { accountDataOf } from "./accounts";
 import { inWorkspace } from "./core";
+import { ratesOf, reportingCurrencyOf } from "./currency";
 import { ledgerOf } from "./ledger";
 import { tradingOf } from "./trading";
 
@@ -17,7 +18,8 @@ export const loadWorkspaceRecords = (viewer: VerifiedClaims) =>
     const accountData = await accountDataOf(db, workspaceId);
     const ledger = await ledgerOf(db, workspaceId);
     const trading = await tradingOf(db, workspaceId);
-    return { ...accountData, ...ledger, ...trading };
+    // P2G-R: the reporting currency and every rate come from the same moment, so every view converts the same way.
+    return { ...accountData, ...ledger, ...trading, reportingCurrency: await reportingCurrencyOf(db, workspaceId), rates: await ratesOf(db, workspaceId) };
   });
 
 export type WorkspaceRecordSet = Awaited<ReturnType<typeof loadWorkspaceRecords>>;

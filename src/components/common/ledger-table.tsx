@@ -4,6 +4,8 @@ import { Eye, Pencil, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { CashRecord } from "@/lib/domain/types";
 import { currencyOf, isGeneral, signedAmount } from "@/lib/finance/cash";
+import { formatRate } from "@/lib/finance/currency";
+import { nativeRecord } from "@/lib/finance/fx";
 import { byDateDesc } from "@/lib/finance/trading";
 import { formatMoney, formatUsd, toneOf } from "@/lib/format";
 import { useWorkspace } from "@/state/workspace-store";
@@ -15,7 +17,7 @@ const action = (onSettle: (record: CashRecord) => void): Column<CashRecord> => (
   header: "Action",
   cell: (r) =>
     r.group === "pending" && (
-      <Button size="small" aria-label={`Record payment for payout of ${formatUsd(r.amount)}`} onClick={() => onSettle(r)}>
+      <Button size="small" aria-label={`Record payment for payout of ${formatUsd(r.amount)}`} onClick={() => onSettle(nativeRecord(r))}>
         Record payment
       </Button>
     ),
@@ -37,8 +39,8 @@ const rowActions = ({ onView, onEdit, onDelete }: RowActions): Column<CashRecord
     return (
       <div className="inline-flex items-center gap-0.5">
         <ActionButton icon={Eye} tip="View" label={`View ${name}`} onClick={() => onView(r)} />
-        {!r.derived && !r.requested && <ActionButton icon={Pencil} tip="Edit" label={`Edit ${name}`} onClick={() => onEdit(r)} />}
-        {!history && <ActionButton icon={Trash2} tip="Delete permanently" label={`Delete ${name}`} destructive onClick={() => onDelete(r)} />}
+        {!r.derived && !r.requested && <ActionButton icon={Pencil} tip="Edit" label={`Edit ${name}`} onClick={() => onEdit(nativeRecord(r))} />}
+        {!history && <ActionButton icon={Trash2} tip="Delete permanently" label={`Delete ${name}`} destructive onClick={() => onDelete(nativeRecord(r))} />}
       </div>
     );
   },
@@ -50,6 +52,16 @@ interface LedgerTableProps {
   /** Adds a "Mark received" action to pending payouts. */
   onSettle?: (record: CashRecord) => void;
   actions?: RowActions;
+}
+
+/** Original amount and rate of a converted record, or why it is not converted. Shown under the reporting-currency amount. */
+export function ConversionNote({ record }: { record: CashRecord }) {
+  const { fx } = record;
+  if (!fx || fx.status === "same") return null;
+  if (fx.status === "missing") return <span className="subcell">{`Not converted · no ${fx.from}→${fx.to} rate for ${fx.date}`}</span>;
+  const original = nativeRecord(record);
+  const rate = fx.inverse ? `1 ${fx.to} = ${formatRate(fx.rate!)} ${fx.from}` : `1 ${fx.from} = ${formatRate(fx.rate!)} ${fx.to}`;
+  return <span className="subcell">{`${formatMoney(signedAmount(original), fx.from, true)} · ${rate} · ${fx.date}`}</span>;
 }
 
 export function LedgerTable({ records, showAccount = true, onSettle, actions }: LedgerTableProps) {
@@ -86,7 +98,12 @@ export function LedgerTable({ records, showAccount = true, onSettle, actions }: 
       header: "Amount",
       numeric: true,
       tone: (r) => toneOf(signedAmount(r)),
-      cell: (r) => formatMoney(signedAmount(r), currencyOf(r), true),
+      cell: (r) => (
+        <>
+          {formatMoney(signedAmount(r), currencyOf(r), true)}
+          <ConversionNote record={r} />
+        </>
+      ),
     },
     ...(onSettle ? [action(onSettle)] : []),
     ...(actions ? [rowActions(actions)] : []),

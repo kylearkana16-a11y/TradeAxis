@@ -1,5 +1,6 @@
 "use client";
 
+import { reportingCurrency } from "@/lib/finance/reporting";
 import { Card } from "@/components/ui/card";
 import { Glyph } from "@/components/ui/glyph";
 import { useEffect, useState } from "react";
@@ -119,7 +120,7 @@ export function FinancesView() {
         onChange={(next) => setUi({ financeScope: next, financeTab: FINANCE_TABS[next][0][0] })}
       />
       <SectionTitle title={TITLES[scope]}>
-        <small>Settled USD · selected period/account</small>
+        <small>{`Settled ${reportingCurrency()} · selected period/account`}</small>
       </SectionTitle>
       {scope === "all" && <AllFinanceMetrics summary={summary} />}
       {scope === "prop" && <PropCashMetrics cash={summary.prop} />}
@@ -127,7 +128,7 @@ export function FinancesView() {
       {scope === "general" && <GeneralMetrics summary={summary} potential={deductibilityTotals(records.filter((r) => r.group === "overhead")).deductible} />}
       {summary.excluded > 0 && (
         <Notice className="page-panel">
-          {`${plural(summary.excluded, "record")} in another currency ${summary.excluded === 1 ? "is" : "are"} listed below but not part of the USD totals. No conversion rate is stored.`}
+          {`${plural(summary.excluded, "record")} in another currency ${summary.excluded === 1 ? "is" : "are"} listed below but not part of the ${reportingCurrency()} totals: no exchange rate is saved for ${summary.excluded === 1 ? "its" : "their"} date. These totals are partial.`}
         </Notice>
       )}
       <div className="page-panel">

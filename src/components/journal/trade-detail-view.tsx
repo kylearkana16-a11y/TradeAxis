@@ -13,7 +13,8 @@ import { isAssigned, strategyName } from "@/lib/finance/attribution";
 import { roundCents } from "@/lib/finance/money";
 import { formatPlannedRr, parseTradeRisk, realizedR } from "@/lib/finance/r-multiple";
 import { REALIZED_R_MISSING } from "@/lib/finance/trading";
-import { formatNumber, formatPrice, formatR, formatUsd, toneOf } from "@/lib/format";
+import { accountCurrency } from "@/lib/finance/fx";
+import { formatIn, formatNumber, formatPrice, formatR, toneOf } from "@/lib/format";
 import { MAX_IMAGES, readTradeImages } from "@/lib/journal";
 import { manilaTime } from "@/lib/dates";
 import { PERSONAL } from "@/lib/mode";
@@ -39,13 +40,19 @@ function returnLabel(path: string) {
 }
 
 export function TradeDetailView({ tradeId }: { tradeId: string }) {
-  const { accounts, trades } = useWorkspace();
+  const { accounts, nativeTrades, trades: reported, reportingCurrency } = useWorkspace();
   const [params] = useQueryState();
   const [correcting, setCorrecting] = useState(false);
   const [notice, setNotice] = useState("");
   const [dirty, setDirty] = useState(false);
-  const trade = trades.find((t) => t.id === tradeId);
-  const account = accounts.find((a) => a.id === trade?.account);
+  // The trade as recorded, in its account's currency (P2G-R); its reporting-currency equivalent is shown beside it.
+  const found = nativeTrades.find((t) => t.id === tradeId);
+  const account = accounts.find((a) => a.id === found?.account);
+  const trade = found && account ? { ...found, currency: accountCurrency(account) } : undefined;
+  const converted = reported.find((t) => t.id === tradeId);
+  const equivalent = trade && trade.currency !== reportingCurrency
+    ? converted?.fx?.status === "converted" ? `${formatIn(converted.net, reportingCurrency, true)} in ${reportingCurrency} · rate of ${converted.fx.date}` : `Not converted to ${reportingCurrency}: no rate for ${trade.date}`
+    : null;
 
   if (!trade || !account) {
     return (
@@ -103,15 +110,15 @@ export function TradeDetailView({ tradeId }: { tradeId: string }) {
         </div>
       )}
       <MetricGrid className="day-stat-grid">
-        <Metric label="Net realized P&L" value={formatUsd(trade.net, true)} hint="USD · after costs" tone={toneOf(trade.net)} />
-        <Metric label="Gross realized P&L" value={formatUsd(gross, true)} hint="Before fees" tone={toneOf(gross)} />
-        <Metric label="Execution costs" value={formatUsd(trade.fees)} hint="Recorded fees" />
+        <Metric label="Net realized P&L" value={formatIn(trade.net, trade.currency, true)} hint={`${trade.currency} · after costs${equivalent ? ` · ${equivalent}` : ""}`} tone={toneOf(trade.net)} />
+        <Metric label="Gross realized P&L" value={formatIn(gross, trade.currency, true)} hint="Before fees" tone={toneOf(gross)} />
+        <Metric label="Execution costs" value={formatIn(trade.fees, trade.currency)} hint="Recorded fees" />
         <Metric
           label="Realized R"
           value={formatR(r)}
           hint="Net P&L ÷ initial risk"
           tone={toneOf(r)}
-          context={r === null ? "Initial risk not provided" : `${formatUsd(trade.initialRisk)} initial risk`}
+          context={r === null ? "Initial risk not provided" : `${formatIn(trade.initialRisk, trade.currency)} initial risk`}
         />
       </MetricGrid>
       <EditJournal key={trade.id} trade={trade} account={account} onDirty={setDirty} />
@@ -329,9 +336,9 @@ function TradeInformation({ trade, account }: { trade: Trade; account: Account }
       <StatLine label="Entry / exit price" value={pair(trade.entryPrice, trade.exitPrice)} />
       <StatLine label="Original SL / TP" value={pair(trade.stopLoss, trade.takeProfit)} />
       <StatLine label="Commission / swap / other" value={costs(trade)} />
-      <StatLine label="Execution costs" value={formatUsd(trade.fees)} />
-      <StatLine label="Gross P&L" value={formatUsd(gross, true)} tone={toneOf(gross)} />
-      <StatLine label="Net P&L" value={formatUsd(trade.net, true)} tone={toneOf(trade.net)} />
+      <StatLine label="Execution costs" value={formatIn(trade.fees, trade.currency)} />
+      <StatLine label="Gross P&L" value={formatIn(gross, trade.currency, true)} tone={toneOf(gross)} />
+      <StatLine label="Net P&L" value={formatIn(trade.net, trade.currency, true)} tone={toneOf(trade.net)} />
       <StatLine label="Outcome" value={tradeOutcome(trade.net)} />
       <StatLine label="Strategy" value={strategyName(strategies, trade.strategyId)} />
       <StatLine label="Source" value={sourceLabel(trade)} />
@@ -347,12 +354,12 @@ function RiskCalculations({ trade, account }: { trade: Trade; account: Account }
   return (
     <Card className="panel info-card page-panel">
       <h2>Risk & realized R</h2>
-      <StatLine label="Initial risk" value={trade.initialRisk ? formatUsd(trade.initialRisk) : "N/A"} />
+      <StatLine label="Initial risk" value={trade.initialRisk ? formatIn(trade.initialRisk, trade.currency) : "N/A"} />
       <StatLine label="Risk % of account size" value={percent === null ? "N/A" : `${formatNumber(Number(percent.toFixed(2)))}%`} />
       <StatLine label="Planned RR" value={formatPlannedRr(trade.plannedRr)} />
       <StatLine label="Achieved RR" value={achieved === null ? "N/A" : `1:${formatNumber(Number(achieved.toFixed(2)))}`} />
       <StatLine label="Realized R" value={r === null ? REALIZED_R_MISSING : formatR(r)} tone={toneOf(r)} />
-      <StatLine label="Net realized P&L" value={formatUsd(trade.net, true)} tone={toneOf(trade.net)} />
+      <StatLine label="Net realized P&L" value={formatIn(trade.net, trade.currency, true)} tone={toneOf(trade.net)} />
     </Card>
   );
 }
@@ -361,7 +368,7 @@ function RiskCalculations({ trade, account }: { trade: Trade; account: Account }
 const costs = (trade: Trade) =>
   trade.commission === undefined && trade.swap === undefined && trade.otherFees === undefined
     ? "Not supplied"
-    : [trade.commission, trade.swap, trade.otherFees].map((v) => (v === undefined ? "—" : formatUsd(v))).join(" / ");
+    : [trade.commission, trade.swap, trade.otherFees].map((v) => (v === undefined ? "—" : formatIn(v, trade.currency))).join(" / ");
 
 /** A short word for the journal footer; the full source is in the stat list. */
 const journalKind = (trade: Trade) =>

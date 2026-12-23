@@ -10,7 +10,7 @@ import { Field, TextField } from "@/components/ui/field";
 import { NativeSelect } from "@/components/ui/native-select";
 import { isActive, type Trade } from "@/lib/domain/types";
 import { realizedR } from "@/lib/finance/r-multiple";
-import { formatR, formatUsd } from "@/lib/format";
+import { formatR, formatIn, formatUsd } from "@/lib/format";
 import { manualTradeDraft, parseManualTrade, removalPhrase, type ManualTradeInput } from "@/lib/trades/manual-trade";
 import { useNavigate } from "@/state/navigation";
 import { correctTrade, removeSavedTrade } from "@/state/trading-saves";
@@ -82,11 +82,11 @@ export function TradeCorrectionForm({ trade, onSaved, onCancel }: { trade: Trade
               options={[{ value: "net", label: "Net (after costs)" }, { value: "gross", label: "Gross (before costs)" }]}
             />
           </Field>
-          <TextField id="tradePnl" label="P&L (USD)" inputMode="decimal" placeholder="245.00 or -50.00" {...field("pnl")} />
-          <TextField id="tradeCommission" label="Commission (USD)" inputMode="decimal" placeholder="Optional" {...field("commission")} />
-          <TextField id="tradeSwap" label="Swap (USD)" inputMode="decimal" placeholder="Optional" help="Negative when interest was received." {...field("swap")} />
-          <TextField id="tradeOtherFees" label="Other fees (USD)" inputMode="decimal" placeholder="Optional" {...field("otherFees")} />
-          <TextField id="tradeInitialRiskEntry" label="Initial risk (USD, optional)" inputMode="decimal" placeholder="50.00" {...field("initialRisk")} />
+          <TextField id="tradePnl" label={`P&L (${trade.currency ?? "USD"})`} inputMode="decimal" placeholder="245.00 or -50.00" {...field("pnl")} />
+          <TextField id="tradeCommission" label={`Commission (${trade.currency ?? "USD"})`} inputMode="decimal" placeholder="Optional" {...field("commission")} />
+          <TextField id="tradeSwap" label={`Swap (${trade.currency ?? "USD"})`} inputMode="decimal" placeholder="Optional" help="Negative when interest was received." {...field("swap")} />
+          <TextField id="tradeOtherFees" label={`Other fees (${trade.currency ?? "USD"})`} inputMode="decimal" placeholder="Optional" {...field("otherFees")} />
+          <TextField id="tradeInitialRiskEntry" label={`Initial risk (${trade.currency ?? "USD"}, optional)`} inputMode="decimal" placeholder="50.00" {...field("initialRisk")} />
           <TextField id="tradePlannedRrEntry" label="Planned risk : reward (optional)" placeholder="1:2" {...field("plannedRr")} />
         </div>
         <p className="muted" style={{ fontSize: 12 }} role="status">
@@ -122,7 +122,7 @@ export function RemoveTradeButton({ trade, back }: { trade: Trade; back: string 
         <AlertDialogContent>
           <AlertDialogTitle>Remove this trade?</AlertDialogTitle>
           <AlertDialogDescription>
-            {`${trade.symbol} · ${trade.date} · ${formatUsd(trade.net, true)}. It leaves every list, total and report. Financial records are not affected.`}
+            {`${trade.symbol} · ${trade.date} · ${formatIn(trade.net, trade.currency, true)}. It leaves every list, total and report. Financial records are not affected.`}
           </AlertDialogDescription>
           <ConfirmPhraseForm
             phrase={phrase}

@@ -3,7 +3,7 @@
 import { Glyph } from "@/components/ui/glyph";
 import { Button } from "@/components/ui/button";
 import type { Trade } from "@/lib/domain/types";
-import { formatUsd, plural, toneOf } from "@/lib/format";
+import { formatIn, plural, toneOf } from "@/lib/format";
 import { strategyName } from "@/lib/finance/attribution";
 import { byDateDesc } from "@/lib/finance/trading";
 import { useOpen } from "@/state/use-open";
@@ -33,7 +33,7 @@ export function useTradeColumns(): Column<Trade>[] {
         );
       },
     },
-    { header: "Net P&L", numeric: true, sortBy: (t) => t.net, tone: (t) => toneOf(t.net), cell: (t) => formatUsd(t.net, true) },
+    { header: "Net P&L", numeric: true, sortBy: (t) => t.net, tone: (t) => toneOf(t.net), cell: (t) => formatIn(t.net, t.currency, true) },
     {
       header: "",
       cell: (t) => (

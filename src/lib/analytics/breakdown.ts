@@ -1,5 +1,5 @@
 import { isActive, isLive, isProp, type Account, type CashRecord, type Strategy, type Trade } from "@/lib/domain/types";
-import { BASE_CURRENCY, currencyOf } from "@/lib/finance/cash";
+import { reportingCurrency, currencyOf } from "@/lib/finance/cash";
 import { isExpense } from "@/lib/finance/general";
 import { sumBy } from "@/lib/finance/money";
 import { plural } from "@/lib/format";
@@ -112,7 +112,7 @@ export function breakdown(kind: BreakdownKind, { accounts, trades, cash, strateg
     }
     case "expenses": {
       const paid = cash.filter(isExpense);
-      const counted = paid.filter((r) => currencyOf(r) === BASE_CURRENCY);
+      const counted = paid.filter((r) => currencyOf(r) === reportingCurrency());
       const groups: Row[] = whole
         ? ([["expense", "Prop firms"], ["liveExpense", "Live trading"], ["overhead", "General expenses"]] as const).map(([group, label]) => ({
             id: group, label, value: sumBy(counted.filter((r) => r.group === group), (r) => r.amount),

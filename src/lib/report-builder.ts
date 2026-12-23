@@ -3,10 +3,13 @@ import { isDemo } from "@/lib/accounts/environment";
 import { analyze } from "@/lib/analytics/query";
 import { dayStreaks, tradeStreaks } from "@/lib/analytics/streaks";
 import { DEMO_TODAY, isValidIsoDate } from "@/lib/dates";
-import { isLive, isProp, type Account, type CashGroup, type CashRecord, type Deductibility, type Strategy, type Trade } from "@/lib/domain/types";
+import { isLive, isProp, type Account, type CashGroup, type CashRecord, type Conversion, type Deductibility, type Strategy, type Trade } from "@/lib/domain/types";
 import type { toCsv } from "@/lib/files";
 import type { GroupStats } from "@/lib/finance/analytics";
-import { currencyOf, isGeneral, signedAmount } from "@/lib/finance/cash";
+import { currencyOf, isGeneral, reportingCurrency, signedAmount } from "@/lib/finance/cash";
+import { formatRate } from "@/lib/finance/currency";
+import { conversionGaps, nativeRecord } from "@/lib/finance/fx";
+import { formatMoney } from "@/lib/format";
 import { DEDUCTIBILITY, deductibilityOf, isExpense, RECURRENCE, reviewLabel } from "@/lib/finance/general";
 import { roundCents, sumBy } from "@/lib/finance/money";
 import { inRange, portfolioReturns } from "@/lib/analytics/returns";
@@ -111,9 +114,37 @@ export interface BuiltReport {
 
 export interface ReportSource {
   accounts: readonly Account[];
+  /** In the reporting currency (P2G-R). */
   trades: readonly Trade[];
+  /** In the reporting currency; a record without a rate keeps its own currency with `fx.status` "missing". */
   cash: readonly CashRecord[];
   strategies: readonly Strategy[];
+  /** Trades whose day has no rate: disclosed, never counted. */
+  unconvertedTrades?: readonly Trade[];
+}
+
+/** P2G-R traceability columns of every detail row: original amount and currency, rate, its date and source, converted status. */
+const TRACE: ReportTable["columns"] = [
+  ["Original amount", "text"], ["Original currency", "text"], ["Exchange rate", "text"], ["Rate date", "text"], ["Rate source", "text"], ["Conversion", "text"],
+];
+const plain = (value: number) => value.toFixed(2);
+/** A record still in another currency than the report's has no converted amount: N/A, with its original kept beside it. */
+function ledgerAmounts(r: CashRecord): Cell[] {
+  const currency = reportingCurrency();
+  const original = nativeRecord(r);
+  if (currencyOf(r) !== currency) {
+    return [currency, null, ...traceOf(signedAmount(original), currencyOf(original), { status: "missing", from: currencyOf(r), to: currency, date: r.date, originalAmount: r.amount, amount: null })];
+  }
+  return [currency, signedAmount(r), ...traceOf(signedAmount(original), currencyOf(original), r.fx)];
+}
+/** "EUR −100.00, PHP 1,500.00": unconverted totals by currency. */
+const gapText = (items: readonly [string, number][]) =>
+  conversionGaps(items, ([c]) => c, ([, v]) => v).map((g) => formatMoney(g.total, g.currency, true)).join(", ");
+function traceOf(original: number, originalCurrency: string, fx: Conversion | undefined): Cell[] {
+  if (!fx || fx.status === "same") return [plain(original), originalCurrency, "1", "", "", "Same currency"];
+  if (fx.status === "missing") return [plain(original), originalCurrency, "", fx.date, "", "Not converted: no rate for this date"];
+  const rate = fx.inverse ? `1/${formatRate(fx.rate!)}` : formatRate(fx.rate!);
+  return [plain(original), originalCurrency, rate, fx.date, [fx.source, fx.reference].filter(Boolean).join(" · "), fx.locked ? "Converted (rate locked when saved)" : "Converted"];
 }
 
 const figure = (label: string, value: number | null, format: Format, context: string): ReportFigure => ({ label, value, format, context });
@@ -236,13 +267,13 @@ const ledger = (records: readonly CashRecord[], accounts: readonly Account[]): R
   title: "Financial records",
   columns: [
     ["Date", "text"], ["Type", "text"], ["Category", "text"], ["Description", "text"], ["Account", "text"], ["Status", "text"], ["Review", "text"],
-    ["Currency", "text"], ["Amount", "signed"],
+    ["Currency", "text"], ["Amount", "signed"], ...TRACE,
   ],
   rows: [...records]
     .sort((a, b) => a.date.localeCompare(b.date))
     .map((r) => [
       r.date, GROUP_NAMES[r.group], r.kind, r.description ?? "", accounts.find((a) => a.id === r.account)?.label ?? "Whole business", r.status,
-      isExpense(r) ? reviewLabel(r) : "", currencyOf(r), signedAmount(r),
+      isExpense(r) ? reviewLabel(nativeRecord(r)) : "", ...ledgerAmounts(r),
     ]),
   empty: "No financial records in this selection.",
 });
@@ -261,11 +292,16 @@ const groupTable = (title: string, group: string, groups: readonly GroupStats[])
 function tradeDetail(trades: readonly Trade[], { accounts, strategies }: ReportSource): ReportTable {
   return {
     title: "Closed trade records",
-    columns: [["Date", "text"], ["Trade ID", "text"], ["Account", "text"], ["Symbol", "text"], ["Side", "text"], ["Strategy", "text"], ["Costs", "money"], ["Net P&L", "signed"]],
-    rows: trades.map((t) => [
-      t.date, t.id, accounts.find((a) => a.id === t.account)?.label ?? "", t.symbol, t.direction,
-      strategies.find((s) => s.id === t.strategyId)?.name ?? "Unassigned", t.fees, t.net,
-    ]),
+    columns: [["Date", "text"], ["Trade ID", "text"], ["Account", "text"], ["Symbol", "text"], ["Side", "text"], ["Strategy", "text"], ["Costs", "money"], ["Net P&L", "signed"], ...TRACE],
+    rows: trades.map((t) => {
+      const own = t.native ?? t;
+      const missing = t.fx?.status === "missing";
+      return [
+        t.date, t.id, accounts.find((a) => a.id === t.account)?.label ?? "", t.symbol, t.direction,
+        strategies.find((s) => s.id === t.strategyId)?.name ?? "Unassigned", missing ? null : t.fees, missing ? null : t.net,
+        ...traceOf(own.net, own.currency ?? t.fx?.from ?? reportingCurrency(), t.fx),
+      ];
+    }),
     empty: "No closed trades in this selection.",
   };
 }
@@ -291,7 +327,11 @@ function tradingReport(source: ReportSource, settings: ReportSettings): Omit<Bui
     "Realized R counts only trades with an initial risk and is N/A without one.",
     "Profit retention is net P&L divided by the profit of the winning trades, after costs. It is N/A without a winning trade.",
   ];
-  const detail = tradeDetail(trades, source);
+  // Trades without a rate for their day are listed in the detail with their original values and no converted amount, never counted.
+  const left = forAccounts(inRange(source.unconvertedTrades ?? [], { from, to }), accounts).filter((t) => strategyId === "all" || t.strategyId === strategyId);
+  if (left.length) notes.push(`Incomplete conversion: ${left.length} ${left.length === 1 ? "trade has" : "trades have"} no exchange rate for ${left.length === 1 ? "its" : "their"} date and ${left.length === 1 ? "is" : "are"} not in these totals (${gapText(left.map((t) => [t.currency ?? "", t.net]))}).`);
+  if (trades.some((t) => t.fx?.status === "converted")) notes.push(`Net P&L of accounts in another currency is converted to ${reportingCurrency()} with the rate of each trade's closing day; realized R uses the original amounts and never changes with the currency.`);
+  const detail = tradeDetail([...trades, ...left].sort((a, b) => a.date.localeCompare(b.date)), source);
   const byStrategy = groupTable("Performance by strategy", "Strategy", groupByStrategy(trades, source.strategies));
   const byInstrument = groupTable("Performance by instrument", "Instrument", groupByInstrument(trades));
   const byMonth = groupTable("Monthly performance", "Month", groupByMonth(trades));
@@ -352,7 +392,10 @@ function tradingReport(source: ReportSource, settings: ReportSettings): Omit<Bui
 function financeReport(source: ReportSource, chosen: ReportSettings): Omit<BuiltReport, "title" | "currency"> {
   // Actual money only: a scope left on a demo account reads as All accounts.
   const settings = { ...chosen, scope: financeScopeOf(source.accounts, chosen.scope) };
-  const { type, from, to, currency, scope } = settings;
+  const { type, from, to, scope } = settings;
+  // P2G-R: a financial report is always in the reporting currency. Records in other currencies are converted with the rate of their own
+  // date; one without a rate keeps its original amount in the detail, is not in the totals, and the notes say so.
+  const currency = reportingCurrency();
   const accounts = filterReportAccounts(source.accounts, settings);
   const narrowed = scope !== "all" || settings.firm !== "all" || settings.accountType !== "all";
   const ids = new Set(accounts.map((a) => a.id));
@@ -366,15 +409,17 @@ function financeReport(source: ReportSource, chosen: ReportSettings): Omit<Built
   );
   const relevant = matching.filter((r) => inReport(type, r));
   const records = relevant.filter((r) => currencyOf(r) === currency);
-  const left = relevant.length - records.length;
+  const unconverted = relevant.filter((r) => currencyOf(r) !== currency);
+  const left = unconverted.length;
+  const converted = records.some((r) => r.fx?.status === "converted");
   const notes = [
-    "Source: the TradeAxis ledger. Amounts are in the selected currency and nothing is converted.",
-    ...(left ? [`${left} ${left === 1 ? "record is" : "records are"} in another currency and left out.`] : []),
+    `Source: the TradeAxis ledger. Amounts are in ${currency}.${converted ? " Records in other currencies are converted with the rate of their own date (rate, date and source in the detail CSV)." : ""}`,
+    ...(left ? [`Incomplete conversion: these totals are partial. ${left} ${left === 1 ? "record has" : "records have"} no exchange rate for ${left === 1 ? "its" : "their"} date and ${left === 1 ? "is" : "are"} left out (${gapText(unconverted.map((r) => [currencyOf(r), signedAmount(r)]))}).`] : []),
   ];
   const summary = financialSummary(records, currency);
   const { prop, live } = summary;
   const expenses = records.filter(isExpense);
-  const detail = ledger(records, source.accounts);
+  const detail = ledger([...records, ...unconverted], source.accounts);
   const months = monthsBetween(expenses).length;
   const recurring = expenses.filter((r) => r.recurring);
 
@@ -526,7 +571,7 @@ export function buildReport(source: ReportSource, chosen: ReportSettings): Built
   const trading = isTradingReport(settings.type);
   return {
     title: REPORT_TYPES[settings.type],
-    currency: trading ? "USD" : settings.currency,
+    currency: reportingCurrency(),
     ...(trading ? tradingReport(source, settings) : financeReport(source, settings)),
   };
 }
@@ -548,6 +593,29 @@ export function summaryCsv(report: BuiltReport, { from, to }: ReportSettings): C
       }),
     ),
   ];
+}
+
+/**
+ * The detail table as the page, the HTML and the PDF show it: the six traceability fields fold into one "Original / rate" column so the
+ * table still fits A4 and Letter, and the column is left out when every row is in the reporting currency. The CSV keeps them apart.
+ */
+export function compactDetail(table: ReportTable): ReportTable {
+  const start = table.columns.findIndex(([header]) => header === "Original amount");
+  if (start < 0) return table;
+  const end = start + TRACE.length;
+  const status = start + TRACE.length - 1;
+  const converted = table.rows.some((row) => row[status] !== "Same currency");
+  const fold = (row: readonly Cell[]): Cell[] => {
+    const [amount, currency, rate, date, , state] = row.slice(start, end);
+    const text = state === "Same currency" ? "" : String(state).startsWith("Not converted") ? `${currency} ${amount} · no rate for ${date}` : `${currency} ${amount} · ${rate} · ${date}`;
+    return [...row.slice(0, start), ...(converted ? [text] : []), ...row.slice(end)];
+  };
+  return {
+    ...table,
+    columns: [...table.columns.slice(0, start), ...(converted ? [["Original / rate", "text"] as ReportTable["columns"][number]] : []), ...table.columns.slice(end)],
+    rows: table.rows.map(fold),
+    ...(table.total && { total: fold(table.total) }),
+  };
 }
 
 export const detailCsv = ({ detail }: BuiltReport): CsvRows => [detail.columns.map(([header]) => header), ...detail.rows.map((row) => row.map(raw))];

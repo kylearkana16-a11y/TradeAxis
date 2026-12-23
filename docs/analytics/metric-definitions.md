@@ -5,7 +5,9 @@ and `src/lib/finance/cash.ts` (cash). Pages never compute their own version. A m
 
 ## Trades
 
-All trade results are net realized P&L in USD, after execution costs, on the closing day in Asia/Manila.
+All trade results are net realized P&L in the workspace's reporting currency (USD unless the owner changes it), after execution costs, on
+the closing day in Asia/Manila. A trade of an account in another currency is converted with the rate of its closing day (see Currency
+conversion). Realized R is always the native net ÷ the native risk, so it never changes with the reporting currency.
 
 | Metric | Definition |
 | --- | --- |
@@ -23,7 +25,7 @@ All trade results are net realized P&L in USD, after execution costs, on the clo
 | Corrected result | An owner may correct a net P&L in the trade's details. The recorded value stays visible and every figure uses the correction |
 | Duration | Closing minus opening time, averaged over the trades that have both |
 | Commission, swap, lots, pips | Totals only when every trade has the value |
-| P&L drawdown | Largest fall of cumulative realized P&L from its peak (starting at zero), by closing day, in USD |
+| P&L drawdown | Largest fall of cumulative realized P&L from its peak (starting at zero), by closing day, in the reporting currency |
 | Recovery factor | Net P&L ÷ P&L drawdown; N/A without a fall |
 
 ## Returns
@@ -51,6 +53,10 @@ trades, never labeled as equity returns.
 
 Returns and balances are not split by instrument or strategy, because capital is not allocated to one. They read unavailable.
 
+Returns are computed in each account's own currency, from its native trades, balance and transfers. Converting a percentage would change
+nothing, and converting balances day by day would invent exchange-rate gains. A portfolio of accounts in different currencies, or an account
+in another currency whose transfers are recorded in USD, has no return: it reads unavailable.
+
 ## Cash
 
 | Metric | Definition |
@@ -62,7 +68,8 @@ Returns and balances are not split by instrument or strategy, because capital is
 | Financial profit margin | Net financial result ÷ recognized financial income × 100. Received payouts are the only recognized income: pending payouts, refunds, deposits and withdrawals are not. Refunds lower costs. N/A without a received payout, so live trading has none; a prop account uses its own records. Monthly Analytics and financial reports only. Never a trading return: that is profit retention |
 | Net funding | Broker deposits − withdrawals. A capital transfer, neither income nor expense |
 
-Pending payouts and unpaid expenses are shown apart and never counted. Amounts in another currency are never added to USD totals.
+Pending payouts and unpaid expenses are shown apart and never counted. Amounts in another currency are converted to the reporting currency
+with the rate of their own date; without that rate they are left out, disclosed by currency, and the totals are marked partial.
 
 ## Sessions
 
@@ -117,11 +124,40 @@ A period runs to the reporting date and is compared with the same elapsed part o
 Hypothetical. The average result per trade is win rate × average win − loss rate × average loss, applied once per trade to a fixed amount,
 to a percentage of the starting balance, or to a percentage of the running balance. It shows one average path. It is not a simulation, a prediction or a risk-of-ruin estimate.
 
+## Currency conversion (P2G-R)
+
+Code: `src/lib/finance/currency.ts` (codes, rate parsing, exact conversion) and `src/lib/finance/fx.ts` (the one methodology). The client store
+converts every record once (`src/state/workspace-store.ts`); every page, chart, calendar, report and export reads those converted records.
+
+- **Currencies:** USD, PHP, EUR, GBP, JPY, AUD, CAD, SGD, CHF, NZD (ISO 4217). Minor units: JPY 0, all others 2. A JPY amount with decimals is
+  refused.
+- **Three currencies, never mixed up:** the *original* currency of a record (general records: their own; account records: USD), the *account*
+  currency (fixed once the account has trades or records; trades are in it), and the workspace *reporting* currency (default USD). A
+  converted value is never relabeled as the original, and an unconverted one is never labeled as reporting currency.
+- **Quote convention:** 1 unit of the original currency = rate units of the reporting currency. Converted = original × rate. Same currency:
+  rate 1, no rate needed. An inverse is used only from the verified rate of the same pair and day (÷ rate). No cross rates through a third
+  currency.
+- **Rate date:** the record's own date: a cash record's entry date (a receipt's own receipt date, an expense's payment date), a trade's closing
+  day in the reporting timezone. Never today's rate, never the nearest day.
+- **Locked rates:** a financial record saved with a conversion keeps the id of the rate used (`ledger_entries.fx_rate_id`). A later rate or
+  a correction does not change it unless the owner chooses, in the correction, to reprice locked records (each one audited). Trades and
+  settlements read the active rate of their day.
+- **Rounding:** each record is converted once, on the exact decimal value, half away from zero to the minor units of the reporting
+  currency. Totals add those rounded values, so details always add up to totals. Costs, risk and planned values of a trade use the trade's
+  rate; the deductible part of an expense and the requested amount of a payout use the record's rate.
+- **Missing rate:** the record stays in its original currency, is left out of reporting totals (never counted as zero), and every page shows
+  "Incomplete conversion" with the missing currencies, counts and original totals. Unconverted trades stay listed in the Journal.
+- **Partial payouts:** each receipt is converted on its own receipt date; the requested amount and the pending remainder use the payout's
+  date. A payout and its receipts share one currency (account records are USD); settlement across currencies is not allowed.
+- **Real and demo:** conversion does not change the environment split. Demo rates entered in the preview stay in the browser.
+
 ## Reports
 
 - `buildReport` makes the figures, tables and records of every report type. The page, HTML, PDF, summary CSV and detail CSV all read that one
   result. The Portfolio Performance report keeps its own layout and account CSV.
-- A financial report covers one currency. Records in other currencies are left out and counted in a note.
+- Every report is in the reporting currency. A converted record shows its original amount, original currency, rate, rate date, rate source
+  and status (on the page and in PDF as one "Original / rate" column; in the detail CSV as separate columns). A record without a rate is
+  listed with N/A, left out of the totals and counted in a note that says the totals are partial.
 - Average monthly expense divides by every calendar month from the first to the last payment, including months without one.
 - An account, firm or account type filter leaves out records without a linked account, because they belong to the whole business.
 - Partially deductible shows full amounts. The deductible part is not recorded. The review is the owner's own and not tax advice.

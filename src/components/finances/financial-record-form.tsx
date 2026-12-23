@@ -29,6 +29,8 @@ import {
 } from "@/lib/finance/general";
 import { buildFinancialRecord, isSameEntry, recordTypeId, recordTypeOptions, scopeOfTab, tabOf } from "@/lib/finance/records";
 import { pendingMatch } from "@/lib/finance/settlement";
+import { nativeRecord } from "@/lib/finance/fx";
+import { ConversionField } from "./conversion-field";
 import { setUi } from "@/state/ui-store";
 import { addCashRecord, newId, putSavedCash, updateCashRecord, useWorkspace } from "@/state/workspace-store";
 
@@ -51,9 +53,15 @@ const SCOPES = [
 ];
 
 /** Adds or edits one cash record. Trading P&L is never entered here. */
-export function FinancialRecordForm({ record, template, accountId, general, onSaved, onCancel }: FinancialRecordFormProps) {
+export function FinancialRecordForm({ record: shown, template: suggested, accountId, general, onSaved, onCancel }: FinancialRecordFormProps) {
   const { accounts, cash } = useWorkspace();
+  // Forms edit the record as saved, in its own currency, never a converted copy (P2G-R).
+  const record = shown && nativeRecord(shown);
+  const template = suggested && { ...nativeRecord(suggested), due: suggested.due };
   const initial = record ?? template;
+  const [currency, setCurrency] = useState(initial ? currencyOf(initial) : "USD");
+  const [amountText, setAmountText] = useState(initial ? String(initial.amount) : "");
+  const [dateText, setDateText] = useState(record?.date ?? template?.due ?? DEMO_TODAY);
   const selectable = accounts.filter((a) => isActive(a) || a.id === initial?.account);
   /** Finances hold actual money only: demo accounts are never offered (DEMO_CASH, DEMO_LINK). */
   const cashAccounts = selectable.filter((a) => !isDemo(a));
@@ -139,7 +147,8 @@ export function FinancialRecordForm({ record, template, accountId, general, onSa
       if (question && !window.confirm(question)) return;
     }
     if (PERSONAL) {
-      const draft = isGeneralScope ? { scope: "general", fields: generalFields } : { scope: "account", fields: accountFields };
+      const rate = { rate: text("fxRate"), source: text("fxSource") };
+      const draft = isGeneralScope ? { scope: "general", fields: generalFields, rate } : { scope: "account", fields: accountFields };
       setSaving(true);
       setError("");
       const answer = await callServer<{ record: CashRecord; settlements?: Settlements }>(() => (record ? updateLedgerEntryAction(record.id, draft) : createLedgerEntryAction(id, draft)));
@@ -194,8 +203,8 @@ export function FinancialRecordForm({ record, template, accountId, general, onSa
                 <TextField id="generalCustom" label="Custom category name" required maxLength={60} defaultValue={custom ? initial.kind : ""} />
               )}
               <TextField id="generalDescription" label="Description" maxLength={120} defaultValue={initial?.description} placeholder="Plan, vendor or purpose" />
-              <Field label="Currency" htmlFor="generalCurrency" help="Other currencies are never added to USD totals.">
-                <NativeSelect id="generalCurrency" name="generalCurrency" defaultValue={initial ? currencyOf(initial) : "USD"} options={toOptions(CURRENCIES)} />
+              <Field label="Transaction currency" htmlFor="generalCurrency" help="The original amount is always kept in this currency.">
+                <NativeSelect id="generalCurrency" name="generalCurrency" value={currency} onValueChange={setCurrency} options={toOptions(CURRENCIES)} />
               </Field>
               <Field label="Payment status" htmlFor="generalStatus">
                 <NativeSelect
@@ -255,6 +264,7 @@ export function FinancialRecordForm({ record, template, accountId, general, onSa
                 required
                 placeholder="149.00"
                 defaultValue={initial?.amount}
+                onChange={(e) => setAmountText(e.currentTarget.value)}
               />
               <TextField
                 id="financialDate"
@@ -262,7 +272,9 @@ export function FinancialRecordForm({ record, template, accountId, general, onSa
                 type="date"
                 required
                 defaultValue={record?.date ?? template?.due ?? DEMO_TODAY}
+                onChange={(e) => setDateText(e.currentTarget.value)}
               />
+              {isGeneralScope && <ConversionField currency={currency} amount={amountText} date={dateText} lockedRateId={record && currencyOf(record) === currency && record.date === dateText ? record.fxRateId : undefined} />}
               {reviewable && (
                 <Field label="Deductibility review" htmlFor="financialDeductibility" help="Optional, your own classification. Not tax advice; the full amount is kept.">
                   <NativeSelect id="financialDeductibility" name="financialDeductibility" value={review} onValueChange={setReview} options={deductibilityOptions} />

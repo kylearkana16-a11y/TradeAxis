@@ -106,6 +106,15 @@ V13 stays in docs/design for phases not yet modernized.
 - Funded allocation is not personal cash.
 - Broker deposits are not trading profit.
 - Never silently combine different currencies.
+- Multi-currency (P2G-R): keep the original amount and currency of every
+  record; convert to the workspace reporting currency (default USD) only
+  in `src/lib/finance/fx.ts`, once per record, with the owner's manual
+  rate of the record's own date (1 original = rate reporting; inverse
+  only from the same day's rate; no cross rates, no rate API, no
+  floats). A missing rate leaves the record unconverted and disclosed,
+  never zero. Rates are immutable; corrections are audited revisions;
+  a saved record keeps its locked rate. Realized R stays native net ÷
+  native risk; returns stay in the account's currency.
 - Preserve failed challenge costs and history.
 - Strategy assignment does not automatically attribute
   trades to a strategy.

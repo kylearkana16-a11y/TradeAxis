@@ -23,6 +23,8 @@ export function JournalView() {
   // Real accounts by default; a demo account chosen alone shows its own trades.
   const shown = accountsInScope(accounts, accountFilter, environment);
   const trades = forAccounts(inPeriod(workspace.trades, period), shown);
+  // P2G-R: a trade whose day has no rate stays listed in its own currency, so its journal stays reachable; it is not in the totals.
+  const listed = [...trades, ...forAccounts(inPeriod(workspace.unconvertedTrades, period), shown)];
   const reviewed = trades.filter((t) => isReviewed(journal[t.id])).length;
   const images = trades.reduce((total, t) => total + (journal[t.id]?.images.length ?? 0), 0);
 
@@ -46,7 +48,7 @@ export function JournalView() {
         id="journal"
         title="Trade history"
         description="Select a trade to edit its journal."
-        trades={trades}
+        trades={listed}
         emptyText={PERSONAL && !workspace.trades.length ? NO_TRADES : undefined}
       />
       {PERSONAL && <SyncStatus accounts={shown} />}

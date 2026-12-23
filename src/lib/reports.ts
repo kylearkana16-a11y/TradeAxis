@@ -7,6 +7,7 @@ import { accountsInScope, forAccounts } from "@/lib/finance/scope";
 import { tradeStats } from "@/lib/finance/trading";
 import type { ReportType } from "@/lib/report-builder";
 import { PERSONAL } from "@/lib/mode";
+import { reportingCurrency } from "@/lib/finance/reporting";
 
 export interface ReportSettings {
   type: ReportType;
@@ -92,7 +93,7 @@ export function reportCsv(report: ReportData, { from, to }: ReportSettings): Par
     ...report.accounts.map(({ account, login, stats }) => [
       status,
       ...strategy,
-      ...[from, to, account.label, login, account.type, account.status, "USD", stats.count, stats.wins, stats.losses, stats.breakEven],
+      ...[from, to, account.label, login, account.type, account.status, reportingCurrency(), stats.count, stats.wins, stats.losses, stats.breakEven],
       stats.winRate?.toFixed(2) ?? "N/A",
       stats.profitFactor?.toFixed(2) ?? "N/A",
       stats.count ? stats.net.toFixed(2) : "N/A",

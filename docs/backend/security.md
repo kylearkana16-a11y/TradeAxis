@@ -86,7 +86,13 @@ app.can_access_workspace(workspace_id uuid) returns boolean
 | `workspaces` | owner | owner | owner, same owner after | none |
 | All other workspace tables | access | access | access before and after | access |
 | `trade_deals`, `import_rows` | access | access | link columns only | access (account deletion) |
+| `exchange_rates` (P2G-R) | access | access | `superseded_at` only (column grant), once (guard trigger) | none (no grant) |
 | `audit_events` | access | access, actor = current user | none | through the deletion function only |
+
+Exchange-rate rules (P2G-R): rates, corrections and the reporting currency change only through signed-in server actions in personal mode
+(`src/server/actions/currency.ts`); the workspace comes from the verified user, never from the form. A rate correction, a repriced record and a
+reporting-currency change each write an audit line (`exchange_rate.corrected`, `ledger_entry.repriced`, `workspace.reporting_currency_changed`).
+The guard function `app.exchange_rate_guard` has no execute grant; the trigger runs it. No external rate service is called.
 
 "Access" is `(select app.can_access_workspace(workspace_id))`. Composite foreign keys also stop a row from pointing at another workspace's parent.
 

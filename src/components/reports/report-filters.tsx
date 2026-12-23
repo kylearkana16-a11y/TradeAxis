@@ -5,7 +5,8 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { recordYears } from "@/lib/analytics/monthly";
 import type { Account, CashRecord, EnvironmentScope, Strategy, Trade } from "@/lib/domain/types";
-import { CURRENCIES, deductibilityOptions } from "@/lib/finance/general";
+import { deductibilityOptions } from "@/lib/finance/general";
+import { reportingCurrency } from "@/lib/finance/reporting";
 import { firmNames } from "@/lib/finance/scope";
 import { financeScopeOf, GROUP_NAMES, inReport, isTradingReport, periodOf, rangeOf, REPORT_FILTERS, REPORT_TYPES, type ReportFilter, type ReportType } from "@/lib/report-builder";
 import type { ReportSettings } from "@/lib/reports";
@@ -67,7 +68,8 @@ export function ReportFilters({ settings, data }: ReportFiltersProps) {
     group: withAll("All transaction types", groups.map((value) => ({ value, label: GROUP_NAMES[value] }))),
     status: withAll("All statuses", named(unique(records.map((r) => r.status)))),
     deductibility: withAll("All reviews", deductibilityOptions),
-    currency: named(CURRENCIES),
+    // P2G-R: financial reports are in the reporting currency; other currencies are converted, or disclosed when a rate is missing.
+    currency: named([reportingCurrency()]),
   };
   return (
     <>

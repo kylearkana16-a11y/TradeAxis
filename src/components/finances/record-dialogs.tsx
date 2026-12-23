@@ -1,6 +1,8 @@
 "use client";
 
 import { ConfirmPhraseForm } from "@/components/common/confirm-phrase-form";
+import { formatRate } from "@/lib/finance/currency";
+import { nativeRecord } from "@/lib/finance/fx";
 import { DetailPair } from "@/components/common/primitives";
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
@@ -21,6 +23,25 @@ const accountName = (record: CashRecord, accounts: readonly { id: string; label:
   accounts.find((a) => a.id === record.account)?.label ?? "None · whole business";
 
 
+/** P2G-R traceability: original amount, rate, its date and source, or why the record is not converted. */
+function ConversionDetails({ record }: { record: CashRecord }) {
+  const { fx } = record;
+  if (!fx || fx.status === "same") return null;
+  if (fx.status === "missing") {
+    return <DetailPair label={`Converted (${fx.to})`} value={`N/A · no ${fx.from}→${fx.to} rate for ${fx.date}. Add it in Settings → Workspace preferences.`} />;
+  }
+  const original = nativeRecord(record);
+  return (
+    <>
+      <DetailPair label={`Original amount (${fx.from})`} value={formatMoney(signedAmount(original), fx.from, true)} />
+      {original.deductibleAmount !== undefined && <DetailPair label="Original deductible part" value={formatMoney(original.deductibleAmount, fx.from)} />}
+      <DetailPair label="Exchange rate" value={fx.inverse ? `1 ${fx.to} = ${formatRate(fx.rate!)} ${fx.from} (used inverted)` : `1 ${fx.from} = ${formatRate(fx.rate!)} ${fx.to}`} />
+      <DetailPair label="Rate date" value={`${fx.date}${fx.locked ? " · locked when saved" : ""}`} />
+      <DetailPair label="Rate source" value={`${fx.source ?? ""}${fx.reference ? ` · ${fx.reference}` : ""}`} />
+    </>
+  );
+}
+
 export function RecordDetails({ record, onClose }: { record: CashRecord; onClose: () => void }) {
   const { accounts } = useWorkspace();
   const { receipt } = record;
@@ -32,7 +53,8 @@ export function RecordDetails({ record, onClose }: { record: CashRecord; onClose
       {record.description && <DetailPair label="Description" value={record.description} />}
       <DetailPair label="Date" value={record.date} />
       {record.pendingSince && <DetailPair label="Pending since" value={record.pendingSince} />}
-      <DetailPair label="Amount" value={formatMoney(signedAmount(record), currencyOf(record), true)} />
+      <DetailPair label={record.fx?.status === "converted" ? `Amount (${currencyOf(record)})` : "Amount"} value={formatMoney(signedAmount(record), currencyOf(record), true)} />
+      <ConversionDetails record={record} />
       <DetailPair label="Payment status" value={record.status} />
       <DetailPair label={isGeneral(record) ? "Linked account" : "Account"} value={accountName(record, accounts)} />
       {record.recurring && <DetailPair label="Repeats" value={RECURRENCE[record.recurring].label} />}

@@ -126,7 +126,7 @@ jobs:
           docker exec "$db" sh -c 'pg_dump -U postgres -Fc --schema=app -f /tmp/app.dump postgres && createdb -U postgres restore_check &&
             pg_restore -U postgres --no-owner --exit-on-error -d restore_check /tmp/app.dump'
           count=$(docker exec "$db" psql -U postgres -d restore_check -tAc "select count(*) from pg_tables where schemaname = 'app' and tablename <> '_prisma_migrations' and rowsecurity")
-          test "$count" = 22
+          test "$count" = 23
 
   # A personal build with real sign-in, against Supabase's own Auth server and a mail catcher on the runner. No message leaves it.
   auth:

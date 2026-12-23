@@ -1,4 +1,4 @@
-import { BASE_CURRENCY, currencyOf, inGroup, liveFunding, propCash } from "./cash";
+import { reportingCurrency, currencyOf, inGroup, liveFunding, propCash } from "./cash";
 import { deductibilityOf, isExpense } from "./general";
 import { roundCents, sumBy } from "./money";
 import type { CashRecord, Deductibility } from "@/lib/domain/types";
@@ -7,7 +7,7 @@ import type { CashRecord, Deductibility } from "@/lib/domain/types";
  * Every cash total of a set of records, in one currency. Records in another currency are counted in `excluded` and never converted.
  * Capital transfers, pending payouts and unpaid expenses are reported apart and never part of income, expenses or ROI.
  */
-export function financialSummary(records: readonly CashRecord[], currency = BASE_CURRENCY) {
+export function financialSummary(records: readonly CashRecord[], currency = reportingCurrency()) {
   const counted = records.filter((r) => currencyOf(r) === currency);
   const prop = propCash(counted, currency);
   const live = liveFunding(counted, currency);
@@ -60,7 +60,7 @@ export interface DeductibilityTotals extends Record<Deductibility, number> {
  * Paid expenses per review status, at full amounts, and the confirmed deductible and non-deductible amounts. Needs review and
  * unquantified partial reviews are in neither confirmed total. An owner's review, never tax advice.
  */
-export function deductibilityTotals(records: readonly CashRecord[], currency = BASE_CURRENCY): DeductibilityTotals {
+export function deductibilityTotals(records: readonly CashRecord[], currency = reportingCurrency()): DeductibilityTotals {
   const paid = records.filter((r) => isExpense(r) && currencyOf(r) === currency);
   const of = (status: Deductibility) => sumBy(paid.filter((r) => deductibilityOf(r) === status), (r) => r.amount);
   const partial = paid.filter((r) => deductibilityOf(r) === "partial");

@@ -24,10 +24,14 @@ export function applyTradeRisks(trades: readonly Trade[], risks: TradeRisks): Tr
   });
 }
 
-/** Realized net P&L ÷ initial monetary risk; null when the risk is missing or not above zero. */
-export function realizedR(trade: Pick<Trade, "net" | "initialRisk">): number | null {
-  const risk = positive(trade.initialRisk);
-  return risk === null ? null : trade.net / risk;
+/**
+ * Realized net P&L ÷ initial monetary risk; null when the risk is missing or not above zero. Both come from the trade as recorded, in its
+ * account's currency (P2G-R), so the reporting currency never changes a trade's R and no exchange rate is applied to either.
+ */
+export function realizedR(trade: Pick<Trade, "net" | "initialRisk" | "native">): number | null {
+  const own = trade.native ?? trade;
+  const risk = positive(own.initialRisk);
+  return risk === null ? null : own.net / risk;
 }
 
 export interface RSummary {

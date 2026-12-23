@@ -35,6 +35,7 @@ export const ACCOUNT = {
   archivedAt: true,
   environment: true,
   stage: true,
+  currency: true,
   connection: { select: { method: true, status: true, lastSuccessAt: true } },
   // Only the newest snapshot: the pages show the latest recorded balance and never a history that was not recorded.
   snapshots: { orderBy: [{ observedAt: "desc" }, { createdAt: "desc" }], take: 1, select: { observedAt: true, balance: true, equity: true } },
@@ -66,6 +67,7 @@ export function toRecord(row: AccountRow): AccountRecord {
     archivedOn: row.archivedAt ? manilaDay(row.archivedAt) : null,
     environment: row.environment as AccountEnvironment,
     stage: row.stage as AccountStage | null,
+    currency: row.currency,
     connection: row.connection && {
       method: row.connection.method as AccountConnectionState["method"],
       status: row.connection.status as AccountConnectionState["status"],

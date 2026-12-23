@@ -79,6 +79,7 @@ export async function createAccount(viewer: VerifiedClaims, values: AccountValue
           openingBalance: values.openingBalance,
           environment: values.environment,
           stage: values.stage,
+          currency: values.currency ?? "USD",
         },
         select: { id: true },
       });
@@ -103,6 +104,11 @@ export async function updateAccount(viewer: VerifiedClaims, id: string, values: 
       const before = await accountRow(db, workspaceId, id);
       const prop = before.type !== "Personal Live";
       if (prop !== (values.type !== "Personal Live")) throw new RecordError("invalid", "A prop account cannot become a live account, or the reverse.");
+      // The denomination of an account with trades or financial records stays: changing it would reinterpret every recorded amount.
+      const currency = values.currency ?? before.currency;
+      if (currency !== before.currency && ((await db.trade.count({ where: { workspaceId, accountId: id } })) || (await db.ledgerEntry.count({ where: { workspaceId, accountId: id } })))) {
+        throw new RecordError("invalid", "This account already has trades or financial records, so its currency stays.");
+      }
       const renamed = values.providerName !== before.providerName;
       const firm = prop && renamed ? await firmNamed(db, workspaceId, values.providerName, firmKey) : null;
       const name = firm?.name ?? values.providerName;
@@ -122,6 +128,7 @@ export async function updateAccount(viewer: VerifiedClaims, id: string, values: 
         openingBalance: values.openingBalance,
         environment: values.environment,
         stage: values.stage,
+        currency,
       };
       const row = await db.account.update({ where: { id: before.id }, data, select: ACCOUNT });
       const after = toRecord(row);

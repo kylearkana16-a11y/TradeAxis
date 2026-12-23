@@ -1,5 +1,6 @@
 "use client";
 
+import { reportingCurrency } from "@/lib/finance/reporting";
 import { Card } from "@/components/ui/card";
 import { Glyph } from "@/components/ui/glyph";
 import { DataTable } from "@/components/common/data-table";
@@ -59,7 +60,7 @@ export function CalendarDayView({ date: requestedDate }: { date: string }) {
         }
       />
       <SectionTitle title="Trading performance">
-        <small>Closed trades · USD</small>
+        <small>{`Closed trades · ${reportingCurrency()}`}</small>
       </SectionTitle>
       <MetricGrid className="day-stat-grid">
         <Metric

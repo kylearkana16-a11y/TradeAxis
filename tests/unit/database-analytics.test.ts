@@ -51,7 +51,7 @@ test("a report names a demo or mixed environment; real needs no line; financial 
 const record: AccountRecord = {
   id: "a1", propFirmId: null, providerName: "IC Markets", broker: "", label: "IC Live", code: "IC", type: "Personal Live", status: "Active",
   size: null, login: "123456", server: "ICM-Live", platform: "MT5", openedOn: null, openingBalance: "10000.00", createdOn: "2026-12-01",
-  archivedOn: null, environment: "real", stage: null, connection: null,
+  archivedOn: null, environment: "real", stage: null, currency: "USD", connection: null,
 };
 
 test("balance and equity come only from the newest recorded snapshot; none recorded stays unknown", () => {

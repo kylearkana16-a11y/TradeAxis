@@ -46,6 +46,7 @@ describe("account fields on the server", () => {
         openingBalance: null,
         environment: "real",
         stage: null,
+        currency: null,
       },
     });
   });
@@ -70,6 +71,8 @@ describe("account fields on the server", () => {
       date: { ...prop, openedOn: "2026-02-30" },
       empty: { ...prop, label: "   " },
       long: { ...prop, label: "x".repeat(81) },
+      currency: { ...prop, currency: "XYZ" },
+      lowercase: { ...prop, currency: "eur" },
       nothing: null,
     };
     for (const [name, raw] of Object.entries(cases)) expect("error" in parseAccountFields(raw, TODAY), name).toBe(true);
@@ -78,7 +81,7 @@ describe("account fields on the server", () => {
   test("reads only the known fields, so no workspace, owner or id can be passed in", () => {
     const parsed = parseAccountFields({ ...prop, workspaceId: "w", ownerId: "o", id: "i", propFirmId: "f" }, TODAY);
     expect("value" in parsed && Object.keys(parsed.value).sort()).toEqual(
-      ["environment", "label", "login", "openedOn", "openingBalance", "providerName", "server", "serverKey", "size", "stage", "status", "type"],
+      ["currency", "environment", "label", "login", "openedOn", "openingBalance", "providerName", "server", "serverKey", "size", "stage", "status", "type"],
     );
   });
 });
@@ -98,7 +101,7 @@ describe("saved account in the UI", () => {
   const record: AccountRecord = {
     id: "a1", propFirmId: "f1", providerName: "Alpha", broker: "Alpha", label: "L", code: "A", type: "Prop Funded", status: "Active",
     size: "100000.00", login: "1", server: "S", platform: "MT5", openedOn: null, openingBalance: null, createdOn: "2026-12-23",
-    archivedOn: null, environment: "real", stage: null, connection: { method: "manual", status: "never", lastSuccessAt: null },
+    archivedOn: null, environment: "real", stage: null, currency: "USD", connection: { method: "manual", status: "never", lastSuccessAt: null },
   };
 
   test("allocation is not balance or equity, and no balance is invented", () => {

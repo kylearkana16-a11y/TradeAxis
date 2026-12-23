@@ -51,7 +51,8 @@ test("the financial summary equals the shared summary and keeps transfers, pendi
   expect(table(report, "Shown separately, not in the result").rows).toEqual([
     ["Broker deposits", 500], ["Broker withdrawals", 0], ["Pending payouts", 750], ["Unpaid general expenses", 20],
   ]);
-  expect(report.notes.join(" ")).toContain("1 record is in another currency and left out.");
+  // P2G-R: the PHP expense has no rate for its date, so it is disclosed, by currency, and left out of the partial totals.
+  expect(report.notes.join(" ")).toContain("Incomplete conversion: these totals are partial. 1 record has no exchange rate for its date and is left out (−₱1,500.00).");
 });
 
 test("income, expense and monthly rows add up to their totals", () => {
@@ -84,7 +85,8 @@ test("expense report splits categories, months, kinds and reviews", () => {
 test("filters narrow the records, and account filters leave out whole-business records", () => {
   expect(value(build({ type: "expense", category: "FX Replay" }), "Total paid expenses")).toBe(35);
   expect(value(build({ type: "expense", deductibility: "potential" }), "Total paid expenses")).toBe(35);
-  expect(value(build({ type: "expense", currency: "PHP" }), "Total paid expenses")).toBe(1500);
+  // P2G-R: a financial report is always in the reporting currency; choosing another code never reports it unconverted.
+  expect(value(build({ type: "expense", currency: "PHP" }), "Total paid expenses")).toBe(1309);
   expect(value(build({ group: "payout" }), "Total paid expenses")).toBe(0);
   expect(value(build({ group: "payout" }), "Financial ROI")).toBeNull();
   expect(value(build({ status: "Pending" }), "Net financial result")).toBe(0);
@@ -149,9 +151,13 @@ test("CSV totals come from the same numbers as the page", () => {
   const summary = summaryCsv(report, settings);
   expect(summary).toContainEqual(["Financial Summary", "2026-11-01", "2026-12-19", "USD", "Income and expenses", "Net financial result", "Amount", 1040]);
   const [header, ...rows] = detailCsv(report);
-  expect(rows).toHaveLength(13);
+  // 13 counted records plus the unconverted PHP expense, which keeps its original amount and has no converted amount.
+  expect(rows).toHaveLength(14);
   const amount = header.indexOf("Amount");
-  const counted = rows.filter((r) => !["Broker transfer", "Pending payout", "Unpaid general expense"].includes(r[1] as string));
+  const conversion = header.indexOf("Conversion");
+  const unconverted = rows.filter((r) => r[conversion] === "Not converted: no rate for this date");
+  expect(unconverted.map((r) => [r[amount], r[header.indexOf("Original amount")], r[header.indexOf("Original currency")]])).toEqual([["N/A", "-1500.00", "PHP"]]);
+  const counted = rows.filter((r) => !unconverted.includes(r) && !["Broker transfer", "Pending payout", "Unpaid general expense"].includes(r[1] as string));
   expect(counted.reduce((sum, r) => sum + (r[amount] as number), 0)).toBe(1040);
 });
 
