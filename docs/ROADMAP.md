@@ -79,8 +79,8 @@ Design, blockers and owner decisions: `docs/backend/implementation-plan.md`.
 | P2C | Authentication, protected routes, demo and personal mode | Complete; Gmail SMTP and the owner's real sign-in verified 2026-12-23 (P2C-R2) |
 | P2D | Accounts, prop firms and manual account connections saved on the server, with audit lines | Complete: accepted by the owner with P2D-R, 2026-12-23 |
 | P2D-R | Owner account verified; Demo/Real and Free Trial saved per account; connection status shown apart from lifecycle; demo results out of real totals; first backup and restore test | Complete 2026-12-23: migration applied, ACG account classified Demo / Free Trial, Real/Demo/All filter; PR #14, main `82bfec9`; owner smoke checks passed (P2D_ACCOUNTS_PROP_FIRMS_PERSISTENCE_COMPLETE) |
-| P2E | Persistent financial ledger: fees, deposits, withdrawals, payouts, settlements, general expenses, initial account fee and deposit | Built 2026-12-23 without a migration; owner acceptance open (with P2E-R) |
-| P2E-R | Actual-finance-only account selectors (no Demo); account-specific form and its empty state; optional Deductibility Review | Built 2026-12-23 without a migration; owner acceptance open |
+| P2E | Persistent financial ledger: fees, deposits, withdrawals, payouts, settlements, general expenses, initial account fee and deposit | Complete: accepted by the owner with P2E-R, 2026-12-23 (PR #16, main `f1c7cc0`; no migration) (P2E_FINANCIAL_LEDGER_PERSISTENCE_COMPLETE) |
+| P2E-R | Actual-finance-only account selectors (no Demo); account-specific form and its empty state; optional Deductibility Review | Complete: accepted by the owner 2026-12-23 (PR #17, main `59fd713`; no migration) |
 | Removed | Dedicated Paid Prep Expense category | Cancelled by the owner 2026-12-23; existing categories unchanged |
 | P2E.1 | Partial payout settlement, multiple receipt transactions, remaining outstanding amounts, settlement reversal with reasons and audit history, reconciliation safeguards | Not started |
 | P2F | Performance with large workspaces | Not started |
