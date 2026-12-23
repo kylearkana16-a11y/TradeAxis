@@ -14,7 +14,7 @@ TradeAxis launches as a **public multi-user application on Vercel**.
 
 ## Until P2K and P2L
 
-- Finish the existing phases in order: P2G-R acceptance, then P2H, P2I, P2J, P2K and P2L. Start each one only when the owner authorizes it.
+- Finish the existing phases in order (P2G-R accepted 2026-12-24): P2H, P2I, P2J, P2K and P2L. Start each one only when the owner authorizes it.
   No phase starts early.
 - Keep the current personal authentication settings: registration closed in Supabase and only `TRADEAXIS_OWNER_ID` accepted
   (`CLAUDE.md`, "Personal Authentication Rules").

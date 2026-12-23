@@ -525,6 +525,34 @@ captured only one display mode. Screenshots stay local (`artifacts/p2g/`, gitign
 - **Verified:** no secret value or fragment of one in any Git object, GitHub pull request, issue, comment or release, published artifact, or
   local artifact folder. No migration, no deployment, no database record, policy or grant changed.
 
+## P2G-R closeout and owner acceptance, 2026-12-24
+
+The owner accepted P2G-R on the completed automated acceptance and the final payout currency verification
+(P2G_R_MULTI_CURRENCY_CONVERSION_COMPLETE).
+
+- **PR #27** (main `44f44d5`): multi-currency implementation, including the correction preview fix.
+- **PR #28** (main `7f18940`): credential redaction remediation (P2G-R-S above). Rotation declined, deferred to P2L.
+- **PR #30** (main `74f2771`): automated authenticated acceptance in CI (`tests/auth/workspace-z-acceptance.spec.ts`,
+  `tests/db/acceptance.test.ts`, hand-calculated USD/EUR figures, PDF text checks) and five defect fixes: the finance P&L header names the
+  reporting currency, the personal report title, journal risk and net-correction labels use the account currency, the reporting-currency
+  select no longer goes stale after sign-in, and a converted financial record can be deleted (the phrase uses the native amount).
+- **PR #31** (main `2716573`): the payout settle form and drawer show and link the native settlement amount under any reporting currency
+  (`tests/unit/payout-currency.test.ts`, `tests/auth/workspace-zz-payout-currency.spec.ts`).
+- **Migration:** `20261224000000_multi_currency` approved by the owner and applied to the official project (23 tables with RLS, 87
+  policies, 81 grants, existing content hashes unchanged). No other migration in P2G-R.
+- **Backups:** `*-2026-12-24-pre-p2g-r.dump` and `*-2026-12-24-pre-p2g-r-apply.dump` both restore-tested on local PostgreSQL 17 (Backup log
+  in `operations.md`).
+- **Automated acceptance:** typecheck and lint clean; unit 275, database 189 (incl. the 11 independent acceptance tests); demo browser
+  141/141; signed-in acceptance in CI run 51423273263 (8/8). Official records unchanged by the acceptance runs.
+- **Final payout currency regression:** EUR and PHP reporting, outstanding, overpayment and converted cases pass; CI run 51428439819 on the
+  PR and post-merge run 51429912298 on main `2716573`, 8/8 green each.
+- **Documented limitations:** trading conversions follow the active rate revision of the closing day (not locked; locking needs a `trades`
+  rate column and a migration); account-specific records and payout settlements stay USD, no cross-currency settlement; rates are entered
+  by hand (no rate API, scheduler or backfill); the rollback script is valid only while no non-USD data exists, afterwards fix forward;
+  personal-mode page load times not measured; known flakes: the demo scrollbar-fade test and the signed-in "expired session" test.
+- **Preserved:** automation-only trading journal (no manual trade creation); public registration only at P2L deployment; credential
+  rotation deferred to P2L, before public access; the official Supabase project `srrkstlurqsajqsikcwm`.
+
 ## Exact next task
 
-Owner verification and acceptance of P2G-R (migration applied, PR #27 merged). P2H, P2I and P2J are not started.
+P2H (private file attachments), only when the owner authorizes it. P2I and P2J are not started.
