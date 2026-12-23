@@ -769,11 +769,14 @@ test("performance: production build, signed in, measured on the CI runner", asyn
   });
   expect(await savedCurrency()).toBe("USD");
 
-  const pages: [string, string][] = [
-    ["/", "Overview"], ["/finances", "Finances"], ["/accounts", "Accounts"], ["/prop-firms", "Prop Firms"], ["/calendar", "Calendar"],
-    ["/journal", "Journal"], ["/analytics", "Analytics"], ["/strategies", "Strategies"], ["/reports", "Reports"], ["/settings", "Settings"],
+  // [address, sidebar link, page heading]; Settings is opened from the header, not the sidebar.
+  const pages: [string, string | null, string][] = [
+    ["/", "Overview", "Overview"], ["/finances", "Finances", "Finances"], ["/accounts", "Accounts", "Accounts"],
+    ["/prop-firms", "Prop Firms", "Prop firms"], ["/calendar", "Calendar", "Calendar"], ["/journal", "Journal", "Trade journal"],
+    ["/analytics", "Analytics", "Analytics"], ["/strategies", "Strategies", "Strategies"], ["/reports", "Reports", "Reports"],
+    ["/settings", null, "Settings"],
   ];
-  for (const [path, title] of pages) {
+  for (const [path, , title] of pages) {
     await timed(`initial load ${path}`, async () => {
       await open(page, path);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
@@ -785,9 +788,10 @@ test("performance: production build, signed in, measured on the CI runner", asyn
     timings[timings.length - 1].browser = nav;
   }
   await open(page, "/");
-  for (const [, title] of pages.slice(1)) {
-    await timed(`sidebar navigation → ${title}`, async () => {
-      await page.locator("#sidebar").getByRole("link", { name: title, exact: true }).click();
+  for (const [, link, title] of pages.slice(1)) {
+    if (!link) continue;
+    await timed(`sidebar navigation → ${link}`, async () => {
+      await page.locator("#sidebar").getByRole("link", { name: link, exact: true }).click();
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
     });
   }
