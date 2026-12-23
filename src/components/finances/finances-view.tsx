@@ -22,6 +22,7 @@ import { setUi, useUi } from "@/state/ui-store";
 import { useWorkspace } from "@/state/workspace-store";
 import { FinancialRecordForm } from "./financial-record-form";
 import { DeleteRecordDialog, RecordDetails } from "./record-dialogs";
+import { PayoutDialog } from "./payout-dialog";
 import { SettlePayoutForm } from "./settle-payout-form";
 
 const TITLES: Record<FinanceScope, string> = {
@@ -33,7 +34,7 @@ const TITLES: Record<FinanceScope, string> = {
 
 /** What the form or a dialog is working on. Only one is open at a time. */
 type Task =
-  | { kind: "settle" | "view" | "edit" | "delete"; id: string }
+  | { kind: "settle" | "view" | "edit" | "delete" | "payout"; id: string }
   | { kind: "repeat"; reminder: Reminder }
   | null;
 
@@ -106,6 +107,9 @@ export function FinancesView() {
         <SettlePayoutForm key={target.id} payout={target} onSaved={done} onCancel={() => setTask(null)} />
       )}
       {task?.kind === "view" && target && <RecordDetails record={target} onClose={() => setTask(null)} />}
+      {task?.kind === "payout" && (
+        <PayoutDialog pendingId={task.id} onClose={() => setTask(null)} onRecord={() => start({ kind: "settle", id: task.id })} onSaved={done} />
+      )}
       {task?.kind === "delete" && target && <DeleteRecordDialog record={target} onClose={() => setTask(null)} onDeleted={done} />}
 
       <Tabs
@@ -120,7 +124,7 @@ export function FinancesView() {
       {scope === "all" && <AllFinanceMetrics summary={summary} />}
       {scope === "prop" && <PropCashMetrics cash={summary.prop} />}
       {scope === "live" && <LiveTradingMetrics funding={summary.live} stats={tradeStats(liveTrades)} />}
-      {scope === "general" && <GeneralMetrics summary={summary} potential={deductibilityTotals(records.filter((r) => r.group === "overhead")).potential} />}
+      {scope === "general" && <GeneralMetrics summary={summary} potential={deductibilityTotals(records.filter((r) => r.group === "overhead")).deductible} />}
       {summary.excluded > 0 && (
         <Notice className="page-panel">
           {`${plural(summary.excluded, "record")} in another currency ${summary.excluded === 1 ? "is" : "are"} listed below but not part of the USD totals. No conversion rate is stored.`}
@@ -140,7 +144,7 @@ export function FinancesView() {
             records={ledgerRecords(records.filter((r) => inFinanceScope(r, scope)), financeTab)}
             onSettle={financeTab === "pending" ? (r) => start({ kind: "settle", id: r.id }) : undefined}
             actions={{
-              onView: (r) => setTask({ kind: "view", id: r.id }),
+              onView: (r) => setTask(r.group === "pending" || r.receiptOf ? { kind: "payout", id: r.receiptOf ?? r.id } : { kind: "view", id: r.id }),
               onEdit: (r) => start({ kind: "edit", id: r.id }),
               onDelete: (r) => setTask({ kind: "delete", id: r.id }),
             }}

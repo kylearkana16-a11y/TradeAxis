@@ -49,7 +49,8 @@ describe.each(OWNED)("%s", (table) => {
       await expect(asA(`UPDATE app.${table} SET action = 'x' WHERE workspace_id = $1`, [a.workspace])).rejects.toMatchObject(DENIED);
     } else {
       expect((await remove()).rowCount).toBe(0);
-      const column = LINKS_ONLY.includes(table) ? "trade_id" : "created_at";
+      // A payout receipt changes only by its date or its reversal (P2E.1).
+      const column = LINKS_ONLY.includes(table) ? "trade_id" : table === "payout_settlements" ? "received_date" : "created_at";
       const touch = (workspace: string) => asA(`UPDATE app.${table} SET ${column} = ${column} WHERE workspace_id = $1`, [workspace]);
       expect((await touch(b.workspace)).rowCount).toBe(0);
       expect((await touch(a.workspace)).rowCount).toBeGreaterThan(0);
@@ -89,7 +90,8 @@ test.each([
   ["payout_settlements", "receipt_entry_id", "receipt"], ["trade_deals", "trade_id", "trade"], ["import_rows", "ledger_entry_id", "receipt"],
 ] as const)("%s.%s cannot link to another user's record", async (table, column, target) => {
   const link = asA(`UPDATE app.${table} SET ${column} = $1 WHERE ${column} IS NOT NULL`, [b[target]]);
-  await expect(link).rejects.toMatchObject(FOREIGN_KEY);
+  // A payout receipt's link cannot be changed at all; a new cross-workspace link is refused in tests/db/ledger.test.ts.
+  await expect(link).rejects.toMatchObject(table === "payout_settlements" ? DENIED : FOREIGN_KEY);
 });
 
 test("an audit event names the user who wrote it", async () => {

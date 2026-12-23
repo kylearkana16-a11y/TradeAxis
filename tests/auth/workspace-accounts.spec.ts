@@ -231,9 +231,22 @@ test("financial records persist: an initial fee, a general expense, a settled pa
   await expect(page.getByText("$300.00 pending")).toBeVisible();
   await financeScope("Prop Firms");
   await page.getByRole("group", { name: "Financial record type" }).getByRole("button", { name: "Pending payouts" }).click();
-  await page.getByRole("button", { name: "Mark payout of $300.00 received" }).click();
+  // Received in two payments on the server: $200 first leaves $100 outstanding, then the rest.
+  await page.getByRole("button", { name: "Record payment for payout of $300.00" }).click();
+  await page.getByLabel("Received amount").fill("200");
   await page.getByRole("button", { name: "Confirm received" }).click();
-  await expect(page.getByRole("status")).toContainText("Payout marked received.");
+  await expect(page.getByRole("status")).toContainText("Payment recorded.");
+  await page.reload();
+  await financeScope("Prop Firms");
+  await page.getByRole("group", { name: "Financial record type" }).getByRole("button", { name: "Pending payouts" }).click();
+  await expect(page.locator("main tbody tr").first()).toContainText("Partially Received");
+  await page.getByRole("button", { name: "Record payment for payout of $100.00" }).click();
+  await page.getByLabel("Received amount").fill("100.01");
+  await page.getByRole("button", { name: "Confirm received" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "more than the outstanding $100.00" })).toBeVisible();
+  await page.getByLabel("Received amount").fill("100");
+  await page.getByRole("button", { name: "Confirm received" }).click();
+  await expect(page.getByRole("status")).toContainText("Payout fully received.");
 
   // Saved on the server: the totals survive a reload, the general expense counts once, nothing is in browser storage.
   await page.reload();

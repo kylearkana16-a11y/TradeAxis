@@ -82,7 +82,7 @@ Design, blockers and owner decisions: `docs/backend/implementation-plan.md`.
 | P2E | Persistent financial ledger: fees, deposits, withdrawals, payouts, settlements, general expenses, initial account fee and deposit | Complete: accepted by the owner with P2E-R, 2026-12-23 (PR #16, main `f1c7cc0`; no migration) (P2E_FINANCIAL_LEDGER_PERSISTENCE_COMPLETE) |
 | P2E-R | Actual-finance-only account selectors (no Demo); account-specific form and its empty state; optional Deductibility Review | Complete: accepted by the owner 2026-12-23 (PR #17, main `59fd713`; no migration) |
 | Removed | Dedicated Paid Prep Expense category | Cancelled by the owner 2026-12-23; existing categories unchanged |
-| P2E.1 | Partial payout settlement, multiple receipt transactions, remaining outstanding amounts, settlement reversal with reasons and audit history, reconciliation safeguards | Not started |
+| P2E.1 | Partial payout settlement, multiple receipt transactions, remaining outstanding amounts, settlement reversal with reasons and audit history, reconciliation safeguards, partial deductible amounts | Built 2026-12-23 on `feat/p2e1-advanced-financial-ledger`; migration `20261223100000_partial_payout_settlement` awaits owner approval before it is applied or merged |
 | P2F | Performance with large workspaces | Not started |
 | P2G-R | Multi-currency: original currency kept, historical exchange rate per transaction, manual rate entry first, no paid rate API at first | Not started |
 | P2H | Private file attachments: financial receipts, invoices, payout confirmations, deposit and withdrawal proofs, journal screenshots, certificates, profile photos | Not started |

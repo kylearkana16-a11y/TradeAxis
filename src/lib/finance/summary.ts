@@ -45,9 +45,35 @@ export function financialSummary(records: readonly CashRecord[], currency = BASE
 
 export type FinancialSummary = ReturnType<typeof financialSummary>;
 
-/** Paid expenses per review status. An owner's review, never tax advice. */
-export function deductibilityTotals(records: readonly CashRecord[], currency = BASE_CURRENCY): Record<Deductibility, number> {
+export interface DeductibilityTotals extends Record<Deductibility, number> {
+  /** Every paid expense, at its full amount: the classification never changes actual cash. */
+  actual: number;
+  /** Deductible expenses in full, plus the confirmed part of partially deductible ones. */
+  deductible: number;
+  /** Non-deductible expenses in full, plus the rest of quantified partially deductible ones. */
+  nonDeductible: number;
+  /** Partially deductible expenses without a confirmed amount, at their full amount; they need review. */
+  partialMissing: number;
+}
+
+/**
+ * Paid expenses per review status, at full amounts, and the confirmed deductible and non-deductible amounts. Needs review and
+ * unquantified partial reviews are in neither confirmed total. An owner's review, never tax advice.
+ */
+export function deductibilityTotals(records: readonly CashRecord[], currency = BASE_CURRENCY): DeductibilityTotals {
   const paid = records.filter((r) => isExpense(r) && currencyOf(r) === currency);
   const of = (status: Deductibility) => sumBy(paid.filter((r) => deductibilityOf(r) === status), (r) => r.amount);
-  return { unreviewed: of("unreviewed"), potential: of("potential"), partial: of("partial"), non: of("non") };
+  const partial = paid.filter((r) => deductibilityOf(r) === "partial");
+  const quantified = partial.filter((r) => r.deductibleAmount !== undefined);
+  const part = sumBy(quantified, (r) => r.deductibleAmount!);
+  return {
+    unreviewed: of("unreviewed"),
+    potential: of("potential"),
+    partial: of("partial"),
+    non: of("non"),
+    actual: sumBy(paid, (r) => r.amount),
+    deductible: roundCents(of("potential") + part),
+    nonDeductible: roundCents(of("non") + sumBy(quantified, (r) => r.amount) - part),
+    partialMissing: sumBy(partial.filter((r) => r.deductibleAmount === undefined), (r) => r.amount),
+  };
 }

@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { Account, CashRecord, Certificate, Goal, JournalEntry, Settlement, Settlements, Strategy, Trade, TradeRisk, TraderProfile } from "@/lib/domain/types";
+import type { Account, CashRecord, Certificate, Goal, JournalEntry, Settlement, SettlementReversal, Settlements, Strategy, Trade, TradeRisk, TraderProfile } from "@/lib/domain/types";
 import { accountLinks, sameLinks, type AccountLinks } from "@/lib/accounts/account-links";
 import { cascadeDelete, dropDeleted, sampleCash } from "@/lib/accounts/delete-account";
 import { toAccount, type AccountRecord, type FirmRecord } from "@/lib/accounts/account-input";
@@ -8,7 +8,7 @@ import { UNASSIGNED } from "@/lib/analytics/query";
 import { DEMO_TODAY } from "@/lib/dates";
 import { attributeTrades, defaultAssignments } from "@/lib/finance/attribution";
 import { applyTradeRisks } from "@/lib/finance/r-multiple";
-import { applySettlements } from "@/lib/finance/settlement";
+import { applySettlements, hasSettlementHistory, normalizeSettlements, payoutsOf, receiptKey } from "@/lib/finance/settlement";
 import { fixtureAccounts, fixtureCash, fixtureProfile, fixtureStrategies, fixtureTrades } from "@/lib/fixtures";
 import { newTrades, type TradeDraft } from "@/lib/imports";
 import { PERSONAL } from "@/lib/mode";
@@ -111,9 +111,8 @@ export function putSavedCash(records: readonly CashRecord[], settlements?: Settl
 export const dropSavedCash = (id: string, settlements: Settlements) =>
   store.set({ cash: store.get().cash.filter((r) => r.id !== id), settlements });
 
-/** Personal mode: a settlement the server saved. */
-export const putSavedSettlement = (pendingId: string, settlement: Settlement) =>
-  store.set({ settlements: { ...store.get().settlements, [pendingId]: settlement } });
+/** Personal mode: the server's receipts after a receipt or a reversal was saved. */
+export const putSavedSettlements = (settlements: Settlements) => store.set({ settlements });
 
 /** Personal mode: a firm the server deleted. It had no account. */
 export const dropFirm = (id: string) => store.set({ firms: store.get().firms.filter((f) => f.id !== id) });
@@ -146,19 +145,27 @@ const mergeTrades = remember(
   (deleted: string[], imported: Trade[], attribution: Part<"attribution">, strategies: Strategy[], risks: Part<"tradeRisks">) =>
     applyTradeRisks(attributeTrades([...dropDeleted(fixtureTrades, deleted), ...imported], attribution, strategies), risks),
 );
-const mergeCash = remember(
-  (deleted: string[], cashEdits: Part<"cashEdits">, deletedCash: string[], own: CashRecord[], settlements: Part<"settlements">) =>
-    applySettlements([...dropDeleted(sampleCash(fixtureCash, { cashEdits, deletedCash }), deleted), ...own], settlements),
-);
+/** Stored records, before settlements are applied. */
+const mergeStoredCash = remember((deleted: string[], cashEdits: Part<"cashEdits">, deletedCash: string[], own: CashRecord[]) => [
+  ...dropDeleted(sampleCash(fixtureCash, { cashEdits, deletedCash }), deleted),
+  ...own,
+]);
+const mergeCash = remember((stored: CashRecord[], settlements: Part<"settlements">) => applySettlements(stored, settlements));
+const mergePayouts = remember((stored: CashRecord[], settlements: Part<"settlements">) => payoutsOf(stored, settlements));
 
 /** Merges the sample records with the owner's. A journal note or an attachment leaves accounts, trades and cash as they are. */
 function merge(state: WorkspaceState) {
   const { deletedAccounts: deleted } = state;
   const accounts = mergeAccounts(deleted, state.accountEdits, state.accounts, state.archived);
+  const stored = mergeStoredCash(deleted, state.cashEdits, state.deletedCash, state.cash);
   return {
     ...state,
     accounts,
-    cash: mergeCash(deleted, state.cashEdits, state.deletedCash, state.cash, state.settlements),
+    cash: mergeCash(stored, state.settlements),
+    /** The same records before settlements are applied, for validating a new receipt. */
+    storedCash: stored,
+    /** Every pending payout with its receipts and derived status, by id, fully received ones included. */
+    payouts: mergePayouts(stored, state.settlements),
     trades: mergeTrades(deleted, state.trades, state.attribution, state.strategies, state.tradeRisks),
     assignments: { ...defaultAssignments(accounts, fixtureTrades), ...state.assignments },
   };
@@ -284,39 +291,65 @@ export function deleteAccount(id: string, confirmed: AccountLinks): ChangeOutcom
 export const addCashRecord = (record: CashRecord) => commit({ cash: [...latest("cash"), record] });
 
 /**
- * Saves a corrected record. For a payout settled from a pending entry, the entry keeps its original date and the settlement gets the
- * corrected receipt date, so it still counts once.
+ * Saves a corrected record. Only stored values are kept: the marks that settlements add for the pages are dropped. A received payout
+ * that is a receipt keeps its receipt date in step while the receipt is active.
  */
-export function updateCashRecord({ pendingSince, ...record }: CashRecord): boolean {
+export function updateCashRecord(edited: CashRecord): boolean {
+  const record = { ...edited };
+  for (const key of ["pendingSince", "receiptOf", "reversalOf", "requested", "derived"] as const) delete record[key];
   const cash = latest("cash");
   const settlements = latest("settlements");
-  const settled = pendingSince !== undefined && settlements[record.id] !== undefined;
-  const base: CashRecord = settled ? { ...record, group: "pending", status: "Pending", date: pendingSince } : record;
+  const dated = Object.fromEntries(
+    Object.entries(settlements).map(([id, list]) => [id, list.map((s) => (s.recordId === record.id && !s.reversal ? { ...s, receivedDate: record.date } : s))]),
+  );
   return commit({
     ...(cash.some((r) => r.id === record.id)
-      ? { cash: cash.map((r) => (r.id === record.id ? base : r)) }
-      : { cashEdits: { ...latest("cashEdits"), [record.id]: base } }),
-    ...(settled && { settlements: { ...settlements, [record.id]: { receivedDate: record.date } } }),
+      ? { cash: cash.map((r) => (r.id === record.id ? record : r)) }
+      : { cashEdits: { ...latest("cashEdits"), [record.id]: record } }),
+    settlements: dated,
   });
 }
 
-/** Permanently deletes one record and every settlement that refers to it. A payout it had settled becomes pending again. */
-export function deleteCashRecord(id: string): ChangeOutcome {
+/** Permanently deletes one record. A payout request with receipts, or a receipt, keeps its history and is never deleted on its own. */
+export function deleteCashRecord(id: string): ChangeOutcome | "history" {
+  if (hasSettlementHistory(id, latest("settlements"))) return "history";
   const cash = latest("cash");
   const deletedCash = latest("deletedCash");
   const own = cash.some((r) => r.id === id);
   if (!own && (deletedCash.includes(id) || !fixtureCash.some((r) => r.id === id))) return "missing";
   const cashEdits = { ...latest("cashEdits") };
   delete cashEdits[id];
-  const settlements = Object.fromEntries(Object.entries(latest("settlements")).filter(([key, s]) => key !== id && s.recordId !== id));
-  const stored = commit({ cash: cash.filter((r) => r.id !== id), cashEdits, settlements, ...(!own && { deletedCash: [...deletedCash, id] }) });
+  const stored = commit({ cash: cash.filter((r) => r.id !== id), cashEdits, ...(!own && { deletedCash: [...deletedCash, id] }) });
   return stored ? "saved" : "session";
 }
 
-/** Records when a pending payout was received. One settled in another tab is read back first and keeps its receipt. */
-export function settlePayout(pendingId: string, settlement: Settlement): boolean {
-  const saved = repository.load().records.settlements;
-  return commit({ settlements: { [pendingId]: settlement, ...store.get().settlements, ...saved } });
+/** Receipts of this tab and of another tab, each once by its id. */
+function currentSettlements(): Settlements {
+  const saved = normalizeSettlements(repository.load().records.settlements);
+  const own = store.get().settlements;
+  const ids = new Set([...Object.keys(own), ...Object.keys(saved)]);
+  return Object.fromEntries(
+    [...ids].map((id) => {
+      const list = [...(saved[id] ?? [])];
+      for (const s of own[id] ?? []) if (!list.some((k) => receiptKey(id, k) === receiptKey(id, s))) list.push(s);
+      return [id, list];
+    }),
+  );
+}
+
+/** Adds one receipt that `buildReceipt` accepted. The same receipt sent twice is kept once. */
+export function addPayoutReceipt(pendingId: string, receipt: Settlement): boolean {
+  const settlements = currentSettlements();
+  const list = settlements[pendingId] ?? [];
+  if (list.some((s) => receiptKey(pendingId, s) === receipt.id)) return commit({ settlements });
+  return commit({ settlements: { ...settlements, [pendingId]: [...list, receipt] } });
+}
+
+/** Reverses one receipt once; its record stays. */
+export function reversePayoutReceipt(pendingId: string, key: string, reversal: SettlementReversal): boolean {
+  const settlements = currentSettlements();
+  const list = (settlements[pendingId] ?? []).map((s) => (receiptKey(pendingId, s) === key && !s.reversal ? { ...s, reversal } : s));
+  return commit({ settlements: { ...settlements, [pendingId]: list } });
 }
 
 /**

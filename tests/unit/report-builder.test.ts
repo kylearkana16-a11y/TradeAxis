@@ -166,3 +166,20 @@ test("months have no gaps and quick periods stop today", () => {
   expect(periodOf({ from: "2026-12-03", to: "2026-12-19" })).toEqual({ year: null, month: null });
   expect(periodOf({ from: "", to: "" })).toEqual({ year: null, month: null });
 });
+
+test("the deductible review sums only confirmed parts and keeps actual expenses whole", () => {
+  const partial = [general({ id: "P1", amount: 100, deductibility: "partial", deductibleAmount: 40 }), general({ id: "P2", amount: 50, deductibility: "partial" })];
+  const report = buildReport({ ...source, cash: [...source.cash, ...partial] }, { ...settings, type: "deductible" })!;
+  expect(report.figures.map((f) => [f.label, f.value])).toEqual([
+    ["Confirmed deductible", 75], ["Confirmed non-deductible", 60], ["Needs review", 1274], ["Partial, amount missing", 50],
+  ]);
+  expect(table(report, "Confirmed deductibility").rows).toEqual([
+    ["Actual expenses (full amounts)", 9, 1459], ["Confirmed deductible", 2, 75], ["Confirmed non-deductible", 1, 60], ["Needs review", 6, 1274],
+    ["Partially deductible, amount missing", 1, 50],
+  ]);
+  const before = financialSummary([...cash, ...extra]);
+  expect(financialSummary([...cash, ...extra, ...partial]).net).toBe(before.net - 150);
+  const csv = JSON.stringify(detailCsv(report));
+  expect(csv).toContain("Partially deductible · 40.00 (40%) deductible");
+  expect(csv).toContain("Partially deductible · amount missing, needs review");
+});

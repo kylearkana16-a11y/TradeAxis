@@ -34,9 +34,12 @@ function textFields<K extends string>(raw: unknown, keys: readonly K[]): Record<
 }
 
 const GENERAL_KEYS = [
-  "type", "category", "customCategory", "description", "amount", "currency", "status", "date", "accountId", "recurring", "deductibility", "reference",
+  "type", "category", "customCategory", "description", "amount", "currency", "status", "date", "accountId", "recurring", "deductibility",
+  "deductibleValue", "deductibleUnit", "reference",
 ] as const satisfies readonly (keyof GeneralRecordInput)[];
-const ACCOUNT_KEYS = ["accountId", "type", "amount", "date", "reference", "deductibility"] as const satisfies readonly (keyof FinancialRecordInput)[];
+const ACCOUNT_KEYS = [
+  "accountId", "type", "amount", "date", "reference", "deductibility", "deductibleValue", "deductibleUnit",
+] as const satisfies readonly (keyof FinancialRecordInput)[];
 
 function draftOf(raw: unknown): dal.LedgerDraft {
   const scope = (raw as { scope?: unknown } | null)?.scope;
@@ -63,9 +66,14 @@ export async function deleteLedgerEntryAction(id: string, phrase: string) {
   return run("delete ledger entry", (viewer) => dal.deleteLedgerEntry(viewer, knownId(id), String(phrase)));
 }
 
-export async function settlePayoutAction(pendingId: string, input: unknown) {
-  return run("settle payout", (viewer) => {
-    const { receivedDate, recordId } = textFields(input, ["receivedDate", "recordId"]);
-    return dal.settlePayout(viewer, knownId(pendingId), { receivedDate, recordId: recordId && knownId(recordId) }, manilaToday());
+/** `id` of the receipt is chosen by the form when it opens, so the same submission sent twice records one receipt. */
+export async function recordPayoutReceiptAction(pendingId: string, input: unknown) {
+  return run("record payout receipt", (viewer) => {
+    const fields = textFields(input, ["id", "amount", "receivedDate", "recordId", "reference", "notes"]);
+    return dal.recordPayoutReceipt(viewer, knownId(pendingId), { ...fields, id: knownId(fields.id), recordId: fields.recordId && knownId(fields.recordId) }, manilaToday());
   });
+}
+
+export async function reversePayoutReceiptAction(receiptId: string, input: unknown) {
+  return run("reverse payout receipt", (viewer) => dal.reversePayoutReceipt(viewer, knownId(receiptId), textFields(input, ["kind", "reason", "date"]), manilaToday()));
 }

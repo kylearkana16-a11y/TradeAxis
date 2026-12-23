@@ -321,7 +321,31 @@ Tests: unit 206 (+3), database 145 (+1; the demo-link case now expects refusal a
 updated (Finances filter without demo, empty state, type-dependent review control). Screenshots (demo-mode preview, browser storage
 only): `artifacts/p2e-r/`, 60 checks over desktop and mobile in both themes.
 
+## P2E.1: advanced financial ledger, 2026-12-23
+
+Why a migration: `payout_settlements` allowed one row per pending payout (unique `workspace_id, pending_entry_id`), held no amount and no
+reversal, and `ledger_entries` had no place for a deductible part. Migration `20261223100000_partial_payout_settlement` (forward only):
+drops that unique key for an index, adds `amount` (backfilled: the linked receipt's amount, else the requested amount the settlement
+completed), `reference`, `notes`, the reversal columns and `ledger_entries.deductible_amount`, with checks, the guard trigger and narrower
+update grants. No row removed or rewritten except the backfill; RLS policies, foreign keys and the cascade for account deletion unchanged.
+Official project at the gate: 0 ledger rows and 0 settlements, so the backfill touches nothing there.
+
+Rules: see `docs/analytics/data-contracts.md` (payout settlement, reversal, deductibility). Server: `recordPayoutReceipt` and
+`reversePayoutReceipt` in `src/server/dal/ledger.ts`, one transaction each, pending row locked; the receipt id is chosen by the form, so a
+repeated submission saves nothing. Audit: `payout_receipt.created`, `payout_receipt.linked`, `payout_receipt.reversed` (kind, field names,
+no amounts), `ledger_entry.updated` for review changes. UI: Record payment (amount, date, reference, notes, optional link) and a Payout
+settlement drawer (requested, received, outstanding, status, receipts, Reverse) in Finances.
+
+Rollback: before the migration is applied, nothing to undo. After it, forward fix only; a manual reversal would need the unique key back,
+which fails as soon as any request has two receipts. Recovery is the pre-migration backup (restore test required at the gate).
+
+Tests: unit 213, database 148 (cases A-J on the restricted role, concurrent receipts, database guard, RLS), browser: partial payment,
+over-payment refusal, recording-error and returned-money reversal (demo), two-part payment on the server (personal spec, CI).
+
+Limits: a receipt is reversed whole, not in part; an error-reversed linked receipt cannot be linked again to another request; editing the
+requested amount after a receipt is refused (reconciliation of a changed request is a later task); payouts stay USD per account.
+
 ## Exact next task
 
-The owner accepted P2E with P2E-R on 2026-12-23 (P2E_FINANCIAL_LEDGER_PERSISTENCE_COMPLETE) and authorized P2E.1 (advanced financial
-ledger: partial payout settlement, settlement reversal, partial deductibility). P2F only after the owner approves it.
+Owner approval of migration `20261223100000_partial_payout_settlement` on the official project, after the pre-migration backup and its
+restore test. Then apply, verify, merge PR, owner acceptance of P2E.1. P2F only after the owner approves it.

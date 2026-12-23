@@ -1,11 +1,11 @@
 import "server-only";
 import { exactMoney, toAccount } from "@/lib/accounts/account-input";
 import type { InitialEntry } from "@/lib/accounts/initial-records";
-import type { Account, CashGroup, CashRecord, CashStatus, Deductibility, Recurrence, Settlement, Settlements } from "@/lib/domain/types";
+import type { Account, CashGroup, CashRecord, CashStatus, Deductibility, Recurrence, ReversalKind, Settlement, Settlements } from "@/lib/domain/types";
 import { isGeneral } from "@/lib/finance/cash";
 import { buildGeneralRecord, type GeneralRecordInput } from "@/lib/finance/general";
-import { buildFinancialRecord, recordPhrase, recordTypeId, type FinancialRecordInput } from "@/lib/finance/records";
-import { applySettlements, buildSettlement } from "@/lib/finance/settlement";
+import { buildFinancialRecord, recordPhrase, type FinancialRecordInput } from "@/lib/finance/records";
+import { buildReceipt, buildReversal, type ReceiptInput, type ReversalInput } from "@/lib/finance/settlement";
 import type { Prisma } from "@/generated/prisma/client";
 import type { VerifiedClaims } from "@/server/db";
 import { accountRecords, audit, type Db, inWorkspace, isUniqueViolation, RecordError } from "./core";
@@ -26,6 +26,7 @@ const ENTRY = {
   reference: true,
   recurring: true,
   deductibility: true,
+  deductibleAmount: true,
 } as const satisfies Prisma.LedgerEntrySelect;
 type EntryRow = Prisma.LedgerEntryGetPayload<{ select: typeof ENTRY }>;
 
@@ -53,17 +54,55 @@ export function toCashRecord(row: EntryRow): CashRecord {
     ...(row.description && { description: row.description }),
     ...(row.recurring && { recurring: row.recurring as Recurrence }),
     ...(row.deductibility && { deductibility: row.deductibility as Deductibility }),
+    ...(row.deductibleAmount && { deductibleAmount: amountOf(row.deductibleAmount) }),
     status: row.status as CashStatus,
     source: "Manual",
     ...(row.reference && { reference: row.reference }),
   };
 }
 
+const RECEIPT = {
+  id: true,
+  pendingEntryId: true,
+  receivedDate: true,
+  receiptEntryId: true,
+  amount: true,
+  reference: true,
+  notes: true,
+  reversalKind: true,
+  reversalReason: true,
+  reversalDate: true,
+  reversedAt: true,
+  createdAt: true,
+} as const satisfies Prisma.PayoutSettlementSelect;
+type ReceiptRow = Prisma.PayoutSettlementGetPayload<{ select: typeof RECEIPT }>;
+
+function toSettlement(row: ReceiptRow): Settlement {
+  return {
+    id: row.id,
+    receivedDate: isoDay(row.receivedDate),
+    amount: amountOf(row.amount),
+    ...(row.receiptEntryId && { recordId: row.receiptEntryId }),
+    ...(row.reference && { reference: row.reference }),
+    ...(row.notes && { notes: row.notes }),
+    createdAt: row.createdAt.toISOString(),
+    ...(row.reversalKind && {
+      reversal: {
+        kind: row.reversalKind as ReversalKind,
+        reason: row.reversalReason ?? "",
+        ...(row.reversalDate && { date: isoDay(row.reversalDate) }),
+        at: (row.reversedAt ?? row.createdAt).toISOString(),
+      },
+    }),
+  };
+}
+
+/** Receipts of every pending payout, oldest first. */
 async function settlementsOf(db: Db, workspaceId: string): Promise<Settlements> {
-  const rows = await db.payoutSettlement.findMany({ where: { workspaceId }, select: { pendingEntryId: true, receivedDate: true, receiptEntryId: true } });
-  return Object.fromEntries(
-    rows.map((s) => [s.pendingEntryId, { receivedDate: isoDay(s.receivedDate), ...(s.receiptEntryId && { recordId: s.receiptEntryId }) }]),
-  );
+  const rows = await db.payoutSettlement.findMany({ where: { workspaceId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: RECEIPT });
+  const out: Settlements = {};
+  for (const row of rows) (out[row.pendingEntryId] ??= []).push(toSettlement(row));
+  return out;
 }
 
 async function ledgerOf(db: Db, workspaceId: string) {
@@ -114,6 +153,7 @@ const columns = (record: CashRecord, amount: string) => ({
   reference: record.reference ?? null,
   recurring: record.recurring ?? null,
   deductibility: record.deductibility ?? null,
+  deductibleAmount: record.deductibleAmount === undefined ? null : record.deductibleAmount.toFixed(2),
 });
 
 const changedFields = (before: CashRecord, after: CashRecord) =>
@@ -138,99 +178,130 @@ export function createLedgerEntry(viewer: VerifiedClaims, id: string, draft: Led
 }
 
 /**
- * Corrects a record in place: the id stays, an audit line names the changed fields. A settled pending payout keeps its original row and
- * date, and the correction of its receipt date goes to the settlement, so the cash still counts once. A payout that settles a pending
- * payout keeps its account and type.
+ * Corrects a record in place: the id stays, an audit line names the changed fields. Settlement history is never rewritten: a pending
+ * payout with receipts keeps its account, type, amount and date, and a received payout that is a receipt keeps its account, type and
+ * amount; its date follows to the receipt while the receipt is active. A partial review is checked again against the new amount.
  */
 export function updateLedgerEntry(viewer: VerifiedClaims, id: string, draft: LedgerDraft, today: string) {
   return inWorkspace(viewer, async (db, workspaceId) => {
-    const beforeRow = await lockedEntry(db, workspaceId, id);
-    const before = toCashRecord(beforeRow);
+    const before = toCashRecord(await lockedEntry(db, workspaceId, id));
     if (isGeneral(before) !== (draft.scope === "general")) throw new RecordError("invalid", "A record cannot move between general and account-specific.");
-    const settlement = await db.payoutSettlement.findFirst({ where: { workspaceId, pendingEntryId: id } });
-    const linked = await db.payoutSettlement.findFirst({ where: { workspaceId, receiptEntryId: id }, select: { pendingEntry: { select: { entryDate: true } } } });
     // A historical link to a demo account may stay on its own record; a new one is refused.
     const { record, amount } = validated(draft, await accountsOf(db, workspaceId), id, today, before.account);
-    let settlementChanged = false;
-    let saved: CashRecord;
-    if (settlement && !settlement.receiptEntryId) {
-      // Shown as a received payout: only its amount, reference and received date can change.
-      if (recordTypeId(record) !== "payout|Payout" || record.account !== before.account) {
-        throw new RecordError("invalid", "A received payout that settled a pending payout keeps its account and type.");
-      }
-      if (record.date < before.date) throw new RecordError("invalid", `Enter a received date from ${before.date} to ${today}.`);
-      const row = await db.ledgerEntry.update({
-        where: { id },
-        data: { amount, reference: record.reference ?? null },
-        select: ENTRY,
-      });
-      if (isoDay(settlement.receivedDate) !== record.date) {
-        await db.payoutSettlement.update({ where: { id: settlement.id }, data: { receivedDate: dateColumn(record.date) } });
-        settlementChanged = true;
-      }
-      saved = toCashRecord(row);
-    } else {
-      if (linked && (recordTypeId(record) !== "payout|Payout" || record.account !== before.account)) {
-        throw new RecordError("invalid", "This payout settles a pending payout, so it keeps its account and type. Delete it to reopen the pending payout.");
-      }
-      const since = linked && isoDay(linked.pendingEntry.entryDate);
-      if (since && record.date < since) throw new RecordError("invalid", `This payout settles one pending since ${since}. Enter a date from ${since}.`);
-      saved = toCashRecord(await db.ledgerEntry.update({ where: { id }, data: columns(record, amount), select: ENTRY }));
-      if (since) await db.payoutSettlement.updateMany({ where: { workspaceId, receiptEntryId: id }, data: { receivedDate: dateColumn(record.date) } });
+    const same = (...keys: (keyof CashRecord)[]) => keys.every((k) => record[k] === before[k]);
+    const receipts = await db.payoutSettlement.count({ where: { workspaceId, pendingEntryId: id } });
+    if (receipts && !same("account", "group", "kind", "amount", "date")) {
+      throw new RecordError("invalid", "This payout request already has receipts, so its account, type, amount and date stay. Reverse a receipt to correct it.");
     }
-    const fields = [...changedFields(before, saved), ...(settlementChanged ? ["receivedDate"] : [])];
-    await audit(db, viewer, workspaceId, "ledger_entry.updated", "ledger_entry", id, { fields });
+    const linked = await db.payoutSettlement.findFirst({ where: { workspaceId, receiptEntryId: id }, select: { id: true, reversalKind: true, pendingEntry: { select: { entryDate: true } } } });
+    if (linked) {
+      if (!same("account", "group", "kind", "amount")) {
+        throw new RecordError("invalid", "This payout is a receipt of a payout request, so it keeps its account, type and amount. Reverse the receipt to correct it.");
+      }
+      const since = isoDay(linked.pendingEntry.entryDate);
+      if (record.date !== before.date && linked.reversalKind === "returned") throw new RecordError("invalid", "This receipt was returned, so its date stays.");
+      if (record.date < since && !linked.reversalKind) throw new RecordError("invalid", `This payout is a receipt of one pending since ${since}. Enter a date from ${since}.`);
+    }
+    const saved = toCashRecord(await db.ledgerEntry.update({ where: { id }, data: columns(record, amount), select: ENTRY }));
+    if (linked && !linked.reversalKind && saved.date !== before.date) {
+      await db.payoutSettlement.update({ where: { id: linked.id }, data: { receivedDate: dateColumn(saved.date) } });
+    }
+    await audit(db, viewer, workspaceId, "ledger_entry.updated", "ledger_entry", id, { fields: changedFields(before, saved) });
     return { record: saved, settlements: await settlementsOf(db, workspaceId) };
   });
 }
 
-/**
- * Deletes one record after the exact confirmation text. Its settlement goes with it through the database's cascade, so a payout it had
- * settled becomes pending again, as in the demo. Nothing else is touched.
- */
+const HISTORY = "This payout has settlement history. Reverse a receipt instead of deleting; the history is kept.";
+
+/** Deletes one record after the exact confirmation text. A payout request with receipts, or a receipt, is never deleted on its own. */
 export function deleteLedgerEntry(viewer: VerifiedClaims, id: string, phrase: string) {
   return inWorkspace(viewer, async (db, workspaceId) => {
     const before = toCashRecord(await lockedEntry(db, workspaceId, id));
     if (phrase !== recordPhrase(before)) throw new RecordError("changed", "The confirmation text does not match the record. Nothing was deleted.");
+    if (await db.payoutSettlement.count({ where: { workspaceId, OR: [{ pendingEntryId: id }, { receiptEntryId: id }] } })) throw new RecordError("invalid", HISTORY);
     await db.ledgerEntry.delete({ where: { id } });
     await audit(db, viewer, workspaceId, "ledger_entry.deleted", "ledger_entry", id, {});
     return { id, settlements: await settlementsOf(db, workspaceId) };
   });
 }
 
+const sameReceipt = (row: ReceiptRow, input: ReceiptInput, pendingId: string) =>
+  row.pendingEntryId === pendingId && (row.receiptEntryId ?? "") === input.recordId;
+
 /**
- * Marks a pending payout received, in one transaction. The pending row is locked, so two submissions cannot both settle it; the same
- * settlement sent again is answered as done. A receipt already in the ledger is linked only when it passes the deterministic rule
- * (`recordedReceipts`: same account and amount, on or after the pending date, not linked yet) and the owner chose it.
+ * Records one receipt of a pending payout, in one transaction. The pending row is locked, so concurrent receipts are checked one after
+ * the other and never exceed the requested amount (the database guard refuses it too). The receipt id is chosen by the form when it
+ * opens: the same submission sent again is answered as done and saves nothing. A received payout already in the ledger is linked only
+ * when the owner chose it and it passes `recordedReceipts`.
  */
-export function settlePayout(viewer: VerifiedClaims, pendingId: string, input: { receivedDate: string; recordId: string }, today: string) {
+export function recordPayoutReceipt(viewer: VerifiedClaims, pendingId: string, input: ReceiptInput, today: string) {
   return inWorkspace(viewer, async (db, workspaceId) => {
     const pending = await lockedEntry(db, workspaceId, pendingId);
     if (pending.group !== "pending") throw new RecordError("changed", "This payout is no longer pending. Nothing was changed.");
-    const known = await db.payoutSettlement.findFirst({ where: { workspaceId, pendingEntryId: pendingId } });
+    const known = await db.payoutSettlement.findFirst({ where: { workspaceId, id: input.id }, select: RECEIPT });
     if (known) {
-      const same = (known.receiptEntryId ?? "") === input.recordId && (input.recordId || isoDay(known.receivedDate) === input.receivedDate);
-      if (!same) throw new RecordError("changed", "This payout was already marked received. Nothing was changed.");
-      return { pendingId, settlement: { receivedDate: isoDay(known.receivedDate), ...(known.receiptEntryId && { recordId: known.receiptEntryId }) }, repeated: true };
+      if (!sameReceipt(known, input, pendingId)) throw new RecordError("changed", "This receipt was already saved differently. Nothing was changed.");
+      return { pendingId, settlements: await settlementsOf(db, workspaceId), repeated: true };
     }
     if (input.recordId) await lockedEntry(db, workspaceId, input.recordId);
     const { cash, settlements } = await ledgerOf(db, workspaceId);
-    const built = buildSettlement(pendingId, input, applySettlements(cash, settlements), today);
+    const built = buildReceipt(pendingId, input, cash, settlements, today);
     if ("error" in built) throw new RecordError("invalid", built.error);
-    const settlement: Settlement = built.settlement;
+    const { receipt } = built;
     try {
-      const row = await db.payoutSettlement.create({
-        data: { workspaceId, pendingEntryId: pendingId, receivedDate: dateColumn(settlement.receivedDate), receiptEntryId: settlement.recordId ?? null },
-        select: { id: true },
-      });
-      await audit(db, viewer, workspaceId, "payout_settlement.created", "payout_settlement", row.id, {
-        fields: ["pendingEntryId", "receivedDate", ...(settlement.recordId ? ["receiptEntryId"] : [])],
+      await db.payoutSettlement.create({
+        data: {
+          id: input.id,
+          workspaceId,
+          pendingEntryId: pendingId,
+          receivedDate: dateColumn(receipt.receivedDate),
+          amount: receipt.amount!.toFixed(2),
+          receiptEntryId: receipt.recordId ?? null,
+          reference: receipt.reference ?? null,
+          notes: receipt.notes ?? null,
+        },
       });
     } catch (error) {
-      if (isUniqueViolation(error)) throw new RecordError("changed", "That received payout already settles another pending payout. Nothing was changed.");
+      if (isUniqueViolation(error)) throw new RecordError("changed", "That received payout is already a receipt, or this receipt could not be saved. Nothing was changed.");
       throw error;
     }
-    return { pendingId, settlement, repeated: false };
+    await audit(db, viewer, workspaceId, receipt.recordId ? "payout_receipt.linked" : "payout_receipt.created", "payout_settlement", input.id, {
+      pendingEntryId: pendingId,
+      fields: ["receivedDate", "amount", ...(receipt.recordId ? ["receiptEntryId"] : []), ...(receipt.reference ? ["reference"] : []), ...(receipt.notes ? ["notes"] : [])],
+    });
+    return { pendingId, settlements: await settlementsOf(db, workspaceId), repeated: false };
+  });
+}
+
+/**
+ * Reverses one receipt, once, keeping it and its reason. The same reversal sent again is answered as done; a different one is refused.
+ * Its pending payout is locked first, as for a new receipt.
+ */
+export function reversePayoutReceipt(viewer: VerifiedClaims, receiptId: string, input: ReversalInput, today: string) {
+  return inWorkspace(viewer, async (db, workspaceId) => {
+    const first = await db.payoutSettlement.findFirst({ where: { workspaceId, id: receiptId }, select: { pendingEntryId: true } });
+    if (!first) throw new RecordError("missing", "This receipt no longer exists. Nothing was changed.");
+    await lockedEntry(db, workspaceId, first.pendingEntryId);
+    const row = await db.payoutSettlement.findFirstOrThrow({ where: { workspaceId, id: receiptId }, select: RECEIPT });
+    const current = toSettlement(row);
+    if (current.reversal) {
+      const again = current.reversal.kind === input.kind && current.reversal.reason === input.reason.trim() && (current.reversal.date ?? "") === (input.kind === "returned" ? input.date : "");
+      if (!again) throw new RecordError("changed", "This receipt was already reversed. Nothing was changed.");
+      return { pendingId: row.pendingEntryId, settlements: await settlementsOf(db, workspaceId), repeated: true };
+    }
+    const built = buildReversal(current, input, today);
+    if ("error" in built) throw new RecordError("invalid", built.error);
+    const { reversal } = built;
+    await db.payoutSettlement.update({
+      where: { id: receiptId },
+      data: { reversalKind: reversal.kind, reversalReason: reversal.reason, reversalDate: reversal.date ? dateColumn(reversal.date) : null, reversedAt: new Date(reversal.at) },
+    });
+    await audit(db, viewer, workspaceId, "payout_receipt.reversed", "payout_settlement", receiptId, {
+      pendingEntryId: row.pendingEntryId,
+      kind: reversal.kind,
+      fields: ["reversalKind", "reversalReason", ...(reversal.date ? ["reversalDate"] : []), "reversedAt"],
+    });
+    return { pendingId: row.pendingEntryId, settlements: await settlementsOf(db, workspaceId), repeated: false };
   });
 }
 

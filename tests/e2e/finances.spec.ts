@@ -246,16 +246,16 @@ test("an account page opens the form for that account and live cash stays separa
 test("a pending payout is marked received once, with its history, on every page", async ({ page }) => {
   await open(page, "/finances");
   await tab(page, "Pending payouts");
-  await page.getByRole("button", { name: "Mark payout of $750.00 received" }).click();
+  await page.getByRole("button", { name: "Record payment for payout of $750.00" }).click();
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(ledger(page)).toContainText("Pending");
-  await page.getByRole("button", { name: "Mark payout of $750.00 received" }).click();
+  await page.getByRole("button", { name: "Record payment for payout of $750.00" }).click();
   await page.getByLabel("Received date").fill("2026-12-17");
   await page.getByRole("button", { name: "Confirm received" }).click();
   await expect(page.getByText("Enter a received date from 2026-12-18 to 2026-12-19.")).toBeVisible();
   await page.getByLabel("Received date").fill("2026-12-19");
   await page.getByRole("button", { name: "Confirm received" }).click();
-  await expect(page.getByText("Payout marked received.")).toBeVisible();
+  await expect(page.getByText("Payout fully received.")).toBeVisible();
 
   const totals = ["$1,245.00", "$3,000.00", "+$1,854.00", "148.9%"];
   await expect(metrics(page)).toHaveText(totals);
@@ -291,13 +291,60 @@ test("a payout that was already recorded is linked, not counted twice", async ({
   await addRecord(page, "acg", "Payout received", "750", "Wire 12");
   await expect(metrics(page)).toHaveText(totals);
   await tab(page, "Pending payouts");
-  await page.getByRole("button", { name: "Mark payout of $750.00 received" }).click();
-  await expect(page.getByLabel("Received cash").locator("option:checked")).toHaveText("Already recorded on 2026-12-19 · Wire 12");
+  await page.getByRole("button", { name: "Record payment for payout of $750.00" }).click();
+  await expect(page.getByLabel("Received cash").locator("option:checked")).toHaveText("Already recorded on 2026-12-19 · $750.00 · Wire 12");
   await page.getByRole("button", { name: "Confirm received" }).click();
   await expect(metrics(page)).toHaveText(totals);
   await expect(ledger(page).filter({ hasText: "Pending since 2026-12-18" })).toHaveCount(1);
   await tab(page, "Pending payouts");
   await expect(ledger(page)).toHaveText("No matching financial entries.");
+});
+
+test("a payout is received in parts, a recording error is reversed, and returned money counts on its own date", async ({ page }) => {
+  await open(page, "/finances");
+  await tab(page, "Pending payouts");
+  await page.getByRole("button", { name: "Record payment for payout of $750.00" }).click();
+  await page.getByLabel("Received amount").fill("800");
+  await page.getByRole("button", { name: "Confirm received" }).click();
+  await expect(page.getByText("This is more than the outstanding $750.00. An overpayment needs its own reconciliation.")).toBeVisible();
+  await page.getByLabel("Received amount").fill("500");
+  await page.getByRole("button", { name: "Confirm received" }).click();
+  await expect(page.getByText("Payment recorded.")).toBeVisible();
+  // $500 of $750 received: $250 stays pending and out of received cash.
+  await tab(page, "Pending payouts");
+  await expect(ledger(page)).toHaveCount(1);
+  await expect(ledger(page).first()).toContainText("Partially Received");
+  await expect(ledger(page).first()).toContainText("Outstanding of $750.00 requested");
+  await page.getByRole("button", { name: /^View Payout of / }).click();
+  const drawer = page.getByRole("dialog", { name: "Payout settlement" });
+  await expect(drawer).toContainText("Requested payout$750.00");
+  await expect(drawer).toContainText("Total received$500.00");
+  await expect(drawer).toContainText("Outstanding$250.00");
+  await drawer.getByRole("button", { name: "Reverse receipt of $500.00 received 2026-12-19" }).click();
+  await drawer.getByRole("button", { name: "Confirm reversal of $500.00" }).click();
+  await expect(drawer.getByRole("alert")).toContainText("Enter the reason for the reversal");
+  await drawer.getByLabel("Reason").fill("Entered on the wrong payout");
+  await drawer.getByRole("button", { name: "Confirm reversal of $500.00" }).click();
+  await expect(page.getByText("Receipt reversed.")).toBeVisible();
+  await tab(page, "Pending payouts");
+  await expect(ledger(page).first()).toContainText("$750.00");
+  await expect(ledger(page).first()).not.toContainText("Partially");
+
+  // Received in full, then returned the same day: the receipt stays, the reversal cancels it.
+  await page.getByRole("button", { name: "Record payment for payout of $750.00" }).click();
+  await page.getByRole("button", { name: "Confirm received" }).click();
+  await expect(page.getByText("Payout fully received.")).toBeVisible();
+  await page.getByRole("button", { name: /^View Payout of 2026-12-19/ }).first().click();
+  await drawer.getByRole("button", { name: "Reverse receipt of $750.00 received 2026-12-19" }).click();
+  await drawer.getByLabel("Reversal type").selectOption("returned");
+  await drawer.getByLabel("Reason").fill("Chargeback");
+  await drawer.getByRole("button", { name: "Confirm reversal of $750.00" }).click();
+  await expect(page.getByText("Receipt reversed.")).toBeVisible();
+  await expect(ledger(page).filter({ hasText: "Payout reversal" })).toContainText("Chargeback");
+  await page.reload();
+  await hydrated(page);
+  await tab(page, "Pending payouts");
+  await expect(ledger(page).first()).toContainText("$750.00");
 });
 
 test("mobile layouts do not overflow", async ({ page }) => {

@@ -206,74 +206,167 @@ describe("account creation with its initial fee or deposit", () => {
 });
 
 describe("payout settlement", () => {
-  async function withPending() {
+  async function withPending(amount = "2500", date = "2026-11-20") {
     const user = await newUser();
     const prop = await addAccount(user.viewer);
-    const pending = await create(user.viewer, forAccount(prop, "pending|Payout", "300", "2026-12-10"));
+    const pending = await create(user.viewer, forAccount(prop, "pending|Payout", amount, date));
     return { ...user, prop, pending };
   }
-
-  test("a pending payout is not received cash until it is marked received, then counts once", async () => {
-    const { viewer, pending } = await withPending();
-    expect(await engine(viewer)).toMatchObject({ payouts: 0, pending: 300 });
-    const done = await ledger.settlePayout(viewer, pending.id, { receivedDate: "2026-12-14", recordId: "" }, TODAY);
-    expect(done).toMatchObject({ settlement: { receivedDate: "2026-12-14" }, repeated: false });
-    expect(await engine(viewer)).toMatchObject({ payouts: 300, pending: 0 });
+  const pay = (viewer: Viewer, pendingId: string, amount: string, receivedDate: string, fields: Partial<{ id: string; recordId: string; reference: string; notes: string }> = {}) =>
+    ledger.recordPayoutReceipt(viewer, pendingId, { id: randomUUID(), amount, receivedDate, recordId: "", reference: "", notes: "", ...fields }, TODAY);
+  const receiptRows = async (workspace: string) =>
+    (await admin.query("SELECT id, amount::text, reversal_kind FROM app.payout_settlements WHERE workspace_id = $1 ORDER BY created_at", [workspace])).rows;
+  const progress = async (viewer: Viewer, pendingId: string) => {
     const { cash, settlements } = await ledger.listLedger(viewer);
-    expect(applySettlements(cash, settlements)).toEqual([expect.objectContaining({ group: "payout", date: "2026-12-14", pendingSince: "2026-12-10" })]);
-    // The original pending row and its date stay.
-    expect(cash[0]).toMatchObject({ group: "pending", date: "2026-12-10" });
-  });
+    const { payoutProgress } = await import("@/lib/finance/settlement");
+    const { received, outstanding, status } = payoutProgress(cash.find((r) => r.id === pendingId)!, settlements[pendingId], cash);
+    return { received, outstanding, status };
+  };
 
-  test("a repeated settlement is safe, a different one is refused", async () => {
+  test("A: $2,500 received as $1,500 then $1,000 is partially, then fully received; pending is never cash", async () => {
     const { viewer, workspace, pending } = await withPending();
-    await ledger.settlePayout(viewer, pending.id, { receivedDate: "2026-12-14", recordId: "" }, TODAY);
-    expect(await ledger.settlePayout(viewer, pending.id, { receivedDate: "2026-12-14", recordId: "" }, TODAY)).toMatchObject({ repeated: true });
-    await expect(ledger.settlePayout(viewer, pending.id, { receivedDate: "2026-12-15", recordId: "" }, TODAY)).rejects.toMatchObject({ code: "changed" });
-    const { rows: [{ n }] } = await admin.query("SELECT count(*)::int AS n FROM app.payout_settlements WHERE workspace_id = $1", [workspace]);
-    expect(n).toBe(1);
-    expect(await engine(viewer)).toMatchObject({ payouts: 300 });
+    expect(await engine(viewer)).toMatchObject({ payouts: 0, pending: 2500 });
+    await pay(viewer, pending.id, "1500", "2026-11-25", { reference: "WIRE-1" });
+    expect(await progress(viewer, pending.id)).toEqual({ received: 1500, outstanding: 1000, status: "Partially Received" });
+    expect(await engine(viewer)).toMatchObject({ payouts: 1500, pending: 1000 });
+    await pay(viewer, pending.id, "1000.00", "2026-12-02");
+    expect(await progress(viewer, pending.id)).toEqual({ received: 2500, outstanding: 0, status: "Fully Received" });
+    expect(await engine(viewer)).toMatchObject({ payouts: 2500, pending: 0 });
+    expect((await receiptRows(workspace)).map((r) => r.amount)).toEqual(["1500.00", "1000.00"]);
+    // The request row keeps its original values.
+    expect((await ledger.listLedger(viewer)).cash[0]).toMatchObject({ group: "pending", amount: 2500, date: "2026-11-20" });
+    expect((await auditOf(workspace)).filter((r) => r.action === "payout_receipt.created")).toHaveLength(2);
   });
 
-  test("received dates outside the pending date and today are refused", async () => {
+  test("B: the same submission sent again saves nothing; a different one under its id is refused", async () => {
+    const { viewer, workspace, pending } = await withPending();
+    const id = randomUUID();
+    expect(await pay(viewer, pending.id, "1500", "2026-11-25", { id })).toMatchObject({ repeated: false });
+    expect(await pay(viewer, pending.id, "1500", "2026-11-25", { id })).toMatchObject({ repeated: true });
+    const other = await create(viewer, forAccount((await ledger.listLedger(viewer)).cash[0].account, "pending|Payout", "100", "2026-11-20"));
+    await expect(pay(viewer, other.id, "100", "2026-11-25", { id })).rejects.toMatchObject({ code: "changed" });
+    expect(await receiptRows(workspace)).toHaveLength(1);
+    expect(await progress(viewer, pending.id)).toMatchObject({ received: 1500, status: "Partially Received" });
+  });
+
+  test("C: a receipt above the outstanding balance, zero, negative or out of dates is refused with no write", async () => {
+    const { viewer, workspace, pending } = await withPending();
+    await pay(viewer, pending.id, "1500", "2026-11-25");
+    for (const [amount, date] of [["1200", "2026-11-26"], ["0", "2026-11-26"], ["-5", "2026-11-26"], ["1.234", "2026-11-26"], ["10", "2026-11-19"], ["10", "2026-12-24"]]) {
+      await expect(pay(viewer, pending.id, amount, date), `${amount} ${date}`).rejects.toMatchObject({ code: "invalid" });
+    }
+    expect(await receiptRows(workspace)).toHaveLength(1);
+    expect(await progress(viewer, pending.id)).toEqual({ received: 1500, outstanding: 1000, status: "Partially Received" });
+    // The database guard refuses an over-settlement written past the app, as the app role.
+    const app = new Client(inject("appUrl"));
+    await app.connect();
+    try {
+      await app.query("BEGIN");
+      await app.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: viewer.sub })]);
+      await expect(app.query("INSERT INTO app.payout_settlements (workspace_id, pending_entry_id, received_date, amount) VALUES ($1, $2, '2026-11-26', 1000.01)", [workspace, pending.id]))
+        .rejects.toMatchObject({ code: "23514" });
+    } finally {
+      await app.query("ROLLBACK");
+      await app.end();
+    }
+  });
+
+  test("D: a recording error leaves $1,500 received and $1,000 outstanding, and keeps the receipt and its audit", async () => {
+    const { viewer, workspace, pending } = await withPending();
+    await pay(viewer, pending.id, "1500", "2026-11-25");
+    const wrong = randomUUID();
+    await pay(viewer, pending.id, "1000", "2026-12-02", { id: wrong });
+    await expect(ledger.reversePayoutReceipt(viewer, wrong, { kind: "error", reason: " ", date: "" }, TODAY)).rejects.toMatchObject({ code: "invalid" });
+    const done = await ledger.reversePayoutReceipt(viewer, wrong, { kind: "error", reason: "Entered twice", date: "" }, TODAY);
+    expect(done).toMatchObject({ repeated: false });
+    expect(done.settlements[pending.id][1]).toMatchObject({ id: wrong, amount: 1000, reversal: { kind: "error", reason: "Entered twice" } });
+    expect(await progress(viewer, pending.id)).toEqual({ received: 1500, outstanding: 1000, status: "Partially Received" });
+    expect(await engine(viewer)).toMatchObject({ payouts: 1500, pending: 1000 });
+    expect(await ledger.reversePayoutReceipt(viewer, wrong, { kind: "error", reason: "Entered twice", date: "" }, TODAY)).toMatchObject({ repeated: true });
+    await expect(ledger.reversePayoutReceipt(viewer, wrong, { kind: "returned", reason: "x", date: "2026-12-03" }, TODAY)).rejects.toMatchObject({ code: "changed" });
+    expect((await receiptRows(workspace)).map((r) => r.reversal_kind)).toEqual([null, "error"]);
+    expect((await auditOf(workspace)).filter((r) => r.action === "payout_receipt.reversed")).toEqual([
+      { action: "payout_receipt.reversed", changes: { pendingEntryId: pending.id, kind: "error", fields: ["reversalKind", "reversalReason", "reversedAt"] } },
+    ]);
+  });
+
+  test("E: returned money stays received in its month, and the reversal counts in its own later month", async () => {
     const { viewer, pending } = await withPending();
-    for (const receivedDate of ["2026-12-09", "2026-12-24", "nonsense"]) {
-      await expect(ledger.settlePayout(viewer, pending.id, { receivedDate, recordId: "" }, TODAY)).rejects.toMatchObject({ code: "invalid" });
-    }
+    const id = randomUUID();
+    await pay(viewer, pending.id, "2500", "2026-11-25", { id });
+    await expect(ledger.reversePayoutReceipt(viewer, id, { kind: "returned", reason: "Chargeback", date: "2026-11-24" }, TODAY)).rejects.toMatchObject({ code: "invalid" });
+    await ledger.reversePayoutReceipt(viewer, id, { kind: "returned", reason: "Chargeback", date: "2026-12-05" }, TODAY);
+    const { cash, settlements } = await ledger.listLedger(viewer);
+    const shown = applySettlements(cash, settlements);
+    const month = (m: string) => financialSummary(shown.filter((r) => r.date.startsWith(m))).payouts;
+    expect([month("2026-11"), month("2026-12")]).toEqual([2500, -2500]);
+    expect(await engine(viewer)).toMatchObject({ payouts: 0, pending: 2500 });
+    expect(await progress(viewer, pending.id)).toEqual({ received: 0, outstanding: 2500, status: "Pending" });
+    await expect(ledger.reversePayoutReceipt(viewer, id, { kind: "returned", reason: "Chargeback", date: "2026-12-06" }, TODAY)).rejects.toMatchObject({ code: "changed" });
   });
 
-  test("an already recorded receipt is linked only when it matches, and only once", async () => {
-    const { viewer, prop, pending } = await withPending();
+  test("F: concurrent receipts above the outstanding balance save one, never an over-settlement", async () => {
+    const { viewer, workspace, pending } = await withPending();
+    const results = await Promise.allSettled([1, 2, 3].map(() => pay(viewer, pending.id, "1500", "2026-11-25")));
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(await receiptRows(workspace)).toHaveLength(1);
+    expect(await progress(viewer, pending.id)).toMatchObject({ received: 1500, outstanding: 1000 });
+  });
+
+  test("an already recorded payout is linked once, only by choice; history is never deleted or rewritten", async () => {
+    const { viewer, workspace, prop, pending } = await withPending("300", "2026-12-10");
     const other = await create(viewer, forAccount(prop, "pending|Payout", "300", "2026-12-10"));
-    const wrongAmount = await create(viewer, forAccount(prop, "payout|Payout", "299.99", "2026-12-12"));
+    const tooBig = await create(viewer, forAccount(prop, "payout|Payout", "300.01", "2026-12-12"));
     const tooEarly = await create(viewer, forAccount(prop, "payout|Payout", "300", "2026-12-09"));
-    const receipt = await create(viewer, forAccount(prop, "payout|Payout", "300", "2026-12-12"));
-    for (const recordId of [wrongAmount.id, tooEarly.id]) {
-      await expect(ledger.settlePayout(viewer, pending.id, { receivedDate: "", recordId }, TODAY)).rejects.toMatchObject({ code: "invalid" });
+    const receipt = await create(viewer, forAccount(prop, "payout|Payout", "200", "2026-12-12"));
+    for (const recordId of [tooBig.id, tooEarly.id]) await expect(pay(viewer, pending.id, "", "", { recordId })).rejects.toMatchObject({ code: "invalid" });
+    const linked = await pay(viewer, pending.id, "", "", { recordId: receipt.id });
+    expect(linked.settlements[pending.id]).toEqual([expect.objectContaining({ receivedDate: "2026-12-12", amount: 200, recordId: receipt.id })]);
+    await expect(pay(viewer, other.id, "", "", { recordId: receipt.id })).rejects.toMatchObject({ code: "invalid" });
+    // 200 counted once (the linked record), plus the two independent received payouts; 100 + 300 still pending.
+    expect(await engine(viewer)).toMatchObject({ payouts: 800.01, pending: 400 });
+
+    await expect(ledger.updateLedgerEntry(viewer, receipt.id, forAccount(prop, "payout|Payout", "250", "2026-12-12"), TODAY)).rejects.toMatchObject({ code: "invalid" });
+    const moved = await ledger.updateLedgerEntry(viewer, receipt.id, forAccount(prop, "payout|Payout", "200", "2026-12-13", "Wire 7"), TODAY);
+    expect(moved.settlements[pending.id][0]).toMatchObject({ receivedDate: "2026-12-13" });
+    await expect(ledger.updateLedgerEntry(viewer, pending.id, forAccount(prop, "pending|Payout", "350", "2026-12-10"), TODAY)).rejects.toMatchObject({ code: "invalid" });
+    expect((await ledger.updateLedgerEntry(viewer, pending.id, forAccount(prop, "pending|Payout", "300", "2026-12-10", "Request 9"), TODAY)).record).toMatchObject({ reference: "Request 9" });
+    await expect(ledger.deleteLedgerEntry(viewer, receipt.id, "DELETE Payout 200.00")).rejects.toMatchObject({ code: "invalid" });
+    await expect(ledger.deleteLedgerEntry(viewer, pending.id, "DELETE Payout 300.00")).rejects.toMatchObject({ code: "invalid" });
+    expect(await receiptRows(workspace)).toHaveLength(1);
+    // The app role cannot delete a receipt or change its amount.
+    const app = new Client(inject("appUrl"));
+    await app.connect();
+    try {
+      await app.query("BEGIN");
+      await app.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: viewer.sub })]);
+      await expect(app.query("UPDATE app.payout_settlements SET amount = 1 WHERE workspace_id = $1", [workspace])).rejects.toMatchObject({ code: "42501" });
+    } finally {
+      await app.query("ROLLBACK");
+      await app.end();
     }
-    const linked = await ledger.settlePayout(viewer, pending.id, { receivedDate: "", recordId: receipt.id }, TODAY);
-    expect(linked.settlement).toEqual({ receivedDate: "2026-12-12", recordId: receipt.id });
-    // The same receipt cannot settle a second pending payout.
-    await expect(ledger.settlePayout(viewer, other.id, { receivedDate: "", recordId: receipt.id }, TODAY)).rejects.toMatchObject({ code: "invalid" });
-    // 300 received once (the linked receipt), plus the two separate receipts; the other payout is still pending.
-    expect(await engine(viewer)).toMatchObject({ payouts: 899.99, pending: 300 });
   });
+});
 
-  test("correcting a settled payout's date moves the settlement; deleting a linked receipt reopens the pending payout", async () => {
-    const { viewer, prop, pending } = await withPending();
-    await ledger.settlePayout(viewer, pending.id, { receivedDate: "2026-12-14", recordId: "" }, TODAY);
-    const fixed = await ledger.updateLedgerEntry(viewer, pending.id, forAccount(prop, "payout|Payout", "300", "2026-12-16"), TODAY);
-    expect(fixed.settlements[pending.id]).toEqual({ receivedDate: "2026-12-16" });
-    expect(fixed.record).toMatchObject({ group: "pending", date: "2026-12-10" });
-    await expect(ledger.updateLedgerEntry(viewer, pending.id, forAccount(prop, "expense|Reset fee", "300", "2026-12-16"), TODAY)).rejects.toMatchObject({ code: "invalid" });
-
-    const second = await create(viewer, forAccount(prop, "pending|Payout", "120", "2026-12-11"));
-    const receipt = await create(viewer, forAccount(prop, "payout|Payout", "120", "2026-12-13"));
-    await ledger.settlePayout(viewer, second.id, { receivedDate: "", recordId: receipt.id }, TODAY);
-    await expect(ledger.updateLedgerEntry(viewer, receipt.id, forAccount(prop, "refund|Refund", "120", "2026-12-13"), TODAY)).rejects.toMatchObject({ code: "invalid" });
-    const after = await ledger.deleteLedgerEntry(viewer, receipt.id, "DELETE Payout 120.00");
-    expect(after.settlements[second.id]).toBeUndefined();
-    expect(await engine(viewer)).toMatchObject({ payouts: 300, pending: 120 });
+describe("partial deductibility", () => {
+  test("G and H: a confirmed part is kept exactly, revalidated on edit, and never changes cash totals", async () => {
+    const { viewer, workspace } = await newUser();
+    await expect(create(viewer, general({ amount: "100", deductibility: "partial" }))).rejects.toMatchObject({ code: "invalid" });
+    const expense = await create(viewer, general({ amount: "100", deductibility: "partial", deductibleValue: "40", deductibleUnit: "percent" }));
+    expect(expense).toMatchObject({ amount: 100, deductibility: "partial", deductibleAmount: 40 });
+    expect(await engine(viewer)).toMatchObject({ general: 100, expenses: 100 });
+    await expect(ledger.updateLedgerEntry(viewer, expense.id, general({ amount: "30", deductibility: "partial", deductibleValue: "40" }), TODAY)).rejects.toMatchObject({ code: "invalid" });
+    const fixed = await ledger.updateLedgerEntry(viewer, expense.id, general({ amount: "30", deductibility: "partial", deductibleValue: "12.50" }), TODAY);
+    expect(fixed.record).toMatchObject({ amount: 30, deductibleAmount: 12.5 });
+    expect((await ledger.updateLedgerEntry(viewer, expense.id, general({ amount: "30", deductibility: "non" }), TODAY)).record.deductibleAmount).toBeUndefined();
+    // A partial review saved before P2E.1 holds no amount: it is read as unconfirmed, never as fully deductible.
+    const legacy = await create(viewer, general({ amount: "80", deductibility: "potential" }));
+    await admin.query("UPDATE app.ledger_entries SET deductibility = 'partial' WHERE id = $1", [legacy.id]);
+    const { deductibilityTotals } = await import("@/lib/finance/summary");
+    const totals = deductibilityTotals((await ledger.listLedger(viewer)).cash);
+    expect(totals).toMatchObject({ actual: 110, deductible: 0, nonDeductible: 30, partialMissing: 80 });
+    await expect(admin.query("UPDATE app.ledger_entries SET deductible_amount = 80 WHERE id = $1", [legacy.id])).rejects.toMatchObject({ code: "23514" });
+    expect((await auditOf(workspace)).map((r) => r.action)).toEqual(["ledger_entry.created", "ledger_entry.updated", "ledger_entry.updated", "ledger_entry.created"]);
   });
 });
 
@@ -314,7 +407,8 @@ describe("demo and real isolation", () => {
     expect(software).not.toHaveProperty("deductibility");
     const before = await engine(viewer);
     for (const review of ["potential", "partial", "non", "unreviewed"]) {
-      const saved = await ledger.updateLedgerEntry(viewer, software.id, general({ amount: "14.95", deductibility: review }), TODAY);
+      const part = review === "partial" ? { deductibleValue: "5.00" } : {};
+      const saved = await ledger.updateLedgerEntry(viewer, software.id, general({ amount: "14.95", deductibility: review, ...part }), TODAY);
       expect(saved.record).toMatchObject({ amount: 14.95, deductibility: review });
       expect(await engine(viewer)).toEqual(before);
     }
@@ -344,13 +438,23 @@ describe("another user's ledger", () => {
     expect(await ledger.listLedger(b.viewer)).toEqual({ cash: [], settlements: {} });
     await expect(ledger.updateLedgerEntry(b.viewer, feeA.id, general(), TODAY)).rejects.toMatchObject({ code: "missing" });
     await expect(ledger.deleteLedgerEntry(b.viewer, feeA.id, "DELETE Evaluation fee 149.00")).rejects.toMatchObject({ code: "missing" });
-    await expect(ledger.settlePayout(b.viewer, pendingA.id, { receivedDate: "2026-12-14", recordId: "" }, TODAY)).rejects.toMatchObject({ code: "missing" });
+    const receipt = { id: randomUUID(), amount: "100", receivedDate: "2026-12-14", recordId: "", reference: "", notes: "" };
+    await expect(ledger.recordPayoutReceipt(b.viewer, pendingA.id, receipt, TODAY)).rejects.toMatchObject({ code: "missing" });
+    const ownA = await ledger.recordPayoutReceipt(a.viewer, pendingA.id, { ...receipt, amount: "50" }, TODAY);
+    await expect(ledger.reversePayoutReceipt(b.viewer, ownA.settlements[pendingA.id][0].id!, { kind: "error", reason: "x", date: "" }, TODAY)).rejects.toMatchObject({ code: "missing" });
+    // B's own pending payout cannot link A's received payout.
+    const propB = await addAccount(b.viewer);
+    const pendingB = await create(b.viewer, forAccount(propB, "pending|Payout", "300"));
+    const paidA = await create(a.viewer, forAccount(propA, "payout|Payout", "10"));
+    await expect(ledger.recordPayoutReceipt(b.viewer, pendingB.id, { ...receipt, id: randomUUID(), recordId: paidA.id }, TODAY)).rejects.toMatchObject({ code: "missing" });
+    await expect(ledger.recordPayoutReceipt(b.viewer, pendingB.id, { ...receipt, id: ownA.settlements[pendingA.id][0].id! }, TODAY)).rejects.toMatchObject({ code: "changed" });
     await expect(ledger.createLedgerEntry(b.viewer, randomUUID(), forAccount(propA, "expense|Reset fee", "1"), TODAY)).rejects.toMatchObject({ code: "invalid" });
     await expect(ledger.createLedgerEntry(b.viewer, randomUUID(), general({ accountId: propA }), TODAY)).rejects.toMatchObject({ code: "invalid" });
     await expect(ledger.createLedgerEntry(b.viewer, feeA.id, general(), TODAY)).rejects.toMatchObject({ code: "duplicate" });
-    expect((await rows(a.workspace)).map((r) => r.amount).sort()).toEqual(["149.00", "300.00"]);
-    expect(await rows(b.workspace)).toHaveLength(0);
-    expect(await ledger.listLedger(a.viewer)).toMatchObject({ settlements: {} });
+    expect((await rows(a.workspace)).map((r) => r.amount).sort()).toEqual(["10.00", "149.00", "300.00"]);
+    expect(await rows(b.workspace)).toHaveLength(1);
+    expect(Object.keys((await ledger.listLedger(a.viewer)).settlements)).toEqual([pendingA.id]);
+    expect((await ledger.listLedger(b.viewer)).settlements).toEqual({});
   });
 
   test("the app role without claims sees no ledger row", async () => {

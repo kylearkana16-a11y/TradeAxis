@@ -1,8 +1,8 @@
 import { isDemo } from "@/lib/accounts/environment";
 import { isValidIsoDate } from "@/lib/dates";
-import { isProp, type Account, type CashGroup, type CashRecord, type CashStatus, type Deductibility, type EvidenceFile } from "@/lib/domain/types";
+import { isProp, type Account, type CashGroup, type CashRecord, type CashStatus, type EvidenceFile } from "@/lib/domain/types";
 import { inGroup, settledPropCash } from "./cash";
-import { DEDUCTIBILITY } from "./general";
+import { reviewFields } from "./general";
 import { parseCents } from "./money";
 
 /** Ledger sections of the Finances page. "prop" holds settled prop cash only. */
@@ -114,6 +114,8 @@ export interface FinancialRecordInput {
   date: string;
   reference: string;
   deductibility?: string;
+  deductibleValue?: string;
+  deductibleUnit?: string;
 }
 
 type Result = { error: string } | { record: CashRecord };
@@ -135,6 +137,8 @@ export function buildFinancialRecord(input: FinancialRecordInput, accounts: read
   }
   if (isDemo(account)) return { error: DEMO_CASH };
   const reviewed = type.group === "expense" || type.group === "liveExpense";
+  const review = reviewed ? reviewFields(input.deductibility, cents, input.deductibleValue, input.deductibleUnit) : { fields: {} };
+  if ("error" in review) return review;
   return {
     record: {
       id,
@@ -146,7 +150,7 @@ export function buildFinancialRecord(input: FinancialRecordInput, accounts: read
       status: STATUS[type.group],
       source: "Manual preview",
       ...(input.reference && { reference: input.reference }),
-      ...(reviewed && Object.hasOwn(DEDUCTIBILITY, input.deductibility ?? "") && { deductibility: input.deductibility as Deductibility }),
+      ...review.fields,
       ...(receipt && { receipt }),
     },
   };

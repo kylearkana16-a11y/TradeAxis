@@ -62,7 +62,7 @@ export async function seedWorkspace(db: Client, external_key = "T1") {
   const entry = { ...ws, account_id: account, kind: "Payout", amount: "500.00", entry_date: "2026-12-01", source: "manual" };
   await insert(db, "ledger_entries", { ...entry, id: pending, group: "pending", status: "Pending" });
   await insert(db, "ledger_entries", { ...entry, id: receipt, group: "payout", status: "Received", receipt_file_id: await file("receipt") });
-  await insert(db, "payout_settlements", { ...ws, pending_entry_id: pending, received_date: "2026-12-02", receipt_entry_id: receipt });
+  await insert(db, "payout_settlements", { ...ws, pending_entry_id: pending, received_date: "2026-12-02", receipt_entry_id: receipt, amount: "500.00" });
   await insert(db, "import_rows", { ...ws, batch_id: batch, line: 1, raw: "{}", outcome: "imported", trade_id: trade, ledger_entry_id: receipt });
   await insert(db, "goals", {
     ...ws, kind: "profit", scope_type: "account", account_id: account, target: "1000", from_date: "2026-12-01", to_date: "2026-12-31",
