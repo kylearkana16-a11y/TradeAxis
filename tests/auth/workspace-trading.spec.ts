@@ -51,12 +51,12 @@ async function addAccount(label: string, login: string, demo: boolean) {
 async function addTrade(account: string, pnl: string, risk: string, strategy?: string) {
   await open(page, "/journal");
   await page.getByRole("button", { name: "Add trade" }).click();
-  await page.getByLabel("Trading account").selectOption({ label: account });
-  await page.getByLabel("Instrument").fill("xauusd");
-  await page.getByLabel("Closed (Manila time)").fill(closedAt());
-  await page.getByLabel("P&L (USD)").fill(pnl);
-  await page.getByLabel("Initial risk (USD, optional)").fill(risk);
-  if (strategy) await page.getByLabel("Primary strategy").selectOption({ label: strategy });
+  await page.getByLabel("Trading account", { exact: true }).selectOption({ label: account });
+  await page.getByLabel("Instrument", { exact: true }).fill("xauusd");
+  await page.getByLabel("Closed (Manila time)", { exact: true }).fill(closedAt());
+  await page.getByLabel("P&L (USD)", { exact: true }).fill(pnl);
+  await page.getByLabel("Initial risk (USD, optional)", { exact: true }).fill(risk);
+  if (strategy) await page.getByLabel("Primary strategy", { exact: true }).selectOption({ label: strategy });
   const save = page.getByRole("button", { name: "Save trade" });
   // A double click saves one trade: the id is chosen when the form opens.
   await save.dblclick();
@@ -104,7 +104,7 @@ test("a manual trade is saved once, with its net P&L and realized R, and a plann
 test("journal notes persist after a reload and a new sign-in, and survive a trade correction", async () => {
   await open(page, "/journal");
   await page.getByLabel("Date range").selectOption("all");
-  await page.getByLabel("Trade strategy").selectOption({ label: "SNR" });
+  await page.getByLabel("Trade strategy", { exact: true }).selectOption({ label: "SNR" });
   await page.getByRole("button", { name: /^Open journal for/ }).first().click();
   const address = page.url();
   await page.getByLabel("Trade notes").fill("Clean break and retest");
@@ -120,7 +120,7 @@ test("journal notes persist after a reload and a new sign-in, and survive a trad
   await expect(page.getByLabel("Trade notes")).toHaveValue("Clean break and retest");
 
   await page.getByRole("button", { name: "Correct trade" }).click();
-  await page.getByLabel("P&L (USD)").fill("240.00");
+  await page.getByLabel("P&L (USD)", { exact: true }).fill("240.00");
   await page.getByRole("button", { name: "Save correction" }).click();
   await expect(status()).toContainText("Trade corrected.");
   await page.reload();
