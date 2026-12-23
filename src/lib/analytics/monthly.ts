@@ -1,6 +1,6 @@
 import { DEMO_TODAY, isoDate, monthLayout, monthName } from "@/lib/dates";
 import { isLive, type Account, type AccountScope, type EnvironmentScope, type CashRecord, type Trade } from "@/lib/domain/types";
-import { currencyOf, BASE_CURRENCY } from "@/lib/finance/cash";
+import { currencyOf, reportingCurrency } from "@/lib/finance/cash";
 import { cashFlowNet, cashFlowOf, type FinanceType } from "@/lib/finance/overview";
 import { accountsInScope, cashInScope, mixesEnvironments } from "@/lib/finance/scope";
 import { financialSummary } from "@/lib/finance/summary";
@@ -87,7 +87,7 @@ function monthlyReader(metric: MonthlyMetric, input: MonthlyInput, today: string
     return (range) => {
       const records = inRange(scoped, range);
       if (metric === "expenses") return financialSummary(records).expenses || null;
-      if (metric === "margin") return financialSummary(cashFlowOf(type, records).filter((r) => currencyOf(r) === BASE_CURRENCY)).margin;
+      if (metric === "margin") return financialSummary(cashFlowOf(type, records).filter((r) => currencyOf(r) === reportingCurrency())).margin;
       return cashFlowNet(type, records);
     };
   }

@@ -22,6 +22,9 @@ Prisma 7 specifics:
   run only when `storage.objects` exists. A CI check on a Supabase stack proves that they were really created.
 - Roles belong to the whole server: create `tradeaxis_app` only if missing, without a password.
 - Do not rely on Prisma to report drift in checks, functions or policies. The catalog test in `security.md` covers them.
+- A pending remote migration ships with its rehearsal: back up the official project, restore into a local PostgreSQL 17 database, deploy,
+  confirm `migrate diff --from-config-datasource` prints an empty migration, compare row counts and content hashes, rehearse the rollback
+  when there is one, and only then ask the owner to approve the remote apply (P2G-R: `20261224000000_multi_currency`).
 
 ## Databases
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { reportingCurrency } from "@/lib/finance/reporting";
 import type { ReactNode } from "react";
 import { LegendItem } from "@/components/charts/chart-panel";
 import { Button } from "@/components/ui/button";
@@ -272,7 +273,7 @@ export function TradingCalendar({ year, month, onMoveMonth, controls, summary, n
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
         <LegendItem swatch="green">Positive</LegendItem>
         <LegendItem swatch="red">Negative</LegendItem>
-        <span>Asia/Manila · USD</span>
+        <span>{`Asia/Manila · ${reportingCurrency()}`}</span>
         <span>Weekly totals count only the days of this month</span>
       </div>
     </div>

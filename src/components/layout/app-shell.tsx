@@ -7,6 +7,7 @@ import { hydratePreferences, isDemoSignedOut, setUi, startClock } from "@/state/
 import { NavigationProvider, usePendingHref, usePreparedRoutes } from "@/state/navigation";
 import { hydrateWorkspace, type AccountStart } from "@/state/workspace-store";
 import { AccountsUnavailable } from "./accounts-unavailable";
+import { ConversionNotice } from "./conversion-notice";
 import { PageSkeleton } from "./page-skeleton";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
@@ -22,6 +23,7 @@ function Main({ children }: { children: ReactNode }) {
       {pending !== null && <PageSkeleton href={pending} />}
       <div inert={pending !== null}>
         <AccountsUnavailable />
+        <ConversionNotice />
         {children}
       </div>
     </main>

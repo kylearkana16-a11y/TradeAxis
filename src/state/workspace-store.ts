@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { Account, CashRecord, Certificate, Goal, JournalEntry, Settlement, SettlementReversal, Settlements, Strategy, StrategyAssignments, Trade, TradeRisk, TraderProfile } from "@/lib/domain/types";
+import type { Account, CashRecord, Certificate, ExchangeRate, Goal, JournalEntry, Settlement, SettlementReversal, Settlements, Strategy, StrategyAssignments, Trade, TradeRisk, TraderProfile } from "@/lib/domain/types";
 import { accountLinks, sameLinks, type AccountLinks } from "@/lib/accounts/account-links";
 import { cascadeDelete, dropDeleted, sampleCash } from "@/lib/accounts/delete-account";
 import { toAccount, type AccountRecord, type FirmRecord } from "@/lib/accounts/account-input";
@@ -7,7 +7,11 @@ import type { AccountEdit } from "@/lib/accounts/edit-account";
 import { UNASSIGNED } from "@/lib/analytics/query";
 import { DEMO_TODAY } from "@/lib/dates";
 import { attributeTrades, defaultAssignments } from "@/lib/finance/attribution";
+import { signedAmount } from "@/lib/finance/cash";
+import { DEFAULT_REPORTING_CURRENCY, isCurrency } from "@/lib/finance/currency";
+import { conversionGaps, rateBook, toReportingCash, toReportingTrades, type RateBook } from "@/lib/finance/fx";
 import { applyTradeRisks } from "@/lib/finance/r-multiple";
+import { applyReportingCurrency } from "@/lib/finance/reporting";
 import { applySettlements, hasSettlementHistory, normalizeSettlements, payoutsOf, receiptKey } from "@/lib/finance/settlement";
 import { fixtureAccounts, fixtureCash, fixtureProfile, fixtureStrategies, fixtureTrades } from "@/lib/fixtures";
 import { newTrades, type TradeDraft } from "@/lib/imports";
@@ -34,6 +38,9 @@ export type AccountStart =
       strategies: Strategy[];
       assignments: StrategyAssignments;
       journal: Record<string, JournalEntry>;
+      /** P2G-R: the workspace's reporting currency and every exchange rate, superseded revisions included. */
+      reportingCurrency: string;
+      rates: ExchangeRate[];
     }
   | { status: "error" | "denied" };
 
@@ -45,6 +52,9 @@ interface WorkspaceState extends WorkspaceRecords {
   storageAvailable: boolean;
   /** Record kinds whose latest change is held in memory only. */
   unsaved: string[];
+  /** P2G-R: totals are shown in this currency, converted with these dated rates. The demo stays in USD without rates. */
+  reportingCurrency: string;
+  rates: ExchangeRate[];
 }
 
 /** `accounts`, `cash` and `trades` here hold only owner-entered records; fixtures are merged in useWorkspace. */
@@ -72,12 +82,38 @@ const store = createStore<WorkspaceState>({
   hydrated: false,
   storageAvailable: true,
   unsaved: [],
+  reportingCurrency: DEFAULT_REPORTING_CURRENCY,
+  rates: [],
 });
 
 /**
  * `owner` holds the profile of the signed-in owner and `saved` the accounts read on the server, in personal mode only. A failed read
  * leaves the accounts empty with its status, so no page mistakes it for an empty workspace, and nothing synthetic takes their place.
  */
+/** Demo only: the visit's reporting currency and rates, in this browser. A personal workspace always reads them from the server. */
+const PREVIEW_FX = "tradeaxis.preview.fx";
+function previewFx(): { reportingCurrency?: string; rates?: ExchangeRate[] } {
+  if (PERSONAL) return {};
+  try {
+    const raw = JSON.parse(localStorage.getItem(PREVIEW_FX) ?? "{}") as { reportingCurrency?: unknown; rates?: unknown };
+    return {
+      ...(typeof raw.reportingCurrency === "string" && isCurrency(raw.reportingCurrency) && { reportingCurrency: raw.reportingCurrency }),
+      ...(Array.isArray(raw.rates) && { rates: raw.rates as ExchangeRate[] }),
+    };
+  } catch {
+    return {};
+  }
+}
+function keepPreviewFx() {
+  if (PERSONAL) return;
+  const { reportingCurrency, rates } = store.get();
+  try {
+    localStorage.setItem(PREVIEW_FX, JSON.stringify({ reportingCurrency, rates }));
+  } catch {
+    // Storage full or blocked: the change stays for this page only.
+  }
+}
+
 export function hydrateWorkspace(owner?: Partial<TraderProfile>, saved?: AccountStart) {
   if (store.get().hydrated) return;
   const { records, available } = repository.load();
@@ -93,8 +129,11 @@ export function hydrateWorkspace(owner?: Partial<TraderProfile>, saved?: Account
       strategies: saved.strategies,
       assignments: saved.assignments,
       journal: saved.journal,
+      reportingCurrency: saved.reportingCurrency,
+      rates: saved.rates,
     }),
     ...(saved && { accountsStatus: saved.status }),
+    ...previewFx(),
     profile: { ...fixtureProfile, ...records.profile, ...owner },
     hydrated: true,
     storageAvailable: available,
@@ -161,6 +200,19 @@ export function putSavedJournal(tradeId: string, entry: JournalEntry) {
   store.set({ journal: { ...journal, [tradeId]: { ...entry, images: journal[tradeId]?.images ?? [] } } });
 }
 
+/** Personal mode: every exchange rate after one was saved or corrected, and records whose locked rate a correction replaced. */
+export function putSavedRates(rates: ExchangeRate[], records: readonly CashRecord[] = []) {
+  store.set({ rates });
+  if (records.length) putSavedCash(records);
+  keepPreviewFx();
+}
+
+/** Personal mode: the saved reporting currency. Original records stay as they are; every view converts again. */
+export function putReportingCurrency(currency: string) {
+  store.set({ reportingCurrency: currency });
+  keepPreviewFx();
+}
+
 /** Personal mode: a firm the server deleted. It had no account. */
 export const dropFirm = (id: string) => store.set({ firms: store.get().firms.filter((f) => f.id !== id) });
 
@@ -199,21 +251,43 @@ const mergeStoredCash = remember((deleted: string[], cashEdits: Part<"cashEdits"
 ]);
 const mergeCash = remember((stored: CashRecord[], settlements: Part<"settlements">) => applySettlements(stored, settlements));
 const mergePayouts = remember((stored: CashRecord[], settlements: Part<"settlements">) => payoutsOf(stored, settlements));
+const mergeBook = remember((rates: ExchangeRate[]) => rateBook(rates));
+/** P2G-R: the one conversion pass. Receipts are applied first, so each receipt and each return converts at its own date. */
+const reportCash = remember((cash: CashRecord[], book: RateBook, currency: string) => toReportingCash(cash, book, currency));
+const reportTrades = remember((trades: Trade[], accounts: Account[], book: RateBook, currency: string) => toReportingTrades(trades, accounts, book, currency));
+const gapsOf = remember((cash: CashRecord[], unconverted: Trade[]) => ({
+  cash: conversionGaps(cash.filter((r) => r.fx?.status === "missing"), (r) => r.currency ?? "USD", signedAmount),
+  trades: conversionGaps(unconverted, (t) => t.currency ?? "USD", (t) => t.net),
+}));
 
 /** Merges the sample records with the owner's. A journal note or an attachment leaves accounts, trades and cash as they are. */
 function merge(state: WorkspaceState) {
   const { deletedAccounts: deleted } = state;
   const accounts = mergeAccounts(deleted, state.accountEdits, state.accounts, state.archived);
   const stored = mergeStoredCash(deleted, state.cashEdits, state.deletedCash, state.cash);
+  const currency = state.reportingCurrency;
+  // Formatting follows the same currency, set before any page formats a total.
+  applyReportingCurrency(currency);
+  const book = mergeBook(state.rates);
+  const nativeTrades = mergeTrades(deleted, state.trades, state.attribution, state.strategies, state.tradeRisks);
+  const traded = reportTrades(nativeTrades, accounts, book, currency);
+  const cash = reportCash(mergeCash(stored, state.settlements), book, currency);
   return {
     ...state,
     accounts,
-    cash: mergeCash(stored, state.settlements),
+    /** Cash in the reporting currency; a record without a rate stays in its own currency with `fx.status` "missing". */
+    cash,
     /** The same records before settlements are applied, for validating a new receipt. */
     storedCash: stored,
     /** Every pending payout with its receipts and derived status, by id, fully received ones included. */
     payouts: mergePayouts(stored, state.settlements),
-    trades: mergeTrades(deleted, state.trades, state.attribution, state.strategies, state.tradeRisks),
+    /** Trades in the reporting currency. Trades without a rate for their day are in `unconvertedTrades`, disclosed, never zero. */
+    trades: traded.converted,
+    unconvertedTrades: traded.unconverted,
+    /** Every trade as recorded, for the journal and record pages. */
+    nativeTrades,
+    /** Unconverted amounts by currency, for the incomplete-conversion notices. */
+    gaps: gapsOf(cash, traded.unconverted),
     assignments: { ...defaultAssignments(accounts, fixtureTrades), ...state.assignments },
   };
 }

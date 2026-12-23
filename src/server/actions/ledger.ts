@@ -44,7 +44,7 @@ const ACCOUNT_KEYS = [
 function draftOf(raw: unknown): dal.LedgerDraft {
   const scope = (raw as { scope?: unknown } | null)?.scope;
   const fields = (raw as { fields?: unknown } | null)?.fields;
-  if (scope === "general") return { scope, fields: textFields(fields, GENERAL_KEYS) };
+  if (scope === "general") return { scope, fields: textFields(fields, GENERAL_KEYS), rate: textFields((raw as { rate?: unknown }).rate, ["rate", "source"]) };
   if (scope === "account") return { scope, fields: textFields(fields, ACCOUNT_KEYS) };
   return invalid("Choose general or account-specific.");
 }

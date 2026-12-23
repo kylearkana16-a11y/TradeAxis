@@ -1,5 +1,6 @@
 import type { CashGroup, CashRecord } from "@/lib/domain/types";
 import { roundCents, sumBy } from "./money";
+import { reportingCurrency } from "./reporting";
 
 const isWithdrawal = (r: CashRecord) => r.group === "transfer" && r.kind.toLowerCase().includes("withdraw");
 const amountOf = (r: CashRecord) => r.amount;
@@ -10,9 +11,10 @@ export const inGroup = (records: readonly CashRecord[], ...groups: CashGroup[]) 
 /** Operating costs belong to the business. A linked account is optional context, never a requirement. */
 export const isGeneral = (record: CashRecord) => ["overhead", "overheadRefund", "payable"].includes(record.group);
 
-/** Every trading account reports in this currency. Nothing is converted. */
-export const BASE_CURRENCY = "USD";
-export const currencyOf = (record: CashRecord) => record.currency ?? BASE_CURRENCY;
+/** Records in another currency are converted to it beforehand (fx.ts) or, without a rate, left out of its totals and disclosed. */
+export { reportingCurrency } from "./reporting";
+/** Absent currency means USD, the only currency of account records. */
+export const currencyOf = (record: CashRecord) => record.currency ?? "USD";
 
 /** Settled prop business cash. Pending payouts and personal transfers are never included. */
 export const settledPropCash = (records: readonly CashRecord[]) => inGroup(records, "expense", "payout", "refund");
@@ -36,7 +38,7 @@ export interface PropCash {
 
 const inCurrency = (records: readonly CashRecord[], currency: string) => records.filter((r) => currencyOf(r) === currency);
 
-export function propCash(all: readonly CashRecord[], currency = BASE_CURRENCY): PropCash {
+export function propCash(all: readonly CashRecord[], currency = reportingCurrency()): PropCash {
   const records = inCurrency(all, currency);
   const expenses = sumBy(inGroup(records, "expense"), amountOf);
   const payouts = sumBy(inGroup(records, "payout"), amountOf);
@@ -60,7 +62,7 @@ export interface LiveFunding {
   net: number;
 }
 
-export function liveFunding(all: readonly CashRecord[], currency = BASE_CURRENCY): LiveFunding {
+export function liveFunding(all: readonly CashRecord[], currency = reportingCurrency()): LiveFunding {
   const records = inCurrency(all, currency);
   const transfers = inGroup(records, "transfer");
   const deposits = sumBy(transfers.filter((r) => !isWithdrawal(r)), amountOf);

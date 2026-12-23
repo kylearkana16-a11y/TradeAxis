@@ -1,5 +1,6 @@
 "use client";
 
+import { accountCurrency } from "@/lib/finance/fx";
 import { Card } from "@/components/ui/card";
 import { Glyph } from "@/components/ui/glyph";
 import type { ReactNode } from "react";
@@ -77,7 +78,7 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
             <div className="account-meta">
               <span>{account.name}</span>
               <span>{`${account.platform} · #${account.login}`}</span>
-              <span>USD</span>
+              <span>{accountCurrency(account)}</span>
               <Badge label={account.status} />
               {account.archivedAt && <Badge label="Archived" tone="neutral" />}
               <DemoBadge account={account} />

@@ -470,6 +470,37 @@ browser suite and all 8 CI checks green. The owner accepted P2G. Known limitatio
 measured (they need the owner's sign-in; demo dev-server loads of 1.7 to 7 s are not representative), and the calendar screenshot script
 captured only one display mode. Screenshots stay local (`artifacts/p2g/`, gitignored).
 
+## P2G-R: historical multi-currency conversion, 2026-12-24
+
+- **Currencies** (`src/lib/finance/currency.ts`): USD, PHP, EUR, GBP, JPY, AUD, CAD, SGD, CHF, NZD; JPY has no decimals. General records
+  keep their own currency; account records and payouts stay USD; an account has its own currency (trades, risk, size, balances), fixed
+  once it has trades or records.
+- **Reporting currency:** the workspace `base_currency`, default USD, chosen in Settings → Workspace (audited). Converted values are always
+  labeled in it; nothing is relabeled.
+- **Rates** (`app.exchange_rates`): entered by the owner (date, pair, rate, source, optional reference). Validation: supported codes, two
+  different currencies, date not in the future, positive decimal with at most 10 + 10 digits (no exponent, no zero, no negative, no
+  NaN/Infinity), one active rate per pair and day in either direction. Immutable rows; a correction supersedes with a reason and may reprice
+  the records locked to the old rate (each audited). No rate API, no scheduler, no backfill.
+- **Engine** (`src/lib/finance/fx.ts`): one conversion pass in the client store; every page, chart, calendar, report and export reads its
+  result. Rules in `docs/analytics/metric-definitions.md` (Currency conversion). Unconverted records are excluded from totals and disclosed
+  by an "Incomplete conversion" banner, row notes and report notes.
+- **Forms:** the financial record form shows the rate of the chosen date and the equivalent, or lets the owner type a rate and source that
+  are saved with the record and lock to it. Account setup and edit have a currency select (personal mode).
+- **Reports:** traceability per record (original amount, original currency, rate, rate date, source, status); converted totals in the
+  reporting currency; partial totals named as partial; print fits A4 and Letter.
+- **Unchanged:** every approved formula; realized R (native); returns (native, mixed currencies N/A); real/demo split; partial payout and
+  deductibility rules; UI design.
+- **Migration** `20261224000000_multi_currency` (checksum `ba288427d586f41b730bbb3dde3995cfeb3491ab6db89e507469166a8aa8921d`): widens the
+  `workspaces.base_currency` check to the 10 codes; adds `accounts.currency` (default USD) and `ledger_entries.fx_rate_id`; creates
+  `exchange_rates` with checks, guard trigger, RLS, three policies and grants (SELECT, INSERT, UPDATE of `superseded_at`). Additive: no
+  existing row is rewritten. Rehearsed on the restored `pre-p2g-r` backup (no drift, data unchanged) with a tested rollback script for use
+  before any non-USD data exists; afterwards fix forward. **Not applied to the official project: awaits owner approval.**
+- **Tests:** unit `tests/unit/multi-currency.test.ts` (cases A–Q and S of the phase brief, display, CSV traceability, native
+  returns); database `tests/db/currency.test.ts` (catalog, refusals, locks and corrections, duplicates and concurrency, repricing, cross-page
+  reconciliation, persistence, workspace isolation); the automation-only case stays covered by `tests/unit/manual-trade.test.ts` and
+  `tests/db/trading.test.ts`; print on A4 and Letter by `tests/e2e/reports.spec.ts`.
+
 ## Exact next task
 
-P2G-R (multi-currency conversion), authorized by the owner on 2026-12-23.
+Owner decision on applying migration `20261224000000_multi_currency` to the official project (backup, apply, verify, merge, rebuild), then
+owner verification and acceptance of P2G-R. P2H, P2I and P2J are not started.

@@ -1,4 +1,5 @@
 import { DataTable, type Column } from "@/components/common/data-table";
+import { reportingCurrency } from "@/lib/finance/reporting";
 import { TradingMetrics } from "@/components/common/metrics";
 import { DataImage } from "@/components/common/primitives";
 import { isImageCertificate } from "@/lib/certificates";
@@ -20,7 +21,7 @@ interface ReportBodyProps {
 
 type AccountRow = ReportData["accounts"][number];
 
-const accountColumns: Column<AccountRow>[] = [
+const accountColumns = (): Column<AccountRow>[] => [
   {
     header: "Account",
     cell: ({ account }) => (
@@ -37,7 +38,7 @@ const accountColumns: Column<AccountRow>[] = [
   { header: "Win rate", cell: (r) => formatPercent(r.stats.winRate) },
   { header: "Profit retention", cell: (r) => formatPercent(r.stats.profitRetention) },
   {
-    header: "Net P&L (USD)",
+    header: `Net P&L (${reportingCurrency()})`,
     numeric: true,
     tone: (r) => toneOf(r.stats.net),
     cell: (r) => (r.stats.count ? formatUsd(r.stats.net, true) : "—"),
@@ -63,7 +64,7 @@ export function ReportBody({ report, settings, trader, scopeName, filters, accou
   const max = Math.max(1, ...report.months.map((m) => Math.abs(m.stats.net)));
   const monthColumns: Column<GroupStats>[] = [
     { header: "Month", cell: (m) => m.name },
-    { header: "Realized net P&L (USD)", cell: (m) => <MonthBar net={m.stats.net} max={max} /> },
+    { header: `Realized net P&L (${reportingCurrency()})`, cell: (m) => <MonthBar net={m.stats.net} max={max} /> },
     { header: "Closed trades", cell: (m) => m.stats.count },
     { header: "Win rate", cell: (m) => formatPercent(m.stats.winRate) },
   ];
@@ -80,11 +81,11 @@ export function ReportBody({ report, settings, trader, scopeName, filters, accou
 
   return (
     <>
-      <ReportHead title="Trading Portfolio Report" trader={trader} scopeName={scopeName} from={settings.from} to={settings.to} currency="USD" filters={filters} />
+      <ReportHead title="Trading Portfolio Report" trader={trader} scopeName={scopeName} from={settings.from} to={settings.to} currency={reportingCurrency()} filters={filters} />
       <TradingMetrics stats={report.stats} />
       <div className="report-section">
         <h3>Performance by account</h3>
-        <DataTable columns={accountColumns} rows={report.accounts} rowKey={(r) => r.account.id} empty="No accounts for this selection." />
+        <DataTable columns={accountColumns()} rows={report.accounts} rowKey={(r) => r.account.id} empty="No accounts for this selection." />
       </div>
       <div className="report-section">
         <h3>Monthly performance</h3>
@@ -114,7 +115,7 @@ export function ReportBody({ report, settings, trader, scopeName, filters, accou
       <div className="report-section">
         <h3>Report methodology and limitations</h3>
         <p className="report-meta">
-          {`Realized net trading results are separate from firm expenses, payouts and personal transfers. ${PERSONAL ? "All amounts are USD." : "All accounts are sample USD records."} Nominal funded allocation is not personal capital. Data source: ${PERSONAL ? "saved workspace records, not verified by a broker" : `synthetic prototype${imported}`}. Open positions, complete broker history and verified returns are unavailable.`}
+          {`Realized net trading results are separate from firm expenses, payouts and personal transfers. ${PERSONAL ? `All amounts are in ${reportingCurrency()}; trades of an account in another currency are converted with the rate of their closing day, and trades without one are left out and listed on the page notice. Realized R uses the original amounts.` : "All accounts are sample USD records."} Nominal funded allocation is not personal capital. Data source: ${PERSONAL ? "saved workspace records, not verified by a broker" : `synthetic prototype${imported}`}. Open positions, complete broker history and verified returns are unavailable.`}
         </p>
       </div>
     </>

@@ -1,5 +1,6 @@
 "use client";
 
+import { reportingCurrency } from "@/lib/finance/reporting";
 import { useState } from "react";
 import { TrendChart } from "@/components/charts/area-chart";
 import { evenTicks } from "@/components/charts/axes";
@@ -22,7 +23,7 @@ const EXAMPLE: Fields = {
 const MODES = Object.entries(RISK_MODES).map(([value, label]) => ({ value, label }));
 
 const INPUTS: readonly (readonly [keyof Fields, string])[] = [
-  ["balance", "Starting balance (USD)"],
+  ["balance", "Starting balance ({currency})"],
   ["winRate", "Win rate (%)"],
   ["breakEvenRate", "Breakeven rate (%)"],
   ["averageWinR", "Average win (R)"],
@@ -30,9 +31,9 @@ const INPUTS: readonly (readonly [keyof Fields, string])[] = [
   ["trades", "Number of trades"],
 ];
 const CASH_INPUTS: readonly (readonly [keyof Fields, string])[] = [
-  ["withdrawal", "Withdrawal (USD, 0 for none)"],
+  ["withdrawal", "Withdrawal ({currency}, 0 for none)"],
   ["withdrawEvery", "Withdraw after every … trades"],
-  ["goal", "Balance goal (USD, 0 for none)"],
+  ["goal", "Balance goal ({currency}, 0 for none)"],
 ];
 
 /** Calculator over the owner's assumptions. It reads no record and saves nothing. */
@@ -44,7 +45,7 @@ export function ForecastSection({ stats }: { stats: TradeStats }) {
   const error = forecastError(input);
   const result = error ? null : forecast(input);
   const text = ([key, label]: readonly [keyof Fields, string]) => (
-    <TextField key={key} id={`forecast-${key}`} label={label} inputMode="decimal" value={fields[key]} onChange={(e) => setFields({ ...fields, [key]: e.target.value })} />
+    <TextField key={key} id={`forecast-${key}`} label={label.replace("{currency}", reportingCurrency())} inputMode="decimal" value={fields[key]} onChange={(e) => setFields({ ...fields, [key]: e.target.value })} />
   );
   const changeMode = (next: string) => {
     setMode(next as RiskMode);
@@ -70,7 +71,7 @@ export function ForecastSection({ stats }: { stats: TradeStats }) {
           <Field label="Risk method" htmlFor="forecast-mode">
             <NativeSelect id="forecast-mode" value={mode} options={MODES} onValueChange={changeMode} />
           </Field>
-          {text(["risk", mode === "fixed" ? "Risk per trade (USD)" : "Risk per trade (%)"])}
+          {text(["risk", mode === "fixed" ? `Risk per trade (${reportingCurrency()})` : "Risk per trade (%)"])}
           {CASH_INPUTS.map(text)}
         </div>
         <div role="alert" className="mt-2 text-xs text-negative">{error}</div>

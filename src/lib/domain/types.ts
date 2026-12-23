@@ -22,7 +22,7 @@ export interface Account {
   label: string;
   type: AccountType;
   status: AccountStatus;
-  /** Nominal allocation in USD. Never personal capital. */
+  /** Nominal allocation in the account's currency. Never personal capital. */
   size: number | null;
   equity: number | null;
   balance: number | null;
@@ -47,6 +47,8 @@ export interface Account {
   stage?: AccountStage | null;
   /** Saved accounts only. */
   connection?: AccountConnectionState | null;
+  /** Denomination (ISO 4217) of its trades, risk, size and balances. Absent means USD. Never changed by the reporting currency. */
+  currency?: string;
 }
 
 /** Origin of a trade. Only Manual entry exists today; CSV and Sync are reserved for P2I and P2J. */
@@ -93,6 +95,12 @@ export interface Trade {
   plannedReward?: number | null;
   /** Result of the source record, when the owner corrected `net`. */
   recordedNet?: number;
+  /** Currency of the money fields (P2G-R). Absent: the reporting currency. A trade that could not be converted keeps its own. */
+  currency?: string;
+  /** How its money fields were converted to the reporting currency, when they were. */
+  fx?: Conversion;
+  /** The trade as recorded, in its account's currency, when it was converted. Realized R always uses it. */
+  native?: Trade;
 }
 
 export interface TradeRisk {
@@ -163,6 +171,52 @@ export interface CashRecord {
   derived?: true;
   /** Requested amount of a partially received pending payout; `amount` is then the outstanding balance. */
   requested?: number;
+  /** Saved rate locked when the record was saved (P2G-R). Only valid for its own currency pair and day. */
+  fxRateId?: string;
+  /** How the amount was converted to the reporting currency, or why it could not be (status "missing"). */
+  fx?: Conversion;
+  /** The record as saved, in its own currency, when it was converted. Forms always edit this one. */
+  native?: CashRecord;
+}
+
+/** P2G-R: 1 unit of `base` = `rate` units of `quote` on `date`. Never changed: a correction is a new rate naming the one it replaces. */
+export interface ExchangeRate {
+  id: string;
+  base: string;
+  quote: string;
+  date: string;
+  /** Exact decimal text with 10 decimals. */
+  rate: string;
+  source: string;
+  reference?: string;
+  /** The rate this one corrects, and why. */
+  supersedes?: string;
+  reason?: string;
+  /** When a correction replaced it. A superseded rate still explains the records locked to it. */
+  supersededAt?: string;
+  createdAt: string;
+}
+
+/**
+ * Conversion of one amount to the reporting currency. "same": no rate needed (rate 1). "converted": amount × rate, or ÷ the verified
+ * rate of the same day when only the inverse pair was entered. "missing": no rate for that day, so the amount stays unconverted.
+ */
+export interface Conversion {
+  status: "same" | "converted" | "missing";
+  from: string;
+  to: string;
+  /** Event date whose rate applies. */
+  date: string;
+  originalAmount: number;
+  /** Null when missing. */
+  amount: number | null;
+  rate?: string;
+  inverse?: boolean;
+  rateId?: string;
+  source?: string;
+  reference?: string;
+  /** The record's own locked rate was used. */
+  locked?: boolean;
 }
 
 export type GoalKind =

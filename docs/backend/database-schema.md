@@ -60,15 +60,16 @@ erDiagram
 | Table | Main fields beyond the conventions | Unique and check rules |
 | --- | --- | --- |
 | `user_profiles` | `id` = Supabase user id; name, display_name, bio, country, style, timezone, photo_file_id? | Email comes from Auth and is not copied |
-| `workspaces` | owner_id, name, base_currency, reporting_timezone, revision, is_test | base_currency `USD`, timezone `Asia/Manila` for now |
+| `workspaces` | owner_id, name, base_currency, reporting_timezone, revision, is_test | base_currency = reporting currency, one of the 10 supported codes (P2G-R; default `USD`), timezone `Asia/Manila` for now |
 | `prop_firms` | name, name_key, code | (workspace, name_key) |
-| `accounts` | prop_firm_id?, provider_name, broker, label, code, type, status, size?, login, server, server_key, platform, opened_on?, opening_balance?, archived_at? | (workspace, server_key, login). `size` > 0 and required for prop, null for live |
+| `accounts` | prop_firm_id?, provider_name, broker, label, code, type, status, size?, login, server, server_key, platform, opened_on?, opening_balance?, currency (P2G-R, default `USD`), archived_at? | (workspace, server_key, login). currency one of the 10 codes, fixed once the account has trades or records. `size` > 0 and required for prop, null for live |
 | `account_snapshots` | observed_at, balance, equity?, margin?, free_margin?, margin_level?, source | (account, observed_at, source) |
 | `trades` | account_id, external_key?, ticket?, trading_day, opened_at?, closed_at?, source_timezone?, symbol, direction, entry/exit/stop/target price?, lots?, pips?, commission?, swap?, fees?, recorded_net, corrected_net?, initial_risk?, planned_rr?, planned_risk?, planned_reward?, strategy_id?, import_batch_id?, voided_at? | (account, external_key). Risks and lots > 0; closed_at >= opened_at |
 | `strategies` | name, name_key, the 11 existing text fields, archived_at? | (workspace, name_key); "unassigned" refused |
 | `strategy_accounts` | strategy_id, account_id | Primary key on both. A plan only |
 | `journal_entries` | trade_id, notes, lesson, improvements (P2F-R) | (trade) |
-| `ledger_entries` | account_id?, group, kind, amount, currency, entry_date, status, description?, reference?, recurring?, deductibility?, receipt_file_id?, source, external_key? | (account, external_key). amount > 0; see below |
+| `ledger_entries` | account_id?, group, kind, amount, currency, entry_date, status, description?, reference?, recurring?, deductibility?, receipt_file_id?, source, external_key?, fx_rate_id? (P2G-R) | (account, external_key). amount > 0; fx_rate_id → (workspace, exchange_rates.id), restrict; see below |
+| `exchange_rates` (P2G-R) | base_currency, quote_currency, rate_date, rate `numeric(20,10)`, source, reference?, supersedes_id?, correction_reason?, superseded_at? | 1 base = rate quote. Codes in the list and different; rate > 0; (workspace, supersedes_id) unique; guard trigger; see below |
 | `payout_settlements` | pending_entry_id, received_date, receipt_entry_id?, amount, reference?, notes?, reversal_kind?, reversal_reason?, reversal_date?, reversed_at? | One row per receipt (P2E.1). receipt_entry_id unique; amount > 0; reversal all-or-nothing; guard trigger |
 | `goals` | kind, scope_type, account_id?, strategy_id?, target, from_date, to_date, loss_basis?, firm_rule | Scope type matches the filled id; to >= from |
 | `certificates` | account_id, title, type, issued_on, notes, file_id | (file) |
@@ -95,9 +96,21 @@ Ledger checks:
 - `ledger_entries.deductible_amount` holds the confirmed part of a partially deductible expense: null, or above 0 and below `amount`.
 - P2E: a demo account holds no account-specific entry (no column marks simulated cash); the server refuses it. A general entry may link one.
 
+Exchange rates (P2G-R, migration `20261224000000_multi_currency`):
+
+- Manual entries only, by the owner. Rows are immutable: the guard trigger `exchange_rate_guard` allows one change only, `superseded_at`
+  from null to a time, once. The app role may update only that column.
+- One active rate per currency pair and day, in either direction (EUR→USD and USD→EUR on one day are refused as contradictory). The trigger
+  takes an advisory lock on workspace, pair and day, so concurrent inserts cannot both pass.
+- A correction is a new row with `supersedes_id`, a reason and the same pair and day; it must replace a superseded row. The history stays.
+- A ledger entry's `fx_rate_id` locks the rate used when it was saved. Deleting a rate that a record uses is refused (no delete grant, and
+  the foreign key restricts).
+- The migration adds columns with constant defaults and one empty table: no backfill, no rewrite of trades or ledger entries.
+
 Indexes beyond keys: `trades (workspace_id, trading_day)`, `trades (account_id, trading_day)`, `trades (strategy_id)`,
 `ledger_entries (workspace_id, entry_date)`, `ledger_entries (account_id, entry_date)`, `account_snapshots (account_id, observed_at desc)`,
-`audit_events (workspace_id, created_at desc)`, `import_rows (trade_id)`, and every foreign key that no key above covers.
+`audit_events (workspace_id, created_at desc)`, `exchange_rates (workspace_id, base_currency, quote_currency, rate_date)`,
+`ledger_entries (fx_rate_id)`, `import_rows (trade_id)`, and every foreign key that no key above covers.
 
 ## Entities evaluated and not given a table
 

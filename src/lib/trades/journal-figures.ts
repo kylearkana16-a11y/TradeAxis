@@ -12,8 +12,9 @@ export type TradeOutcome = "Win" | "Loss" | "Break-even";
 export const tradeOutcome = (net: number): TradeOutcome => (net > 0 ? "Win" : net < 0 ? "Loss" : "Break-even");
 
 /** Initial risk as a percentage of the account's nominal size; null when either is missing. */
-export function riskPercent(trade: Pick<Trade, "initialRisk">, account: Pick<Account, "size">): number | null {
-  const risk = trade.initialRisk;
+export function riskPercent(trade: Pick<Trade, "initialRisk" | "native">, account: Pick<Account, "size">): number | null {
+  // Risk and account size are both in the account's currency.
+  const risk = (trade.native ?? trade).initialRisk;
   const size = account.size;
   return risk && risk > 0 && size && size > 0 ? (risk / size) * 100 : null;
 }

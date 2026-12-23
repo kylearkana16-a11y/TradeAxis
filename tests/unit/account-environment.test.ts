@@ -62,7 +62,7 @@ describe("connection status is separate from lifecycle status", () => {
   const record: AccountRecord = {
     id: "a1", propFirmId: "f1", providerName: "ACG", broker: "ACG", label: "L", code: "A", type: "Prop Evaluation", status: "Active",
     size: "50000.00", login: "1", server: "S", platform: "MT5", openedOn: null, openingBalance: null, createdOn: TODAY, archivedOn: null,
-    environment: "demo", stage: "Free Trial", connection: { method: "manual", status: "never", lastSuccessAt: null },
+    environment: "demo", stage: "Free Trial", currency: "USD", connection: { method: "manual", status: "never", lastSuccessAt: null },
   };
 
   test("an active manual account is still Manual / Not connected", () => {

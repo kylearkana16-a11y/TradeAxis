@@ -1,7 +1,7 @@
 import { DataTable, type Column } from "@/components/common/data-table";
 import { Metric, MetricGrid } from "@/components/common/metrics";
 import { formatGain, formatMoney, formatPercent, formatR, formatRatio, toneOf } from "@/lib/format";
-import type { BuiltReport, ReportTable } from "@/lib/report-builder";
+import { compactDetail, type BuiltReport, type ReportTable } from "@/lib/report-builder";
 import { ReportHead, type ReportHeadProps } from "./report-head";
 
 type Format = ReportTable["columns"][number][1];
@@ -74,7 +74,7 @@ export function BuiltReportBody({ report, includeRecords, ...head }: BuiltReport
           <Metric key={label} label={label} value={formatCell(value, format, currency)} tone={toneFor(value, format)} context={context} />
         ))}
       </MetricGrid>
-      {[...report.tables, ...(includeRecords ? [report.detail] : [])].map((table) => (
+      {[...report.tables, ...(includeRecords ? [compactDetail(report.detail)] : [])].map((table) => (
         <TableSection key={table.title} table={table} currency={currency} />
       ))}
       <div className="report-section">

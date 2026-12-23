@@ -1,5 +1,6 @@
 import { isProp, type Account, type CashRecord, type Trade } from "@/lib/domain/types";
 import { inGroup, signedAmount } from "@/lib/finance/cash";
+import { accountCurrency, nativeTrade } from "@/lib/finance/fx";
 import { roundCents, sumBy } from "@/lib/finance/money";
 
 /** Inclusive ISO dates. A missing bound is open. */
@@ -33,18 +34,31 @@ interface AccountRecords {
   cash: readonly CashRecord[];
 }
 
-/** Broker transfers move a live balance. Prop payouts and fees are business cash and are never applied to the account balance. */
-const recordsOf = (account: Account, { trades, cash }: AccountRecords) => ({
-  trades: trades.filter((t) => t.account === account.id),
-  flows: isProp(account) ? [] : inGroup(cash, "transfer").filter((r) => r.account === account.id),
-});
+/**
+ * Broker transfers move a live balance. Prop payouts and fees are business cash and are never applied to the account balance.
+ * P2G-R: returns are native. Trades count as recorded, in the account's currency, against capital in the same currency; no exchange
+ * rate ever turns a currency movement into performance. Transfers are USD records, so a live account in another currency that has
+ * transfers has no comparable base (`compatible` false) and its returns stay N/A.
+ */
+const recordsOf = (account: Account, { trades, cash }: AccountRecords) => {
+  const flows = isProp(account) ? [] : inGroup(cash, "transfer").filter((r) => r.account === account.id);
+  return {
+    trades: trades.filter((t) => t.account === account.id).map(nativeTrade),
+    flows,
+    compatible: !flows.length || accountCurrency(account) === "USD",
+  };
+};
+
+/** A combined percentage or balance needs one currency: accounts in different currencies are never added (N/A instead). */
+const oneCurrency = (accounts: readonly Account[]) => new Set(accounts.map(accountCurrency)).size <= 1;
 
 /**
  * Balance after each active day, derived from the latest balance snapshot by undoing the recorded trades and transfers. Without a
  * snapshot it starts from the owner's opening balance. It is arithmetic on recorded data, not a broker history. Null without either.
  */
 export function balanceHistory(account: Account, data: AccountRecords): { opening: number; points: DatedValue[] } | null {
-  const { trades, flows } = recordsOf(account, data);
+  const { trades, flows, compatible } = recordsOf(account, data);
+  if (!compatible) return null;
   const changeUntil = (date: string) =>
     sumBy(inRange(trades, { to: date }), (t) => t.net) + sumBy(inRange(flows, { to: date }), signedAmount);
   const observed = account.balance !== null && account.observedAt;
@@ -75,7 +89,8 @@ interface ReturnHistory {
  * Null when there is no base, or when it is not above zero on some trading day.
  */
 function returnHistory(account: Account, data: AccountRecords): ReturnHistory | null {
-  const { trades, flows } = recordsOf(account, data);
+  const { trades, flows, compatible } = recordsOf(account, data);
+  if (!compatible) return null;
   const opening = isProp(account) ? account.size : (balanceHistory(account, data)?.opening ?? null);
   if (opening === null) return null;
   let balance = opening;
@@ -118,7 +133,7 @@ interface Member extends ReturnHistory {
 
 /** Accounts with a usable base. The others cannot take part in a percentage, and the caller reports them. */
 const membersOf = (accounts: readonly Account[], data: AccountRecords): Member[] =>
-  accounts.flatMap((account) => {
+  !oneCurrency(accounts) ? [] : accounts.flatMap((account) => {
     const [history, span] = [returnHistory(account, data), atWork(account, data)];
     return history ? [{ ...history, account, span: span ?? { from: "9999-12-31" } }] : [];
   });
@@ -158,6 +173,7 @@ export const dailyReturns = (account: Account, data: AccountRecords): DailyRetur
  * joins raises the line. Null when no account has a balance.
  */
 export function portfolioBalance(accounts: readonly Account[], data: AccountRecords): { points: DatedValue[]; covered: number; on: (date: string) => number | null } | null {
+  if (!oneCurrency(accounts)) return null;
   const known = accounts.flatMap((account) => {
     const [history, span] = [balanceHistory(account, data), atWork(account, data)];
     return history ? [{ history, span: span ?? { from: account.observedAt?.slice(0, 10) ?? "9999-12-31" } }] : [];

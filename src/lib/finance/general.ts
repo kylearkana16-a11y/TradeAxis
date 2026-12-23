@@ -2,6 +2,7 @@ import { isDemo } from "@/lib/accounts/environment";
 import { monthsBefore } from "@/lib/analytics/periods";
 import { DEMO_TODAY, isValidIsoDate } from "@/lib/dates";
 import type { Account, CashRecord, Deductibility, EvidenceFile, Recurrence } from "@/lib/domain/types";
+import { fitsMinorUnits, minorUnits, SUPPORTED_CURRENCIES } from "./currency";
 import { parseCents } from "./money";
 
 export const EXPENSE_CATEGORIES = [
@@ -9,7 +10,8 @@ export const EXPENSE_CATEGORIES = [
   "Office expenses", "Internet expenses", "Other operating expenses",
 ];
 export const CUSTOM_CATEGORY = "Custom category";
-export const CURRENCIES = ["USD", "PHP", "EUR", "GBP", "AUD", "SGD", "JPY"];
+/** The supported ISO 4217 catalog (P2G-R), shared with the database checks. */
+export const CURRENCIES: string[] = [...SUPPORTED_CURRENCIES];
 
 /**
  * The owner's own review of an expense, never a tax determination. The stored values stay those of the database check
@@ -132,6 +134,7 @@ export function buildGeneralRecord(
   const cents = parseCents(input.amount);
   if (!kind || (input.category !== CUSTOM_CATEGORY && !EXPENSE_CATEGORIES.includes(kind))) return { error: "Choose a category, or name a custom one." };
   if (!cents || !CURRENCIES.includes(input.currency)) return { error: "Enter an amount greater than zero, with two decimals maximum, and its currency." };
+  if (!fitsMinorUnits(input.amount, input.currency)) return { error: `${input.currency} amounts have ${minorUnits(input.currency) ? `at most ${minorUnits(input.currency)} decimals` : "no decimals"}.` };
   if (!isValidIsoDate(input.date)) return { error: "Enter a valid date." };
   if (!unpaid && input.date > today) return { error: `A ${refund ? "received refund" : "paid expense"} cannot be dated after ${today}. Enter it as unpaid instead.` };
   const linked = input.accountId ? accounts.find((a) => a.id === input.accountId) : undefined;

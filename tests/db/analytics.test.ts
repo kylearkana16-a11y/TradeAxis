@@ -27,6 +27,7 @@ let dal: {
   ledger: typeof import("@/server/dal/ledger");
   trading: typeof import("@/server/dal/trading");
   analytics: typeof import("@/server/dal/analytics");
+  currency: typeof import("@/server/dal/currency");
   openWorkspace: typeof import("@/server/dal/workspace").openWorkspace;
 };
 const TODAY = "2026-12-31";
@@ -43,6 +44,7 @@ beforeAll(async () => {
     ledger: await import("@/server/dal/ledger"),
     trading: await import("@/server/dal/trading"),
     analytics: await import("@/server/dal/analytics"),
+    currency: await import("@/server/dal/currency"),
     openWorkspace: (await import("@/server/dal/workspace")).openWorkspace,
   };
   await admin.connect();
@@ -174,6 +176,8 @@ describe("database analytics (P2G)", () => {
       ...(await dal.accounts.listAccountData(seeded.viewer)),
       ...(await dal.ledger.listLedger(seeded.viewer)),
       ...(await dal.trading.listTrading(seeded.viewer)),
+      // P2G-R: the reporting currency and the rate catalog come from the same read.
+      ...(await dal.currency.listRates(seeded.viewer)),
     };
     expect(await dal.analytics.loadWorkspaceRecords(seeded.viewer)).toEqual(separate);
     expect(await counts(seeded.workspace)).toEqual(before);
@@ -275,7 +279,7 @@ describe("database analytics (P2G)", () => {
   test("S, U: another workspace reads nothing of this one; an empty workspace stays empty and a failure is thrown, not emptied", async () => {
     const other = await newUser();
     const empty = await dal.analytics.loadWorkspaceRecords(other.viewer);
-    expect(empty).toEqual({ firms: [], accounts: [], cash: [], settlements: {}, trades: [], strategies: [], assignments: {}, journal: {} });
+    expect(empty).toEqual({ firms: [], accounts: [], cash: [], settlements: {}, trades: [], strategies: [], assignments: {}, journal: {}, reportingCurrency: "USD", rates: [] });
     const none = await pages(other.viewer);
     expect(reportNet(none)).toBeNull();
     expect(monthly(none, "net")["2026-12"]).toBeNull();

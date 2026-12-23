@@ -8,6 +8,7 @@ import { NativeSelect, toOptions } from "@/components/ui/native-select";
 import { ENVIRONMENTS, STAGE_CHOICES } from "@/lib/accounts/environment";
 import { buildManualAccount, LIVE_FEES, PROP_FEES, type ManualAccountInput } from "@/lib/accounts/manual-account";
 import { DEMO_TODAY } from "@/lib/dates";
+import { SUPPORTED_CURRENCIES } from "@/lib/finance/currency";
 import type { Account } from "@/lib/domain/types";
 import { PERSONAL } from "@/lib/mode";
 import { createAccountAction } from "@/server/actions/accounts";
@@ -24,6 +25,7 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
   const { accounts, strategies } = useWorkspace();
   const firms = useFirms();
   const [type, setType] = useState<ConnectionType>("prop");
+  const [currency, setCurrency] = useState("USD");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const prop = type === "prop";
@@ -50,7 +52,7 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
     };
     const result = buildManualAccount(input, accounts, newId);
     if ("error" in result) return setError(result.error);
-    if (PERSONAL) return save(input, result.account, checkedStrategies(form));
+    if (PERSONAL) return save(input, result.account, checkedStrategies(form), text("connCurrency"));
     const stored = addAccount(result.account, result.records, checkedStrategies(form));
     // Show the new records even when they are dated outside the current period.
     setUi({ period: "all" });
@@ -69,7 +71,7 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
    * Personal mode: the server saves the account with its manual connection and its initial fee and deposit, all in one transaction.
    * Strategy plans are saved on the server after the account (P2F).
    */
-  async function save(input: ManualAccountInput, account: Account, strategyIds: string[]) {
+  async function save(input: ManualAccountInput, account: Account, strategyIds: string[], currency: string) {
     setSaving(true);
     setError("");
     const result = await callServer(() =>
@@ -85,6 +87,7 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
         size: input.type === "prop" ? input.size : "",
         openedOn: input.date,
         openingBalance: input.type === "prop" ? "" : (input.openingBalance ?? ""),
+        currency,
       },
       { feeType: input.feeType, fee: input.fee, deposit: input.type === "prop" ? "" : input.deposit },
       ),
@@ -151,7 +154,13 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
           <TextField id="connName" label="Account name / plan" required placeholder="e.g. Alpha Pro 50K" maxLength={80} />
           <TextField id="connLogin" label="MT5 account number" required inputMode="numeric" pattern="[0-9]+" placeholder="Account login number" />
           <TextField id="connServer" label="Exact broker server" required placeholder="Server name from MT5" />
-          <TextField id="connCurrency" label="Currency" defaultValue="USD" disabled help="USD only in this preview." />
+          {PERSONAL ? (
+            <Field label="Account currency" htmlFor="connCurrency" help="Denomination of its trades, risk, size and balances. Initial fee and deposit records stay in USD.">
+              <NativeSelect id="connCurrency" name="connCurrency" value={currency} onValueChange={setCurrency} options={toOptions(SUPPORTED_CURRENCIES)} />
+            </Field>
+          ) : (
+            <TextField id="connCurrency" label="Currency" defaultValue="USD" disabled help="USD only in this preview." />
+          )}
           <Field label="Environment" htmlFor="connEnvironment" help="Demo results stay out of real portfolio totals. A Free Trial is a demo account.">
             <NativeSelect id="connEnvironment" name="connEnvironment" options={ENVIRONMENTS.map(([value, label]) => ({ value, label }))} />
           </Field>
@@ -162,7 +171,7 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
               <Field label="Prop account stage" htmlFor="connStage">
                 <NativeSelect id="connStage" name="connStage" disabled={!prop} options={toOptions(STAGE_CHOICES)} />
               </Field>
-              <TextField id="connSize" label="Nominal account size (USD)" type="number" min="1" step="0.01" placeholder="50000" disabled={!prop} />
+              <TextField id="connSize" label={`Nominal account size (${currency})`} type="number" min="1" step="0.01" placeholder="50000" disabled={!prop} />
             </div>
           </div>
           <div className="full" hidden={prop}>

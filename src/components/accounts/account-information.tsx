@@ -1,5 +1,6 @@
 "use client";
 
+import { accountCurrency } from "@/lib/finance/fx";
 import { useState, type ReactNode } from "react";
 import { Badge, Missing, PanelHead, StatLine, Tabs } from "@/components/common/primitives";
 import { realizedRText } from "@/components/common/trade-statistics";
@@ -11,7 +12,7 @@ import { connectionLabel, isDemo } from "@/lib/accounts/environment";
 import { isProp } from "@/lib/domain/types";
 import type { AccountData } from "@/lib/finance/account";
 import type { Coverage } from "@/lib/finance/trading";
-import { formatDuration, formatGain, formatNumber, formatPercent, formatRatio, formatUsd, plural, toneOf } from "@/lib/format";
+import { formatDuration, formatGain, formatNumber, formatPercent, formatRatio, formatIn, formatUsd, plural, toneOf } from "@/lib/format";
 import { useWorkspace } from "@/state/workspace-store";
 import { PERSONAL } from "@/lib/mode";
 
@@ -51,13 +52,13 @@ function Information({ data: { account, analysis, stats, highest, live, prop } }
       <Row label="Monthly compound gain" {...gain(returns?.monthly)} />
       <Row label="Max drawdown (closed trades)" value={formatPercent(returns?.drawdown?.max ?? null, 2)} missing={missing} />
       <Row label="Net profit" value={stats.count ? formatUsd(stats.net, true) : "—"} tone={toneOf(stats.net)} />
-      <Row label="Balance" value={formatUsd(account.balance)} />
-      <Row label="Equity" value={formatUsd(account.equity)} />
-      <Row label="Highest balance (derived)" value={highest && `${formatUsd(highest.value)} · ${shortDate(highest.date)}`} missing={!highest && "No balance snapshot."} />
+      <Row label="Balance" value={formatIn(account.balance, accountCurrency(account))} />
+      <Row label="Equity" value={formatIn(account.equity, accountCurrency(account))} />
+      <Row label="Highest balance (derived)" value={highest && `${formatIn(highest.value, accountCurrency(account))} · ${shortDate(highest.date)}`} missing={!highest && "No balance snapshot."} />
       <Row label="Swap and interest" value={formatUsd(stats.swap === null ? null : 0 - stats.swap, true)} missing={stats.swap === null && "Swap is not recorded on every trade."} />
       {isProp(account) ? (
         <>
-          <Row label="Initial allocation" value={formatUsd(account.size)} />
+          <Row label="Initial allocation" value={formatIn(account.size, accountCurrency(account))} />
           <Row label="Payouts received" value={formatUsd(prop.payouts)} />
         </>
       ) : (
@@ -117,7 +118,7 @@ function General({ data: { account, firstTrade } }: { data: AccountData }) {
       <Row label="Trading login" value={account.login} />
       <Row label="Server" value={account.server} />
       <Row label="Platform" value={account.platform} />
-      <Row label="Currency" value="USD" />
+      <Row label="Currency" value={accountCurrency(account)} />
       <Row label="Account type" value={account.stage ? `${account.type} · ${account.stage}` : account.type} />
       {PERSONAL && <Row label="Environment" value={isDemo(account) ? "Demo. Not counted in real portfolio totals" : "Real"} />}
       <Row label="Status" value={<Badge label={account.status} />} />

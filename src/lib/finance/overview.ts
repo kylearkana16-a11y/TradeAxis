@@ -2,7 +2,7 @@ import { analyze } from "@/lib/analytics/query";
 import { chartSeries, type ChartMetric } from "@/lib/analytics/series";
 import type { Account, CashRecord, EnvironmentScope, Period, Trade } from "@/lib/domain/types";
 import { isDemo } from "@/lib/accounts/environment";
-import { BASE_CURRENCY, currencyOf, inGroup, settledPropCash, signedAmount } from "./cash";
+import { reportingCurrency, currencyOf, inGroup, settledPropCash, signedAmount } from "./cash";
 import { sumBy } from "./money";
 import { accountChoices, cashInScope, periodRange } from "./scope";
 import { financialSummary } from "./summary";
@@ -43,7 +43,7 @@ export const cashFlowOf = (type: FinanceType, records: readonly CashRecord[]): C
 
 /** Net cash flow of a finance type in USD; null without a settled record. */
 export function cashFlowNet(type: FinanceType, records: readonly CashRecord[]): number | null {
-  const moved = cashFlowOf(type, records).filter((r) => currencyOf(r) === BASE_CURRENCY);
+  const moved = cashFlowOf(type, records).filter((r) => currencyOf(r) === reportingCurrency());
   return moved.length ? sumBy(moved, signedAmount) : null;
 }
 

@@ -1,4 +1,5 @@
 import { isValidIsoDate } from "@/lib/dates";
+import { isCurrency, type CurrencyCode } from "@/lib/finance/currency";
 import type { Account, AccountConnectionState, AccountEnvironment, AccountStage, AccountStatus, AccountType } from "@/lib/domain/types";
 import { environmentOf, FREE_TRIAL, stageError } from "./environment";
 import { ACCOUNT_STATUSES } from "./edit-account";
@@ -23,6 +24,8 @@ export interface AccountFields {
   environment?: string;
   /** "Free Trial" or empty. */
   stage?: string;
+  /** ISO 4217 denomination. Empty keeps the saved one (USD for a new account). */
+  currency?: string;
 }
 
 /** Validated values, ready for the `accounts` columns. Amounts are exact decimal text with two places. */
@@ -39,6 +42,8 @@ export interface AccountValues {
   openingBalance: string | null;
   environment: AccountEnvironment;
   stage: AccountStage | null;
+  /** Null: not sent, so a new account is USD and an existing one keeps its currency. */
+  currency: CurrencyCode | null;
 }
 
 export interface FirmFields {
@@ -97,11 +102,14 @@ export function parseAccountFields(raw: unknown, today: string): { error: string
 
   const prop = type !== "Personal Live";
   const size = prop ? exactMoney(read(raw, "size")) : null;
-  if (prop && (!size || !isPositive(size))) return { error: "Account size must be a USD amount greater than zero, with two decimals maximum." };
+  if (prop && (!size || !isPositive(size))) return { error: "Account size must be an amount greater than zero, with two decimals maximum." };
 
   const openingText = read(raw, "openingBalance").trim();
   const openingBalance = openingText ? exactMoney(openingText) : null;
-  if (openingText && !openingBalance) return { error: "Opening balance must be a USD amount, with two decimals maximum." };
+  if (openingText && !openingBalance) return { error: "Opening balance must be an amount, with two decimals maximum." };
+
+  const currencyText = read(raw, "currency").trim();
+  if (currencyText && !isCurrency(currencyText)) return { error: "Choose a supported account currency." };
 
   const openedText = read(raw, "openedOn").trim();
   if (openedText && (!isValidIsoDate(openedText) || openedText > today)) return { error: `The opening date must be valid and not after ${today}.` };
@@ -128,6 +136,7 @@ export function parseAccountFields(raw: unknown, today: string): { error: string
       openingBalance,
       environment,
       stage,
+      currency: isCurrency(currencyText) ? currencyText : null,
     },
   };
 }
@@ -162,6 +171,8 @@ export interface AccountRecord {
   archivedOn: string | null;
   environment: AccountEnvironment;
   stage: AccountStage | null;
+  /** ISO 4217 denomination. */
+  currency: string;
   /** Manual setup only; nothing is synchronized yet. */
   connection: AccountConnectionState | null;
   /** The newest recorded balance snapshot, when one exists. None is ever made up; P2J records them from the broker. */
@@ -209,5 +220,6 @@ export function toAccount(record: AccountRecord): Account {
     environment: record.environment,
     stage: record.stage,
     connection: record.connection,
+    currency: record.currency,
   };
 }

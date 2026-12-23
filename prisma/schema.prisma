@@ -36,6 +36,7 @@ model Workspace {
   id                 String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   ownerId            String              @map("owner_id") @db.Uuid
   name               String              @db.Text
+  /// Reporting currency (P2G-R): totals are shown in it, converted with dated rates. Never relabels a converted amount.
   baseCurrency       String              @default("USD") @map("base_currency") @db.Text
   reportingTimezone  String              @default("Asia/Manila") @map("reporting_timezone") @db.Text
   revision           Int                 @default(0) @db.Integer
@@ -63,6 +64,7 @@ model Workspace {
   importBatchs       ImportBatch[]
   importRows         ImportRow[]
   auditEvents        AuditEvent[]
+  exchangeRates      ExchangeRate[]
 
   @@index([ownerId])
   @@map("workspaces")
@@ -86,7 +88,7 @@ model PropFirm {
   @@schema("app")
 }
 
-/// Prop funded, prop evaluation or personal live account. Amounts are USD.
+/// Prop funded, prop evaluation or personal live account. Its trades, risk, size and balances are in `currency`.
 model Account {
   id             String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   workspaceId    String             @map("workspace_id") @db.Uuid
@@ -108,6 +110,8 @@ model Account {
   stage          String?            @db.Text
   openedOn       DateTime?          @map("opened_on") @db.Date
   openingBalance Decimal?           @map("opening_balance") @db.Decimal(20, 2)
+  /// Denomination (ISO 4217). Changing the reporting currency never changes it.
+  currency       String             @default("USD") @db.Text
   archivedAt     DateTime?          @map("archived_at") @db.Timestamptz(6)
   createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -397,6 +401,8 @@ model LedgerEntry {
   /// Confirmed deductible part of a partially deductible expense; null when not quantified. The full amount stays in `amount`.
   deductibleAmount Decimal?       @map("deductible_amount") @db.Decimal(20, 2)
   receiptFileId String?           @map("receipt_file_id") @db.Uuid
+  /// Rate locked when the record was saved (P2G-R). Rates are immutable, so a later rate or a correction never changes it silently.
+  fxRateId      String?           @map("fx_rate_id") @db.Uuid
   source        String            @db.Text
   externalKey   String?           @map("external_key") @db.Text
   createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -404,6 +410,7 @@ model LedgerEntry {
   workspace     Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   account       Account?          @relation(fields: [workspaceId, accountId], references: [workspaceId, id], onDelete: NoAction, onUpdate: NoAction)
   receiptFile   File?             @relation(fields: [workspaceId, receiptFileId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict)
+  fxRate        ExchangeRate?     @relation(fields: [workspaceId, fxRateId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict)
   settlements   PayoutSettlement[] @relation("pending")
   settles       PayoutSettlement?  @relation("receipt")
   importRows    ImportRow[]
@@ -413,6 +420,7 @@ model LedgerEntry {
   @@unique([workspaceId, receiptFileId])
   @@index([workspaceId, entryDate])
   @@index([accountId, entryDate])
+  @@index([fxRateId])
   @@map("ledger_entries")
   @@schema("app")
 }
@@ -566,6 +574,33 @@ model ImportRow {
   @@index([tradeId])
   @@index([ledgerEntryId])
   @@map("import_rows")
+  @@schema("app")
+}
+
+/// P2G-R: 1 unit of `baseCurrency` = `rate` units of `quoteCurrency` on `rateDate`. Never changed or deleted: a correction is a new row
+/// that names the one it replaces, which is marked superseded. At most one active rate per pair and day, in either direction (guard).
+model ExchangeRate {
+  id               String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId      String         @map("workspace_id") @db.Uuid
+  baseCurrency     String         @map("base_currency") @db.Text
+  quoteCurrency    String         @map("quote_currency") @db.Text
+  rateDate         DateTime       @map("rate_date") @db.Date
+  rate             Decimal        @db.Decimal(20, 10)
+  source           String         @db.Text
+  reference        String?        @db.Text
+  supersedesId     String?        @map("supersedes_id") @db.Uuid
+  correctionReason String?        @map("correction_reason") @db.Text
+  supersededAt     DateTime?      @map("superseded_at") @db.Timestamptz(6)
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  workspace        Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  supersedes       ExchangeRate?  @relation("revision", fields: [workspaceId, supersedesId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict)
+  correctedBy      ExchangeRate?  @relation("revision")
+  ledgerEntries    LedgerEntry[]
+
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, supersedesId])
+  @@index([workspaceId, baseCurrency, quoteCurrency, rateDate])
+  @@map("exchange_rates")
   @@schema("app")
 }
 
