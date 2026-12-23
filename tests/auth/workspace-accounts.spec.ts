@@ -92,7 +92,7 @@ test("a demo Free Trial account is saved with its firm, takes no fee or deposit,
   await expect(page.getByText("Simulated results", { exact: true })).toBeVisible();
   // With no real account in this workspace, All holds only the demo account, so it is not a mix.
   await page.getByLabel("Overview environment").selectOption("all");
-  await expect(page.getByLabel("Overview account").locator("option", { hasText: `${LABEL} · Demo` })).toHaveCount(1);
+  await expect(page.getByLabel("Overview account").locator("option", { hasText: `${LABEL} Â· Demo` })).toHaveCount(1);
   await expect(page.getByText("Simulated results", { exact: true })).toBeVisible();
   await expect(page.getByText("Real and simulated results")).toHaveCount(0);
   await page.getByLabel("Overview environment").selectOption("real");
