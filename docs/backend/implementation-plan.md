@@ -76,7 +76,7 @@ databases.
 | Migration of the official project | Applied, 2026-12-21. Tables, keys, checks, indexes, policies and grants match the migration; all tables are empty |
 | Login for `tradeaxis_app` | Done, 2026-12-21. Verified through the transaction pooler: no superuser, no BYPASSRLS, no schema changes, no memberships, certificate and host name checked |
 | Registration | Closed on the official project, 2026-12-21; a test registration was refused |
-| Owner account and real email | First recovery message sent and its link opened on 2026-12-21, which confirmed the address. No password yet: waiting for the owner |
+| Owner account and real email | Verified 2026-12-23: Gmail delivery, recovery, password, sign-in, persistence and sign-out (owner's 10 tests; Auth records below) |
 
 ## Sequence
 
@@ -138,6 +138,11 @@ Read-only findings on the official project and in the app's log:
 - Changed: the branded recovery link works in any browser on this computer. It needs Gmail SMTP before Supabase accepts the template.
 - 2026-12-23: the owner set Gmail SMTP and 10 messages an hour; the templates were pushed and Auth matches `config.toml`.
 
+- 2026-12-23, owner's real test, all 10 checks passed. Auth records, read-only: one account, password set, recovery token used up, last
+  sign-in 05:52:37 UTC, no session left after sign-out; one profile and one empty workspace created on the first visit. The app's log shows
+  one refused request (`over_email_send_rate_limit`): a second request 44 seconds after the first, inside the one-a-minute rule.
+- Supabase's own Auth log was not read: the CLI has no log command. Evidence is the Auth tables and the app's log.
+
 ## Exact next task
 
-Gmail SMTP (`security.md`), then the owner's first sign-in ("Personal workspace on this computer" in `operations.md`). Then P2D, after owner authorization.
+P2D, only after the owner authorizes it. Then P2D, after owner authorization.
