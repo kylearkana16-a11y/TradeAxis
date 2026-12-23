@@ -223,7 +223,9 @@ export function buildReceipt(
   const amount = parseCents(input.amount);
   if (!amount) return { error: "Enter a received amount greater than zero, with two decimals maximum." };
   if (amount > cents(progress.outstanding)) {
-    return { error: `This is more than the outstanding $${progress.outstanding.toFixed(2)}. An overpayment needs its own reconciliation.` };
+    const currency = pending.currency ?? "USD";
+    const owed = `${currency === "USD" ? "$" : `${currency} `}${progress.outstanding.toFixed(2)}`;
+    return { error: `This is more than the outstanding ${owed}. An overpayment needs its own reconciliation.` };
   }
   const { receivedDate } = input;
   if (!isValidIsoDate(receivedDate) || receivedDate < pending.date || receivedDate > today) {
