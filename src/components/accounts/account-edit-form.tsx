@@ -6,8 +6,11 @@ import { Field, formText, TextField } from "@/components/ui/field";
 import { NativeSelect, toOptions } from "@/components/ui/native-select";
 import { ACCOUNT_STATUSES, buildAccountEdit, PROP_STAGES } from "@/lib/accounts/edit-account";
 import { isProp, type Account } from "@/lib/domain/types";
+import { PERSONAL } from "@/lib/mode";
+import { updateAccountAction } from "@/server/actions/accounts";
+import { callServer } from "@/state/saved-records";
 import { setUi } from "@/state/ui-store";
-import { updateAccount, useWorkspace } from "@/state/workspace-store";
+import { putSaved, updateAccount, useWorkspace } from "@/state/workspace-store";
 
 const RESULT_TEXT = {
   saved: "Account updated.",
@@ -17,11 +20,13 @@ const RESULT_TEXT = {
 export function AccountEditForm({ account, onClose }: { account: Account; onClose: () => void }) {
   const { accounts } = useWorkspace();
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
   const prop = isProp(account);
   const observed = account.balance !== null && account.observedAt !== null;
 
-  const submit = (e: FormEvent<HTMLFormElement>) => {
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (saving) return;
     const form = new FormData(e.currentTarget);
     const text = (name: string) => formText(form, name);
     const result = buildAccountEdit(
@@ -40,6 +45,28 @@ export function AccountEditForm({ account, onClose }: { account: Account; onClos
       accounts,
     );
     if ("error" in result) return setError(result.error);
+    if (PERSONAL) {
+      setSaving(true);
+      const { edit } = result;
+      const saved = await callServer(() =>
+        updateAccountAction(account.id, {
+          type: edit.type,
+          provider: edit.name,
+          label: edit.label,
+          login: edit.login,
+          server: edit.server,
+          status: edit.status,
+          size: prop ? text("editSize") : "",
+          openedOn: text("editOpenedOn"),
+          openingBalance: text("editOpening"),
+        }),
+      );
+      setSaving(false);
+      if (!saved.ok) return setError(saved.error);
+      putSaved({ accounts: [saved.data.account], firms: saved.data.firms });
+      setUi({ accountNotice: "Account updated." });
+      return onClose();
+    }
     const outcome = updateAccount(account.id, result.edit);
     if (outcome === "missing") return setError("This account no longer exists. It may have been deleted in another tab.");
     setUi({ accountNotice: RESULT_TEXT[outcome] });
@@ -93,8 +120,8 @@ export function AccountEditForm({ account, onClose }: { account: Account; onClos
       </div>
       <div className="mt-2 flex justify-end gap-2">
         <Button onClick={onClose}>Cancel</Button>
-        <Button variant="primary" type="submit">
-          Save changes
+        <Button variant="primary" type="submit" disabled={saving}>
+          {saving ? "Saving…" : "Save changes"}
         </Button>
       </div>
     </form>

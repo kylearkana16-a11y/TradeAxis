@@ -7,13 +7,16 @@ import { ButtonLink } from "@/components/ui/button";
 import { isActive, isLive, isProp } from "@/lib/domain/types";
 import { accountsInScope, firmNames } from "@/lib/finance/scope";
 import { setUi, useUi } from "@/state/ui-store";
-import { useWorkspace } from "@/state/workspace-store";
+import { PERSONAL } from "@/lib/mode";
+import { useWorkspace, useWorkspaceStatus } from "@/state/workspace-store";
+import { WorkspaceEmpty } from "./workspace-empty";
 import { AccountNotice } from "./account-notice";
 import { AccountList } from "./account-list";
 
 export function AccountsView() {
   const { accountTab } = useUi("accountTab");
   const workspace = useWorkspace();
+  const status = useWorkspaceStatus();
   const accounts = workspace.accounts.filter(isActive);
   const archived = workspace.accounts.filter((a) => !isActive(a));
   const listed = accountTab === "archived" ? archived : accountsInScope(accounts, accountTab);
@@ -46,6 +49,9 @@ export function AccountsView() {
         ]}
       />
       <AccountNotice />
+      {PERSONAL && (
+        <WorkspaceEmpty status={status} empty={!workspace.accounts.length} text="No trading accounts yet. Add one with Connect account." />
+      )}
       {groups.map(({ title, rows }) => (
         <Card key={title} className="panel account-group-list">
           <div className="account-group-title">

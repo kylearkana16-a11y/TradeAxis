@@ -7,42 +7,51 @@ import { Field, formText, TextField } from "@/components/ui/field";
 import { NativeSelect, toOptions } from "@/components/ui/native-select";
 import { buildManualAccount, LIVE_FEES, PROP_FEES, type ManualAccountInput } from "@/lib/accounts/manual-account";
 import { DEMO_TODAY } from "@/lib/dates";
+import { PERSONAL } from "@/lib/mode";
+import { createAccountAction } from "@/server/actions/accounts";
+import { callServer } from "@/state/saved-records";
 import { setUi } from "@/state/ui-store";
-import { addAccount, newId, useWorkspace } from "@/state/workspace-store";
+import { addAccount, assignStrategies, newId, putSaved, useFirms, useWorkspace } from "@/state/workspace-store";
 import { checkedStrategies, StrategyChecks } from "./strategy-checks";
 
 type ConnectionType = ManualAccountInput["type"];
 
+/** Fees and deposits are ledger records, which a personal workspace cannot save before P2E. They are refused, never dropped silently. */
+const DEFERRED = "Not available yet: financial records are saved from a later phase. Record it then.";
+
 /** Records an account manually. It never asks for a password and never contacts a broker. */
 export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: string) => void; onCancel: () => void }) {
   const { accounts, strategies } = useWorkspace();
+  const firms = useFirms();
   const [type, setType] = useState<ConnectionType>("prop");
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
   const prop = type === "prop";
 
-  const submit = (e: FormEvent<HTMLFormElement>) => {
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (saving) return;
     const form = new FormData(e.currentTarget);
     const text = (name: string) => formText(form, name);
-    const result = buildManualAccount(
-      {
-        type,
-        provider: text("connProvider"),
-        name: text("connName"),
-        login: text("connLogin"),
-        server: text("connServer"),
-        date: text("connDate"),
-        stage: text("connStage") === "Prop Funded" ? "Prop Funded" : "Prop Evaluation",
-        size: text("connSize"),
-        deposit: text("connDeposit"),
-        openingBalance: text("connOpening"),
-        feeType: text("connFeeType"),
-        fee: text("connFee"),
-      },
-      accounts,
-      newId,
-    );
+    const input: ManualAccountInput = {
+      type,
+      provider: text("connProvider"),
+      name: text("connName"),
+      login: text("connLogin"),
+      server: text("connServer"),
+      date: text("connDate"),
+      stage: text("connStage") === "Prop Funded" ? "Prop Funded" : "Prop Evaluation",
+      size: text("connSize"),
+      deposit: text("connDeposit"),
+      openingBalance: text("connOpening"),
+      // A personal workspace has no ledger yet, so it takes no fee or deposit (P2E).
+      feeType: PERSONAL ? (prop ? PROP_FEES : LIVE_FEES)[0] : text("connFeeType"),
+      fee: PERSONAL ? "" : text("connFee"),
+      ...(PERSONAL && { deposit: "" }),
+    };
+    const result = buildManualAccount(input, accounts, newId);
     if ("error" in result) return setError(result.error);
+    if (PERSONAL) return save(input, checkedStrategies(form));
     const stored = addAccount(result.account, result.records, checkedStrategies(form));
     // Show the new records even when they are dated outside the current period.
     setUi({ period: "all" });
@@ -57,6 +66,31 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
     );
   };
 
+  /** Personal mode: the server saves the account with its manual connection. Strategy plans stay in this visit until strategies are saved. */
+  async function save(input: ManualAccountInput, strategyIds: string[]) {
+    setSaving(true);
+    setError("");
+    const result = await callServer(() =>
+      createAccountAction({
+        type: input.type === "prop" ? input.stage : "Personal Live",
+        provider: input.provider,
+        label: input.name,
+        login: input.login,
+        server: input.server,
+        status: "Created",
+        size: input.type === "prop" ? input.size : "",
+        openedOn: input.date,
+        openingBalance: input.type === "prop" ? "" : (input.openingBalance ?? ""),
+      }),
+    );
+    setSaving(false);
+    if (!result.ok) return setError(result.error);
+    putSaved({ accounts: [result.data.account], firms: result.data.firms });
+    if (strategyIds.length) assignStrategies(result.data.account.id, strategyIds);
+    setUi({ period: "all" });
+    onSaved("Account saved as manual / not connected. Nothing is synchronized from the broker.");
+  }
+
   return (
     <Card className="panel form-block">
       <div className="conn-progress">
@@ -68,8 +102,9 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
       </div>
       <h2>Add trading account</h2>
       <p>
-        Save the account information and actual paid costs. Use sample account identifiers for the preview. No investor or master password is
-        accepted.
+        {PERSONAL
+          ? "Save the account information. No investor, master or trading password is accepted, and nothing connects to the broker."
+          : "Save the account information and actual paid costs. Use sample account identifiers for the preview. No investor or master password is accepted."}
       </p>
       <form onSubmit={submit} autoComplete="off">
         <div className="v7-form-grid">
@@ -87,7 +122,22 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
           <Field label="Platform" htmlFor="connPlatform">
             <NativeSelect id="connPlatform" options={toOptions(["MetaTrader 5"])} />
           </Field>
-          <TextField id="connProvider" label="Prop firm or broker name" required placeholder="e.g. Alpha Capital Group" maxLength={80} />
+          <TextField
+            id="connProvider"
+            label="Prop firm or broker name"
+            required
+            placeholder="e.g. Alpha Capital Group"
+            maxLength={80}
+            list={PERSONAL && prop ? "connFirms" : undefined}
+            help={PERSONAL && prop ? "A saved firm with the same name, in any letter case, is used; otherwise the firm is added." : undefined}
+          />
+          {PERSONAL && (
+            <datalist id="connFirms">
+              {firms.map((f) => (
+                <option key={f.id} value={f.name} />
+              ))}
+            </datalist>
+          )}
           <TextField id="connName" label="Account name / plan" required placeholder="e.g. Alpha Pro 50K" maxLength={80} />
           <TextField id="connLogin" label="MT5 account number" required inputMode="numeric" pattern="[0-9]+" placeholder="Account login number" />
           <TextField id="connServer" label="Exact broker server" required placeholder="Server name from MT5" />
@@ -121,8 +171,8 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
                 min="0"
                 step="0.01"
                 placeholder="0.00"
-                disabled={prop}
-                help="Personal transfer, not income or trading profit."
+                disabled={prop || PERSONAL}
+                help={PERSONAL ? DEFERRED : "Personal transfer, not income or trading profit."}
               />
             </div>
           </div>
@@ -136,16 +186,25 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
             <p>Optional. Enter the actual amount paid, not nominal account size. More expenses can be added later.</p>
           </div>
           <Field label="Expense category" htmlFor="connFeeType">
-            <NativeSelect key={type} id="connFeeType" name="connFeeType" options={toOptions(prop ? PROP_FEES : LIVE_FEES)} />
+            <NativeSelect key={type} id="connFeeType" name="connFeeType" disabled={PERSONAL} options={toOptions(prop ? PROP_FEES : LIVE_FEES)} />
           </Field>
-          <TextField id="connFee" label="Amount actually paid (USD)" type="number" min="0" step="0.01" placeholder="149.00" />
+          <TextField
+            id="connFee"
+            label="Amount actually paid (USD)"
+            type="number"
+            min="0"
+            step="0.01"
+            placeholder="149.00"
+            disabled={PERSONAL}
+            help={PERSONAL ? DEFERRED : undefined}
+          />
           <div className="full notice">
             <b>Connection status</b> Manual / not connected. Future read-only sync requires verified connector support; this preview never
             transmits credentials.
           </div>
           <div className="full financial-actions">
-            <Button variant="primary" type="submit">
-              Save account and financial records
+            <Button variant="primary" type="submit" disabled={saving}>
+              {PERSONAL ? (saving ? "Saving account…" : "Save account") : "Save account and financial records"}
             </Button>
             <Button onClick={onCancel}>Cancel</Button>
           </div>

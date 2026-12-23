@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import type { Account, CashRecord, Certificate, Goal, JournalEntry, Settlement, Strategy, Trade, TradeRisk, TraderProfile } from "@/lib/domain/types";
 import { accountLinks, sameLinks, type AccountLinks } from "@/lib/accounts/account-links";
 import { cascadeDelete, dropDeleted, sampleCash } from "@/lib/accounts/delete-account";
+import { toAccount, type AccountRecord, type FirmRecord } from "@/lib/accounts/account-input";
 import type { AccountEdit } from "@/lib/accounts/edit-account";
 import { UNASSIGNED } from "@/lib/analytics/query";
 import { DEMO_TODAY } from "@/lib/dates";
@@ -17,7 +18,16 @@ import { forgetAccount } from "./ui-store";
 
 const repository = PERSONAL ? memoryRepository : browserRepository;
 
+/** Where the saved accounts of a personal workspace stand. The demo is always ready. */
+export type AccountsStatus = "loading" | "ready" | "error" | "denied";
+
+/** What the server read for the first page of a personal visit. */
+export type AccountStart = { status: "ready"; firms: FirmRecord[]; accounts: AccountRecord[] } | { status: "error" | "denied" };
+
 interface WorkspaceState extends WorkspaceRecords {
+  /** Saved prop firms of a personal workspace, with or without accounts. The demo derives firms from account names. */
+  firms: FirmRecord[];
+  accountsStatus: AccountsStatus;
   hydrated: boolean;
   storageAvailable: boolean;
   /** Record kinds whose latest change is held in memory only. */
@@ -43,22 +53,55 @@ const store = createStore<WorkspaceState>({
   certificates: [],
   goals: [],
   profile: fixtureProfile,
+  firms: [],
+  // A personal page never shows an empty workspace before its accounts have been read.
+  accountsStatus: PERSONAL ? "loading" : "ready",
   hydrated: false,
   storageAvailable: true,
   unsaved: [],
 });
 
-/** `owner` holds the profile of the signed-in owner, in personal mode only. */
-export function hydrateWorkspace(owner?: Partial<TraderProfile>) {
+/**
+ * `owner` holds the profile of the signed-in owner and `saved` the accounts read on the server, in personal mode only. A failed read
+ * leaves the accounts empty with its status, so no page mistakes it for an empty workspace, and nothing synthetic takes their place.
+ */
+export function hydrateWorkspace(owner?: Partial<TraderProfile>, saved?: AccountStart) {
   if (store.get().hydrated) return;
   const { records, available } = repository.load();
   if (!records.strategies?.length) delete records.strategies;
   store.set({
     ...records,
+    ...(saved?.status === "ready" && { accounts: saved.accounts.map(toAccount), firms: saved.firms }),
+    ...(saved && { accountsStatus: saved.status }),
     profile: { ...fixtureProfile, ...records.profile, ...owner },
     hydrated: true,
     storageAvailable: available,
   });
+}
+
+const byName = (a: FirmRecord, b: FirmRecord) => a.name.localeCompare(b.name);
+
+/** Personal mode: puts the server's newest version of these accounts and firms in place. Ids never change, so links stay. */
+export function putSaved({ accounts = [], firms = [] }: { accounts?: AccountRecord[]; firms?: FirmRecord[] }) {
+  const state = store.get();
+  const fresh = new Map(accounts.map((r) => [r.id, toAccount(r)]));
+  const kept = state.accounts.map((a) => fresh.get(a.id) ?? a);
+  const added = [...fresh.values()].filter((a) => !state.accounts.some((k) => k.id === a.id));
+  const known = new Map(firms.map((f) => [f.id, f]));
+  const nextFirms = [...state.firms.map((f) => known.get(f.id) ?? f), ...firms.filter((f) => !state.firms.some((k) => k.id === f.id))];
+  store.set({ accounts: accounts.length ? [...kept, ...added] : state.accounts, firms: firms.length ? nextFirms.sort(byName) : state.firms });
+}
+
+/** Personal mode: a firm the server deleted. It had no account. */
+export const dropFirm = (id: string) => store.set({ firms: store.get().firms.filter((f) => f.id !== id) });
+
+/**
+ * Personal mode: the server deleted the account. Records of this visit that only it owned go too, with the same cascade as the demo,
+ * and every filter that pointed at it returns to all accounts.
+ */
+export function dropSavedAccount(id: string) {
+  forgetAccount(id);
+  store.set(cascadeDelete(id, store.get(), { accounts: fixtureAccounts, trades: fixtureTrades, cash: fixtureCash }));
 }
 
 /** Returns the last result while every input is the same object. Records are replaced, never changed in place. */
@@ -310,3 +353,7 @@ export function saveGoal(goal: Goal): boolean {
 }
 
 export const deleteGoal = (id: string) => commit({ goals: latest("goals").filter((g) => g.id !== id) });
+
+/** Status of the saved accounts and the saved prop firms, without the rest of the workspace. */
+export const useWorkspaceStatus = () => store.usePick("accountsStatus").accountsStatus;
+export const useFirms = () => store.usePick("firms").firms;

@@ -4,6 +4,7 @@ import { DataTable, type Column } from "@/components/common/data-table";
 import { FirmIcon } from "@/components/common/firm-icon";
 import { Badge } from "@/components/common/primitives";
 import type { Account } from "@/lib/domain/types";
+import { PERSONAL } from "@/lib/mode";
 import { inPeriod } from "@/lib/finance/scope";
 import { tradeStats } from "@/lib/finance/trading";
 import { formatUsd, toneOf } from "@/lib/format";
@@ -46,7 +47,7 @@ export function AccountList({ accounts }: { accounts: readonly Account[] }) {
       rows={accounts}
       rowKey={(a) => a.id}
       rowLabel={(a) => `Open ${a.label}`}
-      empty="No matching sample accounts."
+      empty={PERSONAL ? "No matching accounts." : "No matching sample accounts."}
       onOpen={(a) => open.account(a.id)}
       intent={(a) => open.intent.account(a.id)}
     />

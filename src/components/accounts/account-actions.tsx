@@ -5,9 +5,12 @@ import { useState } from "react";
 import { ActionButton } from "@/components/common/action-button";
 import { DrawerDialog } from "@/components/ui/dialog";
 import type { Account } from "@/lib/domain/types";
+import { PERSONAL } from "@/lib/mode";
+import { archiveAccountAction } from "@/server/actions/accounts";
+import { callServer } from "@/state/saved-records";
 import { setUi } from "@/state/ui-store";
 import { useOpen } from "@/state/use-open";
-import { setArchived } from "@/state/workspace-store";
+import { putSaved, setArchived } from "@/state/workspace-store";
 import { AccountEditForm } from "./account-edit-form";
 import { focusAccountNotice } from "./account-notice";
 import { DeleteAccountDialog } from "./delete-account-dialog";
@@ -17,11 +20,22 @@ import { DeleteAccountDialog } from "./delete-account-dialog";
 export function AccountActions({ account }: { account: Account }) {
   const open = useOpen();
   const [dialog, setDialog] = useState<"edit" | "delete" | null>(null);
+  const [busy, setBusy] = useState(false);
   const close = () => setDialog(null);
   const archived = Boolean(account.archivedAt);
-  const toggleArchive = () => {
-    const stored = setArchived(account.id, !archived);
+  const toggleArchive = async () => {
     const result = archived ? `${account.label} was restored.` : `${account.label} was archived. Its history and totals are kept.`;
+    if (PERSONAL) {
+      if (busy) return;
+      setBusy(true);
+      const saved = await callServer(() => archiveAccountAction(account.id, !archived));
+      setBusy(false);
+      if (saved.ok) putSaved({ accounts: [saved.data] });
+      setUi({ accountNotice: saved.ok ? result : saved.error });
+      window.setTimeout(focusAccountNotice);
+      return;
+    }
+    const stored = setArchived(account.id, !archived);
     setUi({ accountNotice: stored ? result : `${result} This session only; browser storage is unavailable.` });
     // The row may have left the list together with the button that had focus.
     window.setTimeout(focusAccountNotice);

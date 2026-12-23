@@ -140,10 +140,11 @@ A missing optional value is null, never zero or an empty default. The DTO mapper
 | General ledger entries linked to the account | Kept; the link is cleared before the delete |
 | Strategies, prop firm, other accounts | Kept |
 | Files of the deleted records | Marked `deleting` in the transaction, then removed from Storage |
-| Audit | Earlier detail for the deleted records is removed; one event remains with ids and counts, no amounts |
+| Audit | Audit lines never hold values (P2D: changed field names only), so none has to be removed; one event remains with ids and counts |
 
 - The account key on `ledger_entries` uses NO ACTION, not SET NULL: a composite SET NULL would also clear `workspace_id`. The deletion
   transaction removes the account's own entries and unlinks the general ones first.
 - Deleting a ledger entry cascades to its settlement, so a payout it had settled becomes pending again, as today.
+- A prop firm is never deleted while an account, archived included, refers to it (`RESTRICT`). Its accounts are moved or deleted first.
 - Removing one imported trade sets `voided_at` and leaves every calculation. Its key stays, so importing the file again does not restore it.
 - `strategy_id` uses RESTRICT on trades. A used strategy cannot be deleted.
