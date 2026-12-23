@@ -276,7 +276,7 @@ const NOT_TAX = "Deductibility is your own review. It is not tax advice and not 
 
 function tradingReport(source: ReportSource, settings: ReportSettings): Omit<BuiltReport, "title" | "currency"> {
   const { from, to, strategyId, type } = settings;
-  const accounts = filterReportAccounts(source.accounts, settings);
+  const accounts = filterReportAccounts(source.accounts, settings, settings.environment);
   const trades = forAccounts(inRange(source.trades, { from, to }), accounts)
     .filter((t) => strategyId === "all" || t.strategyId === strategyId)
     .sort((a, b) => a.date.localeCompare(b.date));

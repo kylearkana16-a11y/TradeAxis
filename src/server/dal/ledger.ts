@@ -105,7 +105,7 @@ async function settlementsOf(db: Db, workspaceId: string): Promise<Settlements> 
   return out;
 }
 
-async function ledgerOf(db: Db, workspaceId: string) {
+export async function ledgerOf(db: Db, workspaceId: string) {
   const rows = await db.ledgerEntry.findMany({ where: { workspaceId }, orderBy: [{ entryDate: "asc" }, { createdAt: "asc" }], select: ENTRY });
   return { cash: rows.map(toCashRecord), settlements: await settlementsOf(db, workspaceId) };
 }

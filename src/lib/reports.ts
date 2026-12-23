@@ -1,11 +1,12 @@
 import { isValidIsoDate } from "@/lib/dates";
-import { isProp, type Account, type AccountScope, type Certificate, type Strategy, type StrategyAssignments, type Trade } from "@/lib/domain/types";
+import { isProp, type Account, type AccountScope, type Certificate, type EnvironmentScope, type Strategy, type StrategyAssignments, type Trade } from "@/lib/domain/types";
 import { isEvidenceData, type toCsv } from "@/lib/files";
 import { byMonth } from "@/lib/finance/analytics";
 import { relevantAccounts, taggedTrades } from "@/lib/finance/attribution";
 import { accountsInScope, forAccounts } from "@/lib/finance/scope";
 import { tradeStats } from "@/lib/finance/trading";
 import type { ReportType } from "@/lib/report-builder";
+import { PERSONAL } from "@/lib/mode";
 
 export interface ReportSettings {
   type: ReportType;
@@ -25,6 +26,8 @@ export interface ReportSettings {
   maskLogins: boolean;
   includeTrades: boolean;
   includeCertificates: boolean;
+  /** Trading reports only (P2G): real by default, demo, or both with a mixed-results notice. Financial reports are always real. */
+  environment?: EnvironmentScope;
 }
 
 interface ReportInput {
@@ -38,9 +41,13 @@ interface ReportInput {
 /** Shows at most the last four digits, and none of a login too short to hide the rest. */
 export const maskLogin = (login: string) => `••••${login.length > 4 ? login.slice(-4) : ""}`;
 
-/** Accounts in scope that also match the firm and account type filters. */
-export const filterReportAccounts = (accounts: readonly Account[], { scope, firm, accountType }: Pick<ReportSettings, "scope" | "firm" | "accountType">) =>
-  accountsInScope(accounts, scope).filter(
+/** Accounts in scope that also match the firm and account type filters. Without an environment, a group scope holds real accounts only. */
+export const filterReportAccounts = (
+  accounts: readonly Account[],
+  { scope, firm, accountType }: Pick<ReportSettings, "scope" | "firm" | "accountType">,
+  environment: EnvironmentScope = "real",
+) =>
+  accountsInScope(accounts, scope, environment).filter(
     (a) => (firm === "all" || (isProp(a) && a.name === firm)) && (accountType === "all" || a.type === accountType),
   );
 
@@ -49,7 +56,7 @@ export function reportData(data: ReportInput, settings: ReportSettings) {
   const { from, to, strategyId } = settings;
   if (!isValidIsoDate(from) || !isValidIsoDate(to) || from > to) return null;
   const everyStrategy = strategyId === "all";
-  const accounts = filterReportAccounts(everyStrategy ? data.accounts : relevantAccounts(strategyId, data), settings);
+  const accounts = filterReportAccounts(everyStrategy ? data.accounts : relevantAccounts(strategyId, data), settings, settings.environment);
   const trades = forAccounts(everyStrategy ? data.trades : taggedTrades(data.trades, strategyId), accounts)
     .filter((t) => t.date >= from && t.date <= to)
     .sort((a, b) => a.date.localeCompare(b.date));
@@ -73,7 +80,7 @@ export type ReportData = NonNullable<ReturnType<typeof reportData>>;
 
 /** Account performance rows; a strategy report also names its strategy. */
 export function reportCsv(report: ReportData, { from, to }: ReportSettings): Parameters<typeof toCsv>[0] {
-  const status = report.importedCount ? "SYNTHETIC_AND_IMPORTED_NOT_VERIFIED" : "SYNTHETIC_NOT_VERIFIED";
+  const status = PERSONAL ? "SAVED_RECORDS_NOT_BROKER_VERIFIED" : report.importedCount ? "SYNTHETIC_AND_IMPORTED_NOT_VERIFIED" : "SYNTHETIC_NOT_VERIFIED";
   const strategy = report.strategyName === null ? [] : [report.strategyName];
   return [
     [

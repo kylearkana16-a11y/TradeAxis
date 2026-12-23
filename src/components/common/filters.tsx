@@ -10,6 +10,7 @@ import { downloadText, toCsv } from "@/lib/files";
 import { strategyName } from "@/lib/finance/attribution";
 import { setUi, useUi } from "@/state/ui-store";
 import { useWorkspace } from "@/state/workspace-store";
+import { PERSONAL } from "@/lib/mode";
 
 const PERIODS: SelectOption[] = [
   { value: "month", label: "This month" },
@@ -49,7 +50,7 @@ export const accountOptions = (accounts: readonly Account[], allLabel?: string):
 ];
 
 /** Period, account and CSV controls shared by the portfolio-wide pages. */
-export function PageFilters({ trades, withAccount = true, choices, fileName = "axis-synthetic-trades.csv", children }: {
+export function PageFilters({ trades, withAccount = true, choices, fileName = PERSONAL ? "tradeaxis-trades.csv" : "axis-synthetic-trades.csv", children }: {
   /** Trades currently in view; these are what Export writes. */
   trades: readonly Trade[];
   withAccount?: boolean;
@@ -82,7 +83,7 @@ export function PageFilters({ trades, withAccount = true, choices, fileName = "a
         />
       )}
       {children}
-      <Button title="Export filtered synthetic trades" onClick={exportTrades}>
+      <Button title={PERSONAL ? "Export filtered trades" : "Export filtered synthetic trades"} onClick={exportTrades}>
         <Glyph char="↓" />
         Export
       </Button>

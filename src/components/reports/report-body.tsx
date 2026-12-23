@@ -7,6 +7,7 @@ import type { GroupStats } from "@/lib/finance/analytics";
 import { formatPercent, formatUsd, plural, toneOf } from "@/lib/format";
 import type { ReportData, ReportSettings } from "@/lib/reports";
 import { ReportHead } from "./report-head";
+import { PERSONAL } from "@/lib/mode";
 
 interface ReportBodyProps {
   report: ReportData;
@@ -113,7 +114,7 @@ export function ReportBody({ report, settings, trader, scopeName, filters, accou
       <div className="report-section">
         <h3>Report methodology and limitations</h3>
         <p className="report-meta">
-          {`Realized net trading results are separate from firm expenses, payouts and personal transfers. All accounts are sample USD records. Nominal funded allocation is not personal capital. Data source: synthetic prototype${imported}. Open positions, complete broker history and verified returns are unavailable.`}
+          {`Realized net trading results are separate from firm expenses, payouts and personal transfers. ${PERSONAL ? "All amounts are USD." : "All accounts are sample USD records."} Nominal funded allocation is not personal capital. Data source: ${PERSONAL ? "saved workspace records, not verified by a broker" : `synthetic prototype${imported}`}. Open positions, complete broker history and verified returns are unavailable.`}
         </p>
       </div>
     </>
