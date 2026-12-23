@@ -1,6 +1,7 @@
 "use server";
 
 import { firmKey, parseAccountFields, parseFirmFields, type AccountFields, type FirmFields } from "@/lib/accounts/account-input";
+import { parseInitialRecords, type InitialRecordFields } from "@/lib/accounts/initial-records";
 import { manilaToday } from "@/lib/dates";
 import { PERSONAL } from "@/lib/mode";
 import * as dal from "@/server/dal/accounts";
@@ -47,10 +48,13 @@ export async function loadAccountsAction() {
   return run("load accounts", (viewer) => dal.listAccountData(viewer));
 }
 
-export async function createAccountAction(fields: AccountFields) {
+/** Saves a new account, with its initial fee and deposit when given, in one transaction. */
+export async function createAccountAction(fields: AccountFields, initial?: InitialRecordFields) {
   return run("create account", (viewer) => {
     const values = accountValues({ ...fields, status: "Created" });
-    return dal.createAccount(viewer, values, firmKey(values.providerName));
+    const entries = parseInitialRecords(initial, values);
+    if ("error" in entries) return invalid(entries.error);
+    return dal.createAccount(viewer, values, firmKey(values.providerName), entries.value);
   });
 }
 

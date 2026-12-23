@@ -223,7 +223,9 @@ Flows and reasons: docs/backend/security.md. These rules are permanent.
 7. A new password needs a recent emailed link or code. Answers never reveal whether an address has an account.
 8. A personal workspace starts empty. No synthetic record, no fixture and no private record in browser storage.
    Saved records come only from the server (`src/server/dal/`); a failed or unfinished read is shown as such, never as an empty workspace,
-   and never falls back to sample records. A form never claims to save what has no table yet (P2D: fees and deposits wait for the ledger).
+   and never falls back to sample records. A form never claims to save what has no table yet (receipt files wait for file storage).
+12. A demo account's money is virtual: it holds no account-specific ledger entry. A real cost of testing is a general expense, which may
+    link the demo account and stays a real expense.
 9. Signing out loads the login page anew, so nothing private stays in memory. Never replace that with a client navigation.
 10. Leave `appendPkceFlowIdToRedirects` off: Supabase checks a link against the account's latest request, even a refused one, so the shared
     verifier is the right one and a verifier per link fails (tested in CI).

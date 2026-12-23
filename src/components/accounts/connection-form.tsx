@@ -13,13 +13,10 @@ import { PERSONAL } from "@/lib/mode";
 import { createAccountAction } from "@/server/actions/accounts";
 import { callServer } from "@/state/saved-records";
 import { setUi } from "@/state/ui-store";
-import { addAccount, assignStrategies, newId, putSaved, useFirms, useWorkspace } from "@/state/workspace-store";
+import { addAccount, assignStrategies, newId, putSaved, putSavedCash, useFirms, useWorkspace } from "@/state/workspace-store";
 import { checkedStrategies, StrategyChecks } from "./strategy-checks";
 
 type ConnectionType = ManualAccountInput["type"];
-
-/** Fees and deposits are ledger records, which a personal workspace cannot save before P2E. They are refused, never dropped silently. */
-const DEFERRED = "Not available yet: financial records are saved from a later phase. Record it then.";
 
 /** Records an account manually. It never asks for a password and never contacts a broker. */
 export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: string) => void; onCancel: () => void }) {
@@ -47,10 +44,8 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
       size: text("connSize"),
       deposit: text("connDeposit"),
       openingBalance: text("connOpening"),
-      // A personal workspace has no ledger yet, so it takes no fee or deposit (P2E).
-      feeType: PERSONAL ? (prop ? PROP_FEES : LIVE_FEES)[0] : text("connFeeType"),
-      fee: PERSONAL ? "" : text("connFee"),
-      ...(PERSONAL && { deposit: "" }),
+      feeType: text("connFeeType"),
+      fee: text("connFee"),
     };
     const result = buildManualAccount(input, accounts, newId);
     if ("error" in result) return setError(result.error);
@@ -69,7 +64,10 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
     );
   };
 
-  /** Personal mode: the server saves the account with its manual connection. Strategy plans stay in this visit until strategies are saved. */
+  /**
+   * Personal mode: the server saves the account with its manual connection and its initial fee and deposit, all in one transaction.
+   * Strategy plans stay in this visit until strategies are saved.
+   */
   async function save(input: ManualAccountInput, account: Account, strategyIds: string[]) {
     setSaving(true);
     setError("");
@@ -86,14 +84,19 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
         size: input.type === "prop" ? input.size : "",
         openedOn: input.date,
         openingBalance: input.type === "prop" ? "" : (input.openingBalance ?? ""),
-      }),
+      },
+      { feeType: input.feeType, fee: input.fee, deposit: input.type === "prop" ? "" : input.deposit },
+      ),
     );
     setSaving(false);
     if (!result.ok) return setError(result.error);
     putSaved({ accounts: [result.data.account], firms: result.data.firms });
+    putSavedCash(result.data.cash);
     if (strategyIds.length) assignStrategies(result.data.account.id, strategyIds);
     setUi({ period: "all" });
-    onSaved("Account saved as manual / not connected. Nothing is synchronized from the broker.");
+    onSaved(
+      `Account saved as manual / not connected. ${result.data.cash.length ? "Initial financial records saved. " : ""}Nothing is synchronized from the broker.`,
+    );
   }
 
   return (
@@ -108,7 +111,7 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
       <h2>Add trading account</h2>
       <p>
         {PERSONAL
-          ? "Save the account information. No investor, master or trading password is accepted, and nothing connects to the broker."
+          ? "Save the account information and actual paid costs. No investor, master or trading password is accepted, and nothing connects to the broker."
           : "Save the account information and actual paid costs. Use sample account identifiers for the preview. No investor or master password is accepted."}
       </p>
       <form onSubmit={submit} autoComplete="off">
@@ -179,8 +182,8 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
                 min="0"
                 step="0.01"
                 placeholder="0.00"
-                disabled={prop || PERSONAL}
-                help={PERSONAL ? DEFERRED : "Personal transfer, not income or trading profit."}
+                disabled={prop}
+                help="Personal transfer, not income or trading profit. A demo account takes none."
               />
             </div>
           </div>
@@ -194,7 +197,7 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
             <p>Optional. Enter the actual amount paid, not nominal account size. More expenses can be added later.</p>
           </div>
           <Field label="Expense category" htmlFor="connFeeType">
-            <NativeSelect key={type} id="connFeeType" name="connFeeType" disabled={PERSONAL} options={toOptions(prop ? PROP_FEES : LIVE_FEES)} />
+            <NativeSelect key={type} id="connFeeType" name="connFeeType" options={toOptions(prop ? PROP_FEES : LIVE_FEES)} />
           </Field>
           <TextField
             id="connFee"
@@ -203,8 +206,7 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
             min="0"
             step="0.01"
             placeholder="149.00"
-            disabled={PERSONAL}
-            help={PERSONAL ? DEFERRED : undefined}
+            help="A Free Trial or other demo account has no real fee: leave it empty."
           />
           <div className="full notice">
             <b>Connection status</b> Manual / not connected. Future read-only sync requires verified connector support; this preview never
@@ -212,7 +214,7 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
           </div>
           <div className="full financial-actions">
             <Button variant="primary" type="submit" disabled={saving}>
-              {PERSONAL ? (saving ? "Saving account…" : "Save account") : "Save account and financial records"}
+              {saving ? "Saving account…" : "Save account and financial records"}
             </Button>
             <Button onClick={onCancel}>Cancel</Button>
           </div>

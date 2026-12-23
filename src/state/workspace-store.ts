@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { Account, CashRecord, Certificate, Goal, JournalEntry, Settlement, Strategy, Trade, TradeRisk, TraderProfile } from "@/lib/domain/types";
+import type { Account, CashRecord, Certificate, Goal, JournalEntry, Settlement, Settlements, Strategy, Trade, TradeRisk, TraderProfile } from "@/lib/domain/types";
 import { accountLinks, sameLinks, type AccountLinks } from "@/lib/accounts/account-links";
 import { cascadeDelete, dropDeleted, sampleCash } from "@/lib/accounts/delete-account";
 import { toAccount, type AccountRecord, type FirmRecord } from "@/lib/accounts/account-input";
@@ -22,7 +22,9 @@ const repository = PERSONAL ? memoryRepository : browserRepository;
 export type AccountsStatus = "loading" | "ready" | "error" | "denied";
 
 /** What the server read for the first page of a personal visit. */
-export type AccountStart = { status: "ready"; firms: FirmRecord[]; accounts: AccountRecord[] } | { status: "error" | "denied" };
+export type AccountStart =
+  | { status: "ready"; firms: FirmRecord[]; accounts: AccountRecord[]; cash: CashRecord[]; settlements: Settlements }
+  | { status: "error" | "denied" };
 
 interface WorkspaceState extends WorkspaceRecords {
   /** Saved prop firms of a personal workspace, with or without accounts. The demo derives firms from account names. */
@@ -71,7 +73,7 @@ export function hydrateWorkspace(owner?: Partial<TraderProfile>, saved?: Account
   if (!records.strategies?.length) delete records.strategies;
   store.set({
     ...records,
-    ...(saved?.status === "ready" && { accounts: saved.accounts.map(toAccount), firms: saved.firms }),
+    ...(saved?.status === "ready" && { accounts: saved.accounts.map(toAccount), firms: saved.firms, cash: saved.cash, settlements: saved.settlements }),
     ...(saved && { accountsStatus: saved.status }),
     profile: { ...fixtureProfile, ...records.profile, ...owner },
     hydrated: true,
@@ -91,6 +93,27 @@ export function putSaved({ accounts = [], firms = [] }: { accounts?: AccountReco
   const nextFirms = [...state.firms.map((f) => known.get(f.id) ?? f), ...firms.filter((f) => !state.firms.some((k) => k.id === f.id))];
   store.set({ accounts: accounts.length ? [...kept, ...added] : state.accounts, firms: firms.length ? nextFirms.sort(byName) : state.firms });
 }
+
+/**
+ * Personal mode: the server's newest version of these financial records, and its settlements when the answer carries them. Ids never
+ * change, so an edited record replaces its old version in place.
+ */
+export function putSavedCash(records: readonly CashRecord[], settlements?: Settlements) {
+  const { cash } = store.get();
+  const fresh = new Map(records.map((r) => [r.id, r]));
+  store.set({
+    cash: [...cash.map((r) => fresh.get(r.id) ?? r), ...records.filter((r) => !cash.some((k) => k.id === r.id))],
+    ...(settlements && { settlements }),
+  });
+}
+
+/** Personal mode: a financial record the server deleted, with the settlements that remain after the database's cascade. */
+export const dropSavedCash = (id: string, settlements: Settlements) =>
+  store.set({ cash: store.get().cash.filter((r) => r.id !== id), settlements });
+
+/** Personal mode: a settlement the server saved. */
+export const putSavedSettlement = (pendingId: string, settlement: Settlement) =>
+  store.set({ settlements: { ...store.get().settlements, [pendingId]: settlement } });
 
 /** Personal mode: a firm the server deleted. It had no account. */
 export const dropFirm = (id: string) => store.set({ firms: store.get().firms.filter((f) => f.id !== id) });

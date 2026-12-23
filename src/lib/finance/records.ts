@@ -1,3 +1,4 @@
+import { isDemo } from "@/lib/accounts/environment";
 import { isValidIsoDate } from "@/lib/dates";
 import { isProp, type Account, type CashGroup, type CashRecord, type CashStatus, type Deductibility, type EvidenceFile } from "@/lib/domain/types";
 import { inGroup, settledPropCash } from "./cash";
@@ -52,6 +53,9 @@ export const scopeOfTab = (tab: FinanceTab): FinanceScope =>
   FINANCE_SCOPES.map(([id]) => id).find((id) => id !== "all" && FINANCE_TABS[id].some(([t]) => t === tab)) ?? "all";
 
 export const inFinanceScope = (record: CashRecord, scope: FinanceScope) => scope === "all" || scopeOfTab(tabOf(record.group)) === scope;
+
+/** Text to type before a financial record is deleted, e.g. "DELETE Reset fee 99.00". The server checks it again. */
+export const recordPhrase = (record: Pick<CashRecord, "kind" | "amount">) => `DELETE ${record.kind} ${record.amount.toFixed(2)}`;
 
 /** Two entries that describe the same payment. The owner decides whether the second one is real. */
 export const isSameEntry = (a: CashRecord, b: CashRecord) =>
@@ -114,6 +118,13 @@ export interface FinancialRecordInput {
 
 type Result = { error: string } | { record: CashRecord };
 
+/**
+ * A demo account's money is virtual, and a ledger row has no mark for simulated cash, so a demo account holds no account-specific record:
+ * a virtual deposit, payout or fee would read as real cash. A real cost of testing is a general expense, which may link the demo account.
+ */
+export const DEMO_CASH =
+  "A demo account holds virtual money only, so it takes no fee, deposit, withdrawal, payout or refund. Record a real cost as a general expense; it may link this account.";
+
 /** Validates an account-specific entry and builds its record. General records: `buildGeneralRecord`. */
 export function buildFinancialRecord(input: FinancialRecordInput, accounts: readonly Account[], id: string, receipt?: EvidenceFile): Result {
   const account = accounts.find((a) => a.id === input.accountId);
@@ -122,6 +133,7 @@ export function buildFinancialRecord(input: FinancialRecordInput, accounts: read
   if (!account || !type || !cents || !isValidIsoDate(input.date)) {
     return { error: "Select a valid account, type, date and amount greater than zero." };
   }
+  if (isDemo(account)) return { error: DEMO_CASH };
   const reviewed = type.group === "expense" || type.group === "liveExpense";
   return {
     record: {

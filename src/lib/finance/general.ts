@@ -61,6 +61,7 @@ export function buildGeneralRecord(
   accounts: readonly Account[],
   id: string,
   receipt?: EvidenceFile,
+  today = DEMO_TODAY,
 ): { error: string } | { record: CashRecord } {
   const refund = input.type === "refund";
   const unpaid = !refund && input.status === "Unpaid";
@@ -69,7 +70,7 @@ export function buildGeneralRecord(
   if (!kind || (input.category !== CUSTOM_CATEGORY && !EXPENSE_CATEGORIES.includes(kind))) return { error: "Choose a category, or name a custom one." };
   if (!cents || !CURRENCIES.includes(input.currency)) return { error: "Enter an amount greater than zero, with two decimals maximum, and its currency." };
   if (!isValidIsoDate(input.date)) return { error: "Enter a valid date." };
-  if (!unpaid && input.date > DEMO_TODAY) return { error: `A ${refund ? "received refund" : "paid expense"} cannot be dated after ${DEMO_TODAY}. Enter it as unpaid instead.` };
+  if (!unpaid && input.date > today) return { error: `A ${refund ? "received refund" : "paid expense"} cannot be dated after ${today}. Enter it as unpaid instead.` };
   if (input.accountId && !accounts.some((a) => a.id === input.accountId)) return { error: "The linked account no longer exists." };
   return {
     record: {

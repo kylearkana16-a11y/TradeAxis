@@ -55,12 +55,15 @@ export function forAccounts<T extends Scoped>(records: readonly T[], accounts: r
 /**
  * Cash of the accounts in scope. Always the real portfolio: demo accounts never add to capital, cash flow, payouts or financial ROI,
  * whatever the environment filter (a demo account chosen alone keeps its own records). Records without an account belong to the whole
- * portfolio, so only "all" includes them.
+ * portfolio, so only "all" includes them. So does a general expense linked to a demo account: the payment was real, only the account is not.
  */
-export function cashInScope<T extends Scoped>(records: readonly T[], accounts: readonly Account[], scope: AccountScope): T[] {
+export function cashInScope<T extends Scoped & { group: string }>(records: readonly T[], accounts: readonly Account[], scope: AccountScope): T[] {
   const ids = new Set(accountsInScope(accounts, scope).map((a) => a.id));
-  return records.filter((r) => (r.account ? ids.has(r.account) : scope === "all"));
+  return records.filter((r) => (r.account && ids.has(r.account)) || (scope === "all" && (!r.account || isGeneralGroup(r.group))));
 }
+
+/** General records are the business's own payments. A linked account, demo included, only allocates them; "all" counts them once. */
+const isGeneralGroup = (group: string) => group === "overhead" || group === "overheadRefund" || group === "payable";
 
 export function scopeLabel(accounts: readonly Account[], scope: AccountScope): string {
   if (scope === "all") return "All accounts";

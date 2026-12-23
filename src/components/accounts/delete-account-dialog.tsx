@@ -36,8 +36,10 @@ export function DeleteAccountDialog({ account, open, onClose }: DeleteAccountDia
 
 /** Mounted only while the dialog is open, so every opening starts with an empty confirmation. */
 function DeleteAccountBody({ account }: { account: Account }) {
-  const visit = accountLinks(account.id, useWorkspace());
-  // Personal mode: the saved records are counted on the server. Records of this visit that are not saved yet are added to them.
+  const workspace = useWorkspace();
+  // Personal mode: the saved records are counted on the server. Records of this visit that are not saved yet are added to them;
+  // financial records are all saved, so the server alone counts them.
+  const visit = accountLinks(account.id, PERSONAL ? { ...workspace, cash: [] } : workspace);
   const [saved, setSaved] = useState<{ counts: AccountLinks } | { error: string } | null>(null);
   useEffect(() => {
     if (!PERSONAL) return;

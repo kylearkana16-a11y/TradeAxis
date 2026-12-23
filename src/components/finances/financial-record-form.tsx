@@ -8,7 +8,11 @@ import { Field, formText, TextField } from "@/components/ui/field";
 import { NativeSelect, toOptions } from "@/components/ui/native-select";
 import { CERTIFICATE_ACCEPT, MAX_CERTIFICATE_MB, readEvidence } from "@/lib/certificates";
 import { DEMO_TODAY } from "@/lib/dates";
-import { isActive, type CashRecord } from "@/lib/domain/types";
+import { isActive, type CashRecord, type Settlements } from "@/lib/domain/types";
+import { isDemo } from "@/lib/accounts/environment";
+import { PERSONAL } from "@/lib/mode";
+import { createLedgerEntryAction, updateLedgerEntryAction } from "@/server/actions/ledger";
+import { callServer } from "@/state/saved-records";
 import { currencyOf, isGeneral } from "@/lib/finance/cash";
 import {
   buildGeneralRecord,
@@ -24,7 +28,7 @@ import {
 import { buildFinancialRecord, isSameEntry, recordTypeId, recordTypeOptions, scopeOfTab, tabOf } from "@/lib/finance/records";
 import { pendingMatch } from "@/lib/finance/settlement";
 import { setUi } from "@/state/ui-store";
-import { addCashRecord, newId, updateCashRecord, useWorkspace } from "@/state/workspace-store";
+import { addCashRecord, newId, putSavedCash, updateCashRecord, useWorkspace } from "@/state/workspace-store";
 
 interface FinancialRecordFormProps {
   /** Record being edited. */
@@ -49,9 +53,11 @@ export function FinancialRecordForm({ record, template, accountId, general, onSa
   const { accounts, cash } = useWorkspace();
   const initial = record ?? template;
   const selectable = accounts.filter((a) => isActive(a) || a.id === initial?.account);
-  const [scope, setScope] = useState((initial ? isGeneral(initial) : general || !selectable.length) ? "general" : "account");
+  /** A demo account's money is virtual: it takes general expenses only (DEMO_CASH). */
+  const cashAccounts = selectable.filter((a) => !isDemo(a));
+  const [scope, setScope] = useState((initial ? isGeneral(initial) : general || !cashAccounts.length) ? "general" : "account");
   const [chosen, setChosen] = useState(initial?.account || accountId);
-  const account = selectable.find((a) => a.id === chosen) ?? selectable[0];
+  const account = cashAccounts.find((a) => a.id === chosen) ?? cashAccounts[0];
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const isGeneralScope = scope === "general";
@@ -59,25 +65,26 @@ export function FinancialRecordForm({ record, template, accountId, general, onSa
   const [category, setCategory] = useState(custom ? CUSTOM_CATEGORY : initial && isGeneral(initial) ? initial.kind : EXPENSE_CATEGORIES[0]);
   /** A settled payout keeps its account and type; only its receipt details can be corrected. */
   const settled = Boolean(record?.pendingSince);
+  /** Personal mode: the new record's id, chosen once per form, so a second submission of the same entry saves nothing more. */
+  const [draftId] = useState(() => (PERSONAL ? crypto.randomUUID() : ""));
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (saving) return;
     const form = new FormData(e.currentTarget);
     const text = (name: string) => formText(form, name);
     const file = form.get("financialReceipt");
-    const id = record?.id ?? newId("M");
+    const id = record?.id ?? (PERSONAL ? draftId : newId("M"));
     let receipt = form.get("removeReceipt") ? undefined : record?.receipt;
-    if (file instanceof File && file.name) {
+    if (!PERSONAL && file instanceof File && file.name) {
       setSaving(true);
       const read = await readEvidence(file);
       setSaving(false);
       if ("error" in read) return setError(read.error);
       receipt = read.file;
     }
-    const result = isGeneralScope
-      ? buildGeneralRecord(
-          {
-            type: text("generalType"),
+    const generalFields = {
+      type: text("generalType"),
             category: text("generalCategory"),
             customCategory: text("generalCustom"),
             description: text("generalDescription"),
@@ -88,25 +95,19 @@ export function FinancialRecordForm({ record, template, accountId, general, onSa
             accountId: text("generalAccount"),
             recurring: text("generalRecurring"),
             deductibility: text("financialDeductibility"),
-            reference: text("financialRef"),
-          },
-          accounts,
-          id,
-          receipt,
-        )
-      : buildFinancialRecord(
-          {
-            accountId: account?.id ?? "",
-            type: settled ? recordTypeId(record!) : text("financialKind"),
-            amount: text("financialAmount"),
-            date: text("financialDate"),
-            reference: text("financialRef"),
-            deductibility: text("financialDeductibility"),
-          },
-          accounts,
-          id,
-          receipt,
-        );
+      reference: text("financialRef"),
+    };
+    const accountFields = {
+      accountId: account?.id ?? "",
+      type: settled ? recordTypeId(record!) : text("financialKind"),
+      amount: text("financialAmount"),
+      date: text("financialDate"),
+      reference: text("financialRef"),
+      deductibility: text("financialDeductibility"),
+    };
+    const result = isGeneralScope
+      ? buildGeneralRecord(generalFields, accounts, id, receipt)
+      : buildFinancialRecord(accountFields, accounts, id, receipt);
     if ("error" in result) return setError(result.error);
     const saved = result.record;
     if (record?.pendingSince && (saved.date < record.pendingSince || saved.date > DEMO_TODAY)) {
@@ -119,6 +120,19 @@ export function FinancialRecordForm({ record, template, accountId, general, onSa
         ? `A payout of the same amount is pending since ${pending.date}. If this is that payout, cancel and use “Mark received” under Pending payouts. Record a separate payout?`
         : repeated && `The same record already exists on ${repeated.date}. Save a second one?`;
       if (question && !window.confirm(question)) return;
+    }
+    if (PERSONAL) {
+      const draft = isGeneralScope ? { scope: "general", fields: generalFields } : { scope: "account", fields: accountFields };
+      setSaving(true);
+      setError("");
+      const answer = await callServer<{ record: CashRecord; settlements?: Settlements }>(() => (record ? updateLedgerEntryAction(record.id, draft) : createLedgerEntryAction(id, draft)));
+      setSaving(false);
+      if (!answer.ok) return setError(answer.error);
+      putSavedCash([answer.data.record], answer.data.settlements);
+      // A settled payout is stored as its pending row; the page shows it as received, so its tab follows the form's record.
+      const tab = tabOf(saved.group);
+      setUi({ period: "all", accountFilter: "all", financeScope: scopeOfTab(tab), financeTab: tab, financeEntry: { open: false, accountId: saved.account || accountId } });
+      return onSaved("Financial record saved. Overview and account totals updated.");
     }
     const stored = record ? updateCashRecord({ ...saved, source: record.source, ...(record.pendingSince && { pendingSince: record.pendingSince }) }) : addCashRecord(saved);
     // Clear the filters so the record is always visible.
@@ -195,7 +209,7 @@ export function FinancialRecordForm({ record, template, accountId, general, onSa
             account && (
               <>
                 <Field label="Trading account" htmlFor="financialAccount">
-                  <NativeSelect id="financialAccount" value={account.id} options={accountOptions(selectable)} onValueChange={setChosen} disabled={settled} />
+                  <NativeSelect id="financialAccount" value={account.id} options={accountOptions(cashAccounts)} onValueChange={setChosen} disabled={settled} />
                 </Field>
                 <Field label="Record type / category" htmlFor="financialKind">
                   <NativeSelect
@@ -240,9 +254,14 @@ export function FinancialRecordForm({ record, template, accountId, general, onSa
             label="Receipt or invoice (optional)"
             type="file"
             accept={CERTIFICATE_ACCEPT}
-            help={`${record?.receipt ? `Saved: ${record.receipt.name}. A new file replaces it. ` : ""}PDF or image, up to ${MAX_CERTIFICATE_MB} MB, kept in this browser only.`}
+            disabled={PERSONAL}
+            help={
+              PERSONAL
+                ? "Not available yet: receipt files are saved from a later phase. Note the receipt reference below."
+                : `${record?.receipt ? `Saved: ${record.receipt.name}. A new file replaces it. ` : ""}PDF or image, up to ${MAX_CERTIFICATE_MB} MB, kept in this browser only.`
+            }
           />
-          {record?.receipt && (
+          {!PERSONAL && record?.receipt && (
             <label className="switch full">
               <input type="checkbox" name="removeReceipt" /> Remove the saved receipt
             </label>
@@ -257,7 +276,7 @@ export function FinancialRecordForm({ record, template, accountId, general, onSa
           />
           <div className="full financial-actions">
             <Button variant="primary" type="submit" disabled={saving || (!isGeneralScope && !account)}>
-              Save financial record
+              {PERSONAL && saving ? "Saving…" : "Save financial record"}
             </Button>
             <Button onClick={onCancel}>Cancel</Button>
           </div>

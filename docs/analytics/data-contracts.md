@@ -10,7 +10,8 @@ the synthetic fixtures with owner data once; every page reads that result.
 - **Risk inputs:** `tradeRisks` holds the initial risk, planned ratio, planned amounts and an optional corrected net result. `recordedNet` keeps
   the source value on the merged trade. Sample trades carry risk and prices that agree with their results; a few have none on purpose.
 - **Cash record:** one record has one `group`, which alone decides how it counts. Pending payouts and unpaid expenses have groups of their
-  own, so no total can include them by mistake. A general record may have no account (`account: ""`).
+  own, so no total can include them by mistake. A general record may have no account (`account: ""`). In personal mode records come from
+  `ledger_entries` (P2E). A demo account holds no account-specific record; a general record linked to one counts once in All Finances.
 - **Archive:** `archived` maps an account to its date. Nothing else changes.
 - **Permanent deletion:** `cascadeDelete` removes what only the account owns. `deletedAccounts` and `deletedCash` keep deleted sample
   records out after a reload.

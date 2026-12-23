@@ -10,6 +10,7 @@ const PASSWORD = "second long password 2";
 const FIRM = "Test Prop Firm";
 const LABEL = "Disposable 50K";
 const RENAMED = "Disposable 50K edited";
+const REAL = "Disposable Real 25K";
 
 test.describe.configure({ mode: "serial" });
 
@@ -25,6 +26,7 @@ test.beforeAll(async ({ browser }) => {
 test.afterAll(() => page.context().close());
 
 const notice = () => page.locator("#account-notice");
+const financeScope = (name: string) => page.getByRole("group", { name: "Finance scope" }).getByRole("button", { name, exact: true }).click();
 
 test("an empty workspace says so on each account page, with no sample record", async () => {
   await open(page, "/accounts");
@@ -55,7 +57,7 @@ test("a prop firm is saved and survives a reload; a duplicate name is refused", 
 test("a demo Free Trial account is saved with its firm, takes no fee or deposit, and appears in every selector", async () => {
   await open(page, "/accounts/connections");
   await page.getByRole("button", { name: "Add connection" }).click();
-  await expect(page.getByLabel("Amount actually paid (USD)")).toBeDisabled();
+  await expect(page.getByLabel("Amount actually paid (USD)")).toBeEnabled();
   await page.getByLabel("Prop firm or broker name").fill(FIRM.toLowerCase());
   await page.getByLabel("Account name / plan").fill(LABEL);
   await page.getByLabel("MT5 account number").fill("90000001");
@@ -66,6 +68,11 @@ test("a demo Free Trial account is saved with its firm, takes no fee or deposit,
   // A Free Trial is a demo account: a real one is refused and nothing is saved.
   await expect(page.getByRole("alert").filter({ hasText: "Choose Demo" })).toBeVisible();
   await page.getByLabel("Environment", { exact: true }).selectOption("demo");
+  // Virtual money: a demo account takes no fee, and nothing is saved.
+  await page.getByLabel("Amount actually paid (USD)").fill("49");
+  await page.getByRole("button", { name: "Save account" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "virtual money only" })).toBeVisible();
+  await page.getByLabel("Amount actually paid (USD)").fill("");
   await page.getByRole("button", { name: "Save account" }).click();
   await expect(page.getByRole("status").filter({ hasText: "manual / not connected" })).toBeVisible();
 
@@ -164,6 +171,76 @@ test("archive and restore persist; a firm with accounts cannot be deleted", asyn
   await expect(page.getByRole("alertdialog")).toContainText("never deleted together with its accounts");
   await expect(page.getByRole("alertdialog").getByRole("button", { name: "Delete firm" })).toHaveCount(0);
   await page.getByRole("alertdialog").getByRole("button", { name: "Close" }).click();
+});
+
+test("financial records persist: an initial fee, a demo-linked general expense, a settled payout and exact-text deletions", async () => {
+  // A real evaluation saved with its fee in one transaction.
+  await open(page, "/accounts/connections");
+  await page.getByRole("button", { name: "Add connection" }).click();
+  await page.getByLabel("Prop firm or broker name").fill(FIRM);
+  await page.getByLabel("Account name / plan").fill(REAL);
+  await page.getByLabel("MT5 account number").fill("90000002");
+  await page.getByLabel("Exact broker server").fill("Test-Server");
+  await page.getByLabel("Nominal account size (USD)").fill("25000");
+  await page.getByLabel("Amount actually paid (USD)").fill("149");
+  await page.getByRole("button", { name: "Save account" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Initial financial records saved." })).toBeVisible();
+
+  // A real software cost linked to the demo account.
+  await open(page, "/finances");
+  await page.getByRole("button", { name: "Add financial record" }).click();
+  await page.getByLabel("Record scope").selectOption("general");
+  await page.getByLabel("Category", { exact: true }).selectOption("TradingView");
+  await page.getByLabel("Actual amount", { exact: true }).fill("14.95");
+  const demoOption = page.getByLabel("Linked account (optional)").locator("option", { hasText: RENAMED });
+  await page.getByLabel("Linked account (optional)").selectOption((await demoOption.getAttribute("value"))!);
+  await page.getByRole("button", { name: "Save financial record" }).click();
+  await expect(page.getByRole("status")).toContainText("Financial record saved.");
+
+  // A demo account is not offered for account-specific cash; a pending payout of the real account is marked received.
+  await page.getByRole("button", { name: "Add financial record" }).click();
+  await page.getByLabel("Record scope").selectOption("account");
+  await expect(page.getByLabel("Trading account").locator("option", { hasText: RENAMED })).toHaveCount(0);
+  await page.getByLabel("Record type / category").selectOption({ label: "Payout pending (not received)" });
+  await page.getByLabel("Actual amount (USD)").fill("300");
+  await page.getByRole("button", { name: "Save financial record" }).click();
+  await expect(page.getByRole("status")).toContainText("Financial record saved.");
+  await financeScope("All Finances");
+  await expect(page.getByText("$300.00 pending")).toBeVisible();
+  await financeScope("Prop Firms");
+  await page.getByRole("group", { name: "Financial record type" }).getByRole("button", { name: "Pending payouts" }).click();
+  await page.getByRole("button", { name: "Mark payout of $300.00 received" }).click();
+  await page.getByRole("button", { name: "Confirm received" }).click();
+  await expect(page.getByRole("status")).toContainText("Payout marked received.");
+
+  // Saved on the server: the totals survive a reload, the demo-linked expense counts once, nothing is in browser storage.
+  await page.reload();
+  await financeScope("All Finances");
+  await expect(page.getByText("$149.00 prop · $14.95 other")).toBeVisible();
+  await expect(page.getByText("$0.00 pending")).toBeVisible();
+  // Net result: $300.00 received − $163.95 paid.
+  await expect(page.getByText(/^\+?\$136\.05$/).first()).toBeVisible();
+  const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
+  expect(stored).not.toMatch(/TradingView|14\.95|300/);
+
+  // Deleting a record needs its exact text.
+  await page.getByRole("button", { name: /^Delete TradingView of / }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Delete financial record permanently?" });
+  await dialog.getByLabel("Enter this text exactly to confirm").fill("DELETE TradingView 14.95");
+  await dialog.getByRole("button", { name: "Delete record" }).click();
+  await expect(page.getByRole("status")).toContainText("Financial record deleted.");
+  await page.reload();
+  await financeScope("All Finances");
+  await expect(page.getByText("$149.00 prop · $0.00 other")).toBeVisible();
+
+  // The real account goes with its own fee and payout, counted on the server.
+  await open(page, "/accounts");
+  await page.getByRole("button", { name: `Delete ${REAL}` }).click();
+  const remove = page.getByRole("alertdialog", { name: "Delete account permanently?" });
+  await expect(remove.locator(".stat-line").filter({ hasText: "Financial records" }).locator("strong")).toHaveText("2");
+  await remove.getByLabel("Enter this text exactly to confirm").fill(`DELETE ${REAL}`);
+  await remove.getByRole("button", { name: "Delete account" }).click();
+  await expect(notice()).toContainText(`${REAL} was deleted.`);
 });
 
 test("permanent deletion needs the exact text, then the account and the empty firm are gone for good", async () => {

@@ -9,14 +9,16 @@ import type { CashRecord } from "@/lib/domain/types";
 import { downloadUrl, isImageData, openPdf } from "@/lib/files";
 import { currencyOf, isGeneral, signedAmount } from "@/lib/finance/cash";
 import { DEDUCTIBILITY, deductibilityOf, isExpense, RECURRENCE } from "@/lib/finance/general";
+import { recordPhrase } from "@/lib/finance/records";
 import { formatMoney } from "@/lib/format";
-import { deleteCashRecord, useWorkspace } from "@/state/workspace-store";
+import { PERSONAL } from "@/lib/mode";
+import { deleteLedgerEntryAction } from "@/server/actions/ledger";
+import { callServer } from "@/state/saved-records";
+import { deleteCashRecord, dropSavedCash, useWorkspace } from "@/state/workspace-store";
 
 const accountName = (record: CashRecord, accounts: readonly { id: string; label: string }[]) =>
   accounts.find((a) => a.id === record.account)?.label ?? "None · whole business";
 
-/** Text to type before a financial record is deleted, e.g. "DELETE Reset fee 99.00". */
-export const recordPhrase = (record: CashRecord) => `DELETE ${record.kind} ${record.amount.toFixed(2)}`;
 
 export function RecordDetails({ record, onClose }: { record: CashRecord; onClose: () => void }) {
   const { accounts } = useWorkspace();
@@ -74,7 +76,14 @@ export function DeleteRecordDialog({ record, onClose, onDeleted }: { record: Cas
         <ConfirmPhraseForm
           phrase={recordPhrase(record)}
           action="Delete record"
-          onConfirm={() => {
+          onConfirm={async () => {
+            if (PERSONAL) {
+              // Deleted on the server first; the page changes only after its answer.
+              const result = await callServer(() => deleteLedgerEntryAction(record.id, recordPhrase(record)));
+              if (!result.ok) return result.error;
+              dropSavedCash(record.id, result.data.settlements);
+              return void onDeleted("Financial record deleted. All totals updated.");
+            }
             const outcome = deleteCashRecord(record.id);
             if (outcome === "missing") return "This record no longer exists. Nothing was deleted.";
             onDeleted(outcome === "saved" ? "Financial record deleted. All totals updated." : "Record deleted for this session only; browser storage unavailable.");
