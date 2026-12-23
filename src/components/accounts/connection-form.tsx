@@ -13,7 +13,7 @@ import { PERSONAL } from "@/lib/mode";
 import { createAccountAction } from "@/server/actions/accounts";
 import { callServer } from "@/state/saved-records";
 import { setUi } from "@/state/ui-store";
-import { addAccount, assignStrategies, newId, putSaved, putSavedCash, useFirms, useWorkspace } from "@/state/workspace-store";
+import { addAccount, newId, putSaved, putSavedCash, useFirms, useWorkspace } from "@/state/workspace-store";
 import { savePlans } from "@/state/trading-saves";
 import { checkedStrategies, StrategyChecks } from "./strategy-checks";
 

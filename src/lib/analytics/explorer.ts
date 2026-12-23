@@ -45,7 +45,8 @@ interface ExplorerData {
 
 export function exploreTrades(trades: readonly Trade[], view: ExplorerView, data: ExplorerData): Trade[] {
   const { instrument, direction, outcome, session, strategyId } = view;
-  const matching = queryTrades({ accounts: data.accounts, trades }, { instrument, direction, outcome, session, strategyId });
+  // The caller has already chosen the accounts and environment; the explorer only narrows by trade.
+  const matching = queryTrades({ accounts: data.accounts, trades }, { environment: "all", instrument, direction, outcome, session, strategyId });
   return searchTrades(matching, view, data);
 }
 

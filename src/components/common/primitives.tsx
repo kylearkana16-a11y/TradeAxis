@@ -95,7 +95,7 @@ export function Notice({ className, children }: { className?: string; children: 
 
 /** The texts of the pages describe the demo, so a personal workspace has one of its own. */
 export function PageFooter({ children }: { children: ReactNode }) {
-  return <div className="footer">{PERSONAL ? "TradeAxis · Private workspace. Accounts and prop firms are saved; other records are not saved yet and last until this page is closed." : children}</div>;
+  return <div className="footer">{PERSONAL ? "TradeAxis · Private workspace. Accounts, prop firms, financial records, trades, journal notes and strategies are saved; anything else, screenshots included, lasts until this page is closed." : children}</div>;
 }
 
 interface TabsProps<T extends string> {

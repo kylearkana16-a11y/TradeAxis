@@ -78,7 +78,7 @@ export function JournalView() {
         <Badge label="Not connected" tone="neutral" />
       </Card>
       <PageFooter>
-        {PERSONAL ? "TradeAxis · Saved trades and journal notes. Screenshots are not stored yet." : "TradeAxis · Synthetic trade data and local-only journal attachments."}
+        TradeAxis · Synthetic trade data and local-only journal attachments.
       </PageFooter>
     </>
   );
