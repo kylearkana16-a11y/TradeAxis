@@ -17,6 +17,7 @@ import { TradeActivity } from "@/components/common/trade-explorer";
 import { TradeTable } from "@/components/common/trade-table";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { isProp, type Account, type Trade } from "@/lib/domain/types";
+import { connectionLabel } from "@/lib/accounts/environment";
 import { PERSONAL } from "@/lib/mode";
 import { accountData, type AccountData } from "@/lib/finance/account";
 import { byDateDesc, monthsDesc, tradeStats } from "@/lib/finance/trading";
@@ -27,6 +28,7 @@ import { oneOf, useQueryState } from "@/state/use-query-state";
 import { useWorkspace } from "@/state/workspace-store";
 import { AccountPerformance } from "./account-performance";
 import { AccountStrategies } from "./account-strategies";
+import { DemoBadge } from "./demo-badge";
 
 const TABS = [
   ["overview", "Overview"],
@@ -78,6 +80,7 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
               <span>USD</span>
               <Badge label={account.status} />
               {account.archivedAt && <Badge label="Archived" tone="neutral" />}
+              <DemoBadge account={account} />
             </div>
           </div>
         </div>
@@ -209,7 +212,7 @@ function ConnectionTab({ account }: { account: Account }) {
       <DetailPair label="Server" value={account.server} />
       <DetailPair label="Platform" value={account.platform} />
       <DetailPair label={PERSONAL ? "Setup" : "Permission model"} value={PERSONAL ? "Manual" : "Read-only"} />
-      <DetailPair label="Sync state" value={<Badge label="Not connected" tone="neutral" />} />
+      <DetailPair label="Sync state" value={<Badge label={connectionLabel(account).label} tone="neutral" />} />
       <ButtonLink variant="primary" style={{ marginTop: 15 }} href="/accounts/connections">
         Manage connections <Glyph char="›" />
       </ButtonLink>

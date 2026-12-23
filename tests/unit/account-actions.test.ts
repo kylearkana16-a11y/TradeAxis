@@ -76,7 +76,7 @@ test("an edit changes identity fields and never balances", () => {
   expect(edit()).toEqual({
     edit: {
       name: "Alpha Capital Group", broker: "Alpha Capital Group", code: "ACG", label: "Alpha Pro 50K", login: "87041026",
-      server: "ACG-Demo (sample)", status: "Active", type: "Prop Funded", size: 50000,
+      server: "ACG-Demo (sample)", status: "Active", type: "Prop Funded", size: 50000, environment: "real", stage: null,
     },
   });
   expect(edit({ provider: "New Prop Firm" })).toMatchObject({ edit: { name: "New Prop Firm", broker: "New Prop Firm", code: "NPF" } });

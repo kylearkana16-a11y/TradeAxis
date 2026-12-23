@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { isActive, isProp, type Account } from "@/lib/domain/types";
 import { PERSONAL } from "@/lib/mode";
 import { propCash } from "@/lib/finance/cash";
-import { accountsInScope, firmNames, forAccounts, inPeriod } from "@/lib/finance/scope";
+import { accountChoices, accountsInScope, firmNames, forAccounts, inPeriod } from "@/lib/finance/scope";
 import { useUi } from "@/state/ui-store";
 import { useOpen } from "@/state/use-open";
 import { useFirms, useWorkspace, useWorkspaceStatus } from "@/state/workspace-store";
@@ -35,7 +35,9 @@ export function PropFirmsView() {
   const status = useWorkspaceStatus();
   const [adding, setAdding] = useState(false);
   const open = useOpen();
-  const shown = accountsInScope(accounts, accountFilter);
+  const shown = accountChoices(accounts, accountFilter);
+  // Totals of a group leave demo accounts out; the list still shows them.
+  const counted = accountsInScope(accounts, accountFilter);
   const active = accounts.filter((a) => isProp(a) && isActive(a));
   // A personal workspace groups by its saved firms, so a firm without accounts is listed too. The demo groups by name.
   const groups: FirmGroup[] = PERSONAL
@@ -66,7 +68,7 @@ export function PropFirmsView() {
         }
       />
       {PERSONAL && <FirmDialog open={adding} onClose={() => setAdding(false)} />}
-      <PropCashMetrics cash={propCash(forAccounts(inPeriod(cash, period), shown))} />
+      <PropCashMetrics cash={propCash(forAccounts(inPeriod(cash, period), counted))} />
       <AccountNotice className="mt-4" />
       {PERSONAL && <WorkspaceEmpty status={status} empty={!firms.length} text="No prop firms yet. Add one here, or save a prop account under Account connections." />}
       {groups.map(({ key, title, rows, saved }) => (

@@ -1,6 +1,7 @@
 import { DEMO_TODAY, isValidIsoDate } from "@/lib/dates";
 import type { Account, CashGroup, CashRecord, CashStatus } from "@/lib/domain/types";
 import { parseCents } from "@/lib/finance/money";
+import { environmentOf, fromStageChoice, stageError, type StageChoice } from "./environment";
 
 export const PROP_FEES = ["Evaluation fee", "Activation fee", "Reset fee", "Subscription fee", "Other prop fee"];
 export const LIVE_FEES = ["Account setup fee", "Broker platform fee", "Other account expense"];
@@ -12,7 +13,9 @@ export interface ManualAccountInput {
   login: string;
   server: string;
   date: string;
-  stage: "Prop Evaluation" | "Prop Funded";
+  stage: StageChoice;
+  /** "real" or "demo". Absent means real. */
+  environment?: string;
   /** Nominal allocation; prop accounts only. */
   size: string;
   /** Initial broker deposit; live accounts only. */
@@ -50,6 +53,12 @@ export function buildManualAccount(input: ManualAccountInput, existing: readonly
   if (existing.some((a) => a.login === login && a.server.toLowerCase() === server.toLowerCase())) {
     return { error: "A matching MT5 account number and server already exists." };
   }
+  const stage = prop ? fromStageChoice(input.stage) : null;
+  const environment = environmentOf(input.environment ?? "real");
+  if ((prop && !stage) || !environment) return { error: "Choose a valid environment and stage." };
+  const type = stage?.type ?? "Personal Live";
+  const mismatch = stageError(type, stage?.stage ?? null, environment);
+  if (mismatch) return { error: mismatch };
 
   const id = newId("manual");
   const record = (kind: string, group: CashGroup, cents: number, status: CashStatus): CashRecord => ({
@@ -67,7 +76,9 @@ export function buildManualAccount(input: ManualAccountInput, existing: readonly
       id,
       name: provider,
       label: name,
-      type: prop ? input.stage : "Personal Live",
+      type,
+      environment,
+      stage: stage?.stage ?? null,
       status: "Created",
       size: size === null ? null : size / 100,
       equity: null,

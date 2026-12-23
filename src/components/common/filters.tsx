@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Glyph } from "@/components/ui/glyph";
 import { NativeSelect, type SelectOption } from "@/components/ui/native-select";
+import { isDemo } from "@/lib/accounts/environment";
 import type { Account, Period, Trade } from "@/lib/domain/types";
 import { downloadText, toCsv } from "@/lib/files";
 import { strategyName } from "@/lib/finance/attribution";
@@ -22,7 +23,7 @@ export function PeriodSelect({ label }: { label: string }) {
 }
 
 /** Account name in a filter. Archived accounts stay selectable there, so their history can be reviewed. */
-export const accountLabel = (a: Account) => (a.archivedAt ? `${a.label} (archived)` : a.label);
+export const accountLabel = (a: Account) => `${a.label}${isDemo(a) ? " · Demo" : ""}${a.archivedAt ? " (archived)" : ""}`;
 
 /** Account options with the login appended, e.g. "Alpha Pro 50K · #87041026". */
 export const accountOptions = (accounts: readonly Account[], allLabel?: string): SelectOption[] => [

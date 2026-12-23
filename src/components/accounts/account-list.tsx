@@ -11,7 +11,9 @@ import { formatUsd, toneOf } from "@/lib/format";
 import { useUi } from "@/state/ui-store";
 import { useOpen } from "@/state/use-open";
 import { useWorkspace } from "@/state/workspace-store";
+import { connectionLabel } from "@/lib/accounts/environment";
 import { AccountActions } from "./account-actions";
+import { DemoBadge } from "./demo-badge";
 
 /** Account rows with their realized P&L for the selected period. */
 export function AccountList({ accounts }: { accounts: readonly Account[] }) {
@@ -27,14 +29,26 @@ export function AccountList({ accounts }: { accounts: readonly Account[] }) {
         <div className="account-name">
           <FirmIcon account={a} />
           <div className="acct-identity">
-            <strong>{a.label}</strong>
+            <strong>
+              {a.label}
+              <DemoBadge account={a} />
+            </strong>
             <small>{a.name}</small>
           </div>
         </div>
       ),
     },
     { header: "Type", cell: (a) => a.type },
-    { header: "Status", cell: (a) => <Badge label={a.archivedAt ? "Archived" : a.status} tone={a.archivedAt ? "neutral" : undefined} /> },
+    {
+      header: "Status",
+      cell: (a) => (
+        <>
+          <Badge label={a.archivedAt ? "Archived" : a.status} tone={a.archivedAt ? "neutral" : undefined} />
+          {/* Lifecycle status above, broker connection below: a saved account is never shown as connected before a real sync. */}
+          {PERSONAL && <span className="subcell">{connectionLabel(a).label}</span>}
+        </>
+      ),
+    },
     { header: "Platform / login", cell: (a) => <>{a.platform}<span className="subcell">{`#${a.login}`}</span></> },
     { header: "Equity*", numeric: true, cell: (a) => formatUsd(a.equity) },
     { header: "Period net P&L", numeric: true, tone: (a) => toneOf(net(a)), cell: (a) => formatUsd(net(a), true) },

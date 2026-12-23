@@ -5,8 +5,10 @@ import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, formText, TextField } from "@/components/ui/field";
 import { NativeSelect, toOptions } from "@/components/ui/native-select";
+import { ENVIRONMENTS, STAGE_CHOICES } from "@/lib/accounts/environment";
 import { buildManualAccount, LIVE_FEES, PROP_FEES, type ManualAccountInput } from "@/lib/accounts/manual-account";
 import { DEMO_TODAY } from "@/lib/dates";
+import type { Account } from "@/lib/domain/types";
 import { PERSONAL } from "@/lib/mode";
 import { createAccountAction } from "@/server/actions/accounts";
 import { callServer } from "@/state/saved-records";
@@ -40,7 +42,8 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
       login: text("connLogin"),
       server: text("connServer"),
       date: text("connDate"),
-      stage: text("connStage") === "Prop Funded" ? "Prop Funded" : "Prop Evaluation",
+      stage: STAGE_CHOICES.find((s) => s === text("connStage")) ?? "Prop Evaluation",
+      environment: text("connEnvironment"),
       size: text("connSize"),
       deposit: text("connDeposit"),
       openingBalance: text("connOpening"),
@@ -51,7 +54,7 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
     };
     const result = buildManualAccount(input, accounts, newId);
     if ("error" in result) return setError(result.error);
-    if (PERSONAL) return save(input, checkedStrategies(form));
+    if (PERSONAL) return save(input, result.account, checkedStrategies(form));
     const stored = addAccount(result.account, result.records, checkedStrategies(form));
     // Show the new records even when they are dated outside the current period.
     setUi({ period: "all" });
@@ -67,12 +70,14 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
   };
 
   /** Personal mode: the server saves the account with its manual connection. Strategy plans stay in this visit until strategies are saved. */
-  async function save(input: ManualAccountInput, strategyIds: string[]) {
+  async function save(input: ManualAccountInput, account: Account, strategyIds: string[]) {
     setSaving(true);
     setError("");
     const result = await callServer(() =>
       createAccountAction({
-        type: input.type === "prop" ? input.stage : "Personal Live",
+        type: account.type,
+        environment: account.environment ?? "real",
+        stage: account.stage ?? "",
         provider: input.provider,
         label: input.name,
         login: input.login,
@@ -142,12 +147,15 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
           <TextField id="connLogin" label="MT5 account number" required inputMode="numeric" pattern="[0-9]+" placeholder="Account login number" />
           <TextField id="connServer" label="Exact broker server" required placeholder="Server name from MT5" />
           <TextField id="connCurrency" label="Currency" defaultValue="USD" disabled help="USD only in this preview." />
+          <Field label="Environment" htmlFor="connEnvironment" help="Demo results stay out of real portfolio totals. A Free Trial is a demo account.">
+            <NativeSelect id="connEnvironment" name="connEnvironment" options={ENVIRONMENTS.map(([value, label]) => ({ value, label }))} />
+          </Field>
           <TextField id="connDate" label="Setup / payment date" type="date" defaultValue={DEMO_TODAY} required />
           {/* Hidden fields are also disabled, so they keep their value without blocking submission. */}
           <div className="full" hidden={!prop}>
             <div className="v7-form-grid">
               <Field label="Prop account stage" htmlFor="connStage">
-                <NativeSelect id="connStage" name="connStage" disabled={!prop} options={toOptions(["Prop Evaluation", "Prop Funded"])} />
+                <NativeSelect id="connStage" name="connStage" disabled={!prop} options={toOptions(STAGE_CHOICES)} />
               </Field>
               <TextField id="connSize" label="Nominal account size (USD)" type="number" min="1" step="0.01" placeholder="50000" disabled={!prop} />
             </div>

@@ -3,7 +3,7 @@ import { chartSeries, type ChartMetric } from "@/lib/analytics/series";
 import type { Account, CashRecord, Period, Trade } from "@/lib/domain/types";
 import { BASE_CURRENCY, currencyOf, inGroup, settledPropCash, signedAmount } from "./cash";
 import { sumBy } from "./money";
-import { accountsInScope, cashInScope, periodRange } from "./scope";
+import { accountChoices, cashInScope, periodRange } from "./scope";
 import { financialSummary } from "./summary";
 
 export type FinanceType = "all" | "prop" | "live";
@@ -46,7 +46,7 @@ export function cashFlowNet(type: FinanceType, records: readonly CashRecord[]): 
 
 /** Every Overview figure, derived from one finance type, account, strategy and period. */
 export function overviewData({ accounts, trades, cash, period, type, accountId, strategyId = "all" }: OverviewInput) {
-  const choices = accountsInScope(accounts, type);
+  const choices = accountChoices(accounts, type);
   const selected = choices.some((a) => a.id === accountId) ? accountId : "all";
   const scope = selected === "all" ? type : selected;
   const range = periodRange(period);

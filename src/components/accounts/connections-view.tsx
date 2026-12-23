@@ -6,6 +6,8 @@ import { useState } from "react";
 import { FirmIcon } from "@/components/common/firm-icon";
 import { Badge, Notice, PageFooter, PageHeader, PanelHead } from "@/components/common/primitives";
 import { Button, ButtonLink } from "@/components/ui/button";
+import { connectionLabel } from "@/lib/accounts/environment";
+import { longDate } from "@/lib/dates";
 import { isActive, type Account } from "@/lib/domain/types";
 import { useOpen } from "@/state/use-open";
 import { PERSONAL } from "@/lib/mode";
@@ -61,7 +63,8 @@ function ConnectionCard({ account }: { account: Account }) {
       <div>
         <h3>{account.label}</h3>
         <div className="conn-detail">{`${account.name} · ${account.platform} #${account.login} · ${account.server}`}</div>
-        <Badge label="Not connected" tone="neutral" /> <span className="portfolio-sub">Last sync: —</span>
+        <Badge label={connectionLabel(account).label} tone="neutral" />{" "}
+        <span className="portfolio-sub">{`Last sync: ${account.connection?.lastSuccessAt ? longDate(account.connection.lastSuccessAt.slice(0, 10)) : "—"}`}</span>
       </div>
       <div className="financial-actions">
         <Button size="small" onClick={() => open.account(account.id)} {...open.intent.account(account.id)}>

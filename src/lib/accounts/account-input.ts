@@ -1,5 +1,6 @@
 import { isValidIsoDate } from "@/lib/dates";
-import type { Account, AccountStatus, AccountType } from "@/lib/domain/types";
+import type { Account, AccountConnectionState, AccountEnvironment, AccountStage, AccountStatus, AccountType } from "@/lib/domain/types";
+import { environmentOf, FREE_TRIAL, stageError } from "./environment";
 import { ACCOUNT_STATUSES } from "./edit-account";
 import { initials } from "./manual-account";
 
@@ -18,6 +19,10 @@ export interface AccountFields {
   size: string;
   openedOn: string;
   openingBalance: string;
+  /** "real" or "demo". Absent means real, the column's default. */
+  environment?: string;
+  /** "Free Trial" or empty. */
+  stage?: string;
 }
 
 /** Validated values, ready for the `accounts` columns. Amounts are exact decimal text with two places. */
@@ -32,6 +37,8 @@ export interface AccountValues {
   size: string | null;
   openedOn: string | null;
   openingBalance: string | null;
+  environment: AccountEnvironment;
+  stage: AccountStage | null;
 }
 
 export interface FirmFields {
@@ -99,6 +106,14 @@ export function parseAccountFields(raw: unknown, today: string): { error: string
   const openedText = read(raw, "openedOn").trim();
   if (openedText && (!isValidIsoDate(openedText) || openedText > today)) return { error: `The opening date must be valid and not after ${today}.` };
 
+  const environmentText = read(raw, "environment");
+  const environment = environmentText ? environmentOf(environmentText) : "real";
+  const stageText = read(raw, "stage");
+  const stage = stageText === FREE_TRIAL ? FREE_TRIAL : null;
+  if (!environment || (stageText && !stage)) return { error: "Choose a valid environment and stage." };
+  const mismatch = stageError(type, stage, environment);
+  if (mismatch) return { error: mismatch };
+
   return {
     value: {
       type,
@@ -111,6 +126,8 @@ export function parseAccountFields(raw: unknown, today: string): { error: string
       size,
       openedOn: openedText || null,
       openingBalance,
+      environment,
+      stage,
     },
   };
 }
@@ -143,8 +160,10 @@ export interface AccountRecord {
   openingBalance: string | null;
   createdOn: string;
   archivedOn: string | null;
+  environment: AccountEnvironment;
+  stage: AccountStage | null;
   /** Manual setup only; nothing is synchronized yet. */
-  connection: { method: string; status: string } | null;
+  connection: AccountConnectionState | null;
 }
 
 export interface FirmRecord {
@@ -178,5 +197,8 @@ export function toAccount(record: AccountRecord): Account {
     openingBalance: record.openingBalance === null ? null : Number(record.openingBalance),
     addedAt: record.createdOn,
     ...(record.archivedOn && { archivedAt: record.archivedOn }),
+    environment: record.environment,
+    stage: record.stage,
+    connection: record.connection,
   };
 }

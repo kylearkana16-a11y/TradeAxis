@@ -188,6 +188,38 @@ sign in, create, edit, reload, sign out and in, archive, refuse a firm deletion,
 
 Open: the owner's acceptance on the official project (steps in the P2D report).
 
+## P2D-R: owner account verification and demo support, 2026-12-23
+
+The owner registered "ACG Free Trial 50K" through the app. Verified read-only on the official project (read-only transaction through
+`DIRECT_URL`): one workspace, owned by the only Auth user, not a test workspace; one firm, Alpha Capital Group (`ACG`, key
+`alpha capital group`); one account `6f68167f-aef9-4158-af8e-f6851ca31a00` in that workspace and firm: Prop Evaluation, Created, size
+50000.00, MT5, login 3145096, server ACGMarkets-Main, opened 2026-12-23, no opening balance, not archived; one connection, manual, never
+synchronized, no cursor or token; audit `prop_firm.created` and `account.created`; no snapshot, sync run, trade or ledger entry.
+
+Built:
+
+- Migration `20261223000000_account_environment`: `accounts.environment` (`real` or `demo`, default `real`) and `accounts.stage`
+  (`Free Trial` or null). Check: a Free Trial is a demo Prop Evaluation. Columns only; a constant default rewrites no row. No new table,
+  grant or policy (the app role's table-wide grant and the existing policies cover them).
+- One rule set in `src/lib/accounts/environment.ts` for forms, server validation and the database check. The forms offer "Free Trial" as a
+  stage and an Environment choice; the server validates both again.
+- Lifecycle status (Created, Active, Breached) and broker connection are separate. The connection label comes from `account_connections`:
+  "Manual / Not connected" until a synchronization has succeeded (`last_success_at`). Nothing writes that column yet.
+- Demo results stay out of real portfolio totals by default: `accountsInScope` drops demo accounts from the All, Prop and Live groups, so
+  Overview, Finances, Calendar, Analytics, Reports and Prop Firms totals leave them out. Chosen alone, a demo account shows its own results.
+  Lists and selectors use `accountChoices`, which keeps it, marked "· Demo". A subtle Demo badge is on the row and the account header.
+- Accounts page: one footer instead of two (in personal mode both showed the same private-workspace notice).
+- Backup readiness: PostgreSQL 17 client tools, the first manual backup and a restore test (`operations.md`, backup log).
+
+Tests: unit 186 (10 new), database 126 (2 new: persistence of demo and Free Trial with the same id, firm and connection; the database
+refuses a real Free Trial, a funded Free Trial and an unknown environment). The personal browser spec creates a demo Free Trial (a real one
+is refused), checks the badge, "Manual / Not connected", the single footer, every selector, the edit form and persistence after signing out
+and in.
+
+Open, needs the owner: approval to apply the migration to the official project; then classify the ACG account as Demo / Free Trial (same id,
+one audit line) and the owner's acceptance.
+
 ## Exact next task
 
-P2D owner verification. P2E (financial ledger) only after the owner authorizes it.
+P2D-R: owner's approval of the remote migration, then the classification and the owner's acceptance of P2D and P2D-R. P2E (financial
+ledger) only after the owner authorizes it.
