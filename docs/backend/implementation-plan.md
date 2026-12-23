@@ -503,7 +503,9 @@ captured only one display mode. Screenshots stay local (`artifacts/p2g/`, gitign
   `workspaces.base_currency` check to the 10 codes; adds `accounts.currency` (default USD) and `ledger_entries.fx_rate_id`; creates
   `exchange_rates` with checks, guard trigger, RLS, three policies and grants (SELECT, INSERT, UPDATE of `superseded_at`). Additive: no
   existing row is rewritten. Rehearsed on the restored `pre-p2g-r` backup (no drift, data unchanged) with a tested rollback script for use
-  before any non-USD data exists; afterwards fix forward. **Not applied to the official project: awaits owner approval.**
+  before any non-USD data exists; afterwards fix forward. **Applied to the official project 2026-12-24 after owner approval** (fresh
+  backup `*-2026-12-24-pre-p2g-r-apply.dump` restore-tested and rehearsed; official result identical to the rehearsal: 5 migrations, 23
+  tables with RLS, 87 policies, 81 grants, every existing table's content hash unchanged, account USD, 0 rates).
 - **Tests:** unit `tests/unit/multi-currency.test.ts` (cases A–Q and S of the phase brief, display, CSV traceability, native
   returns); database `tests/db/currency.test.ts` (catalog, refusals, locks and corrections, duplicates and concurrency, repricing, cross-page
   reconciliation, persistence, workspace isolation); the automation-only case stays covered by `tests/unit/manual-trade.test.ts` and
@@ -511,5 +513,4 @@ captured only one display mode. Screenshots stay local (`artifacts/p2g/`, gitign
 
 ## Exact next task
 
-Owner decision on applying migration `20261224000000_multi_currency` to the official project (backup, apply, verify, merge, rebuild), then
-owner verification and acceptance of P2G-R. P2H, P2I and P2J are not started.
+Owner verification and acceptance of P2G-R (migration applied, PR #27 merged). P2H, P2I and P2J are not started.
