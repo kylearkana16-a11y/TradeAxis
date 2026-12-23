@@ -623,6 +623,16 @@ Full defect, root cause, fix and limitations: `security.md`, "P2H-R".
   ready/deletion, no replay, no copy/move/TUS/PUT, cleanup states deletable but unreadable, cross-workspace and anonymous refused, signed
   URL expiry, bucket limits); browser acceptance uses the new route and takes correctly labelled light/dark screenshots at 390/768/1440
   (the P2H "-light" screenshots were in fact dark: the app is dark unless a light theme is saved).
+- **Defect found by CI during P2H-R:** real Storage v1.62.5 answers a metadata read of a missing object with HTTP 400 and body statusCode
+  "404", and storage-js `exists()` throws for that form. `removeObjects` let it escape, so the purge of a row that never had an object
+  (refused content) failed every time and the `rejected` row stayed (acceptance E/J, run on `eb636d0`). Fixed in `8a13b0a`; the
+  real-Storage spec now pins the check for present, removed and never-written objects.
+- **Evidence (head `8a13b0a`):** local typecheck, ESLint, unit 302/302, database 220/220; personal and demo production builds in a separate
+  worktree (no server setting or demo record in browser code; `/api/files/[id]` present; no signed-upload call in app code); GitHub CI
+  8/8 green, sign-in job 64 tests including 15 real-Storage policy tests and the defect reproduction. Timings on the CI runner (personal
+  production build, local Supabase stack): upload 2 images 565 ms (send, validate, write, read back, verify, link), reload with 2 previews
+  485 ms, download 111 ms, remove 424 ms, receipt upload 211 ms, certificate save 319 ms. Screenshots: 9 views × light and dark at
+  390/768/1440 px in the `authenticated-acceptance` artifact (`p2h/`), no page-level horizontal overflow.
 
 ## Exact next task
 
