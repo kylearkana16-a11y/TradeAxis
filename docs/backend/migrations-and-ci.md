@@ -24,7 +24,7 @@ Prisma 7 specifics:
 - Do not rely on Prisma to report drift in checks, functions or policies. The catalog test in `security.md` covers them.
 - A pending remote migration ships with its rehearsal: back up the official project, restore into a local PostgreSQL 17 database, deploy,
   confirm `migrate diff --from-config-datasource` prints an empty migration, compare row counts and content hashes, rehearse the rollback
-  when there is one, and only then ask the owner to approve the remote apply (P2G-R: `20261224000000_multi_currency`).
+  when there is one, and only then ask the owner to approve the remote apply (P2G-R: `20261224000000_multi_currency`, approved and applied 2026-12-24).
 
 ## Databases
 
