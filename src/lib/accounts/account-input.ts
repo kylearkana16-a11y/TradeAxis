@@ -186,6 +186,8 @@ export interface AccountSnapshotRecord {
   equity: string | null;
   margin?: string | null;
   freeMargin?: string | null;
+  /** P2J: ACCOUNT_PROFIT reported by MT5 through the connector. */
+  floatingPl?: string | null;
   /** "import": printed in an MT5 report and checked at import (equity = balance + floating P/L, no credit). */
   source?: "manual" | "import" | "sync";
 }
@@ -219,10 +221,13 @@ export function toAccount(record: AccountRecord): Account {
     observedAt: record.snapshot?.observedAt ?? null,
     margin: record.snapshot?.margin == null ? null : Number(record.snapshot.margin),
     // MT5's floating P/L: only an import snapshot was checked to hold equity = balance + floating P/L. Otherwise unknown, never derived.
+    // P2J: a sync snapshot carries MT5's own ACCOUNT_PROFIT.
     floating:
-      record.snapshot?.source === "import" && record.snapshot.equity != null
-        ? Math.round((Number(record.snapshot.equity) - Number(record.snapshot.balance)) * 100) / 100
-        : null,
+      record.snapshot?.source === "sync"
+        ? record.snapshot.floatingPl == null ? null : Number(record.snapshot.floatingPl)
+        : record.snapshot?.source === "import" && record.snapshot.equity != null
+          ? Math.round((Number(record.snapshot.equity) - Number(record.snapshot.balance)) * 100) / 100
+          : null,
     openedOn: record.openedOn,
     openingBalance: record.openingBalance === null ? null : Number(record.openingBalance),
     addedAt: record.createdOn,

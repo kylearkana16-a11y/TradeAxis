@@ -107,6 +107,23 @@ Exchange rates (P2G-R, migration `20261224000000_multi_currency`):
   the foreign key restricts).
 - The migration adds columns with constant defaults and one empty table: no backfill, no rewrite of trades or ledger entries.
 
+### MT5 synchronization (P2J, migration `20261224200000_mt5_automatic_sync`, not applied yet)
+
+| Table / column | Purpose |
+| --- | --- |
+| `connector_devices` | One paired MT5 terminal per row: status `pairing` → `pending` → `active` → `revoked` (a CHECK ties each status to its fields), SHA-256 hashes of the pairing code and device token (64 hex, unique), reported MT5 identity (login, server, normalized server key, company, currency, trade and margin mode, server offset), terminal build and connection, `last_seq`, `last_batch_id`, `last_seen_at`, `last_success_at`, `last_error`, `backfill_done`, `sync_requested_at`, approval and revocation times. Never a password |
+| `open_positions`, `pending_orders` | Latest broker lists, unique (account, ticket), replaced on each message, with observed time. Never realized P&L |
+| `trading_events` | Normalized broker events, unique (account, event key); 10 kinds (position opened, TP/SL executed, stop out, partial/full close, connection lost/restored, sync stale, risk limit warning). Insert-only |
+| `trade_deals` + `source` (`import`/`sync`, default `import`), `reason` (MT5 `DEAL_REASON`), `stop_loss`, `take_profit` (at entry), `risk_money`, `reward_money` | Broker evidence per deal |
+| `trades` + `original_risk`, `original_reward` | MT5-computed money at the entry SL/TP; > 0 or null |
+| `account_snapshots` + `credit`, `floating_pl` | Floating P&L as MT5 reports it (`ACCOUNT_PROFIT`) |
+
+All new tables carry `workspace_id` with the composite foreign key to `accounts (workspace_id, id)`, RLS with workspace policies
+(`trading_events`: select and insert only), and column-level UPDATE grants that never include `id`, `workspace_id` or `created_at`. Two
+`SECURITY DEFINER` functions, `app.connector_device(token_hash)` and `app.connector_pairing(code_hash)`, return only (owner, workspace,
+device) for a live exact hash; EXECUTE is revoked from PUBLIC and granted to `tradeaxis_app`. Additive only: existing rows get the defaults
+(`source = 'import'`) and nulls; nothing is rewritten. 27 tables with RLS afterwards.
+
 Indexes beyond keys: `trades (workspace_id, trading_day)`, `trades (account_id, trading_day)`, `trades (strategy_id)`,
 `ledger_entries (workspace_id, entry_date)`, `ledger_entries (account_id, entry_date)`, `account_snapshots (account_id, observed_at desc)`,
 `audit_events (workspace_id, created_at desc)`, `exchange_rates (workspace_id, base_currency, quote_currency, rate_date)`,

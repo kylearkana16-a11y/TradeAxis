@@ -30,3 +30,32 @@ export function withUser<T>(claims: VerifiedClaims, work: (db: Prisma.Transactio
     return work(db);
   });
 }
+
+export interface ConnectorOwner {
+  ownerId: string;
+  workspaceId: string;
+  deviceId: string;
+}
+
+/**
+ * P2J: the only way a connector reaches the database. The connector has no user session; it presents a secret, which the caller hashes.
+ * `app.connector_device` (device token) or `app.connector_pairing` (pairing code) returns the ids of a live match and nothing else. The rest
+ * of the transaction then runs as that workspace's owner under the same row level security as `withUser`, so a device cannot reach another
+ * workspace. Returns null, having done nothing, when the hash matches no live device.
+ */
+export function withConnector<T>(
+  kind: "device" | "pairing",
+  secretHash: string,
+  work: (db: Prisma.TransactionClient, owner: ConnectorOwner) => Promise<T>,
+): Promise<T | null> {
+  return client().$transaction(async (db) => {
+    const rows =
+      kind === "device"
+        ? await db.$queryRaw<{ owner_id: string; workspace_id: string; device_id: string }[]>`SELECT * FROM app.connector_device(${secretHash})`
+        : await db.$queryRaw<{ owner_id: string; workspace_id: string; device_id: string }[]>`SELECT * FROM app.connector_pairing(${secretHash})`;
+    if (rows.length !== 1) return null;
+    const { owner_id: ownerId, workspace_id: workspaceId, device_id: deviceId } = rows[0];
+    await db.$queryRaw`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: ownerId })}, true)`;
+    return work(db, { ownerId, workspaceId, deviceId });
+  });
+}

@@ -157,6 +157,31 @@ Only the Supabase URL and publishable key may use `NEXT_PUBLIC_`. The secret key
   safe. The audit line holds counts only, no amounts or tickets. Raw cells stay in `import_rows` (private, RLS), never in logs. Imported files
   are not stored in Storage.
 
+## MT5 connector (P2J)
+
+- **No broker secret.** TradeAxis never asks for or stores a trading, investor or withdrawal password. The connector runs in the owner's
+  terminal and contains no trade function (CI checks its source for every MQL5 order and position function, and allows exactly one
+  `WebRequest`). No endpoint returns an instruction.
+- **Device credential.** Pairing code: 10 characters, about 49 bits, 10 minutes, single use, at most 3 open per workspace, stored as SHA-256.
+  Device token: `tax1_` + 32 random bytes, stored as SHA-256 only, sent as `Authorization: Bearer`, revocable at once (Disconnect, Revoke,
+  or approving another device for the same account). The CI credential scan also looks for `tax1_` tokens.
+- **No service role.** The connector has no user session. The server hashes the presented secret and calls `app.connector_device` /
+  `app.connector_pairing` (`SECURITY DEFINER`, ids only, exact 64-hex hash, live rows only); every write then runs as `tradeaxis_app` with the
+  workspace owner's claims under RLS (`withConnector`), exactly like a signed-in action.
+- **Approval.** A paired device is `pending` and can only send heartbeats until the signed-in owner approves it; the account is detected
+  again on the server; Real/Demo is never changed.
+- **Replay and order.** `seq` must increase; the same `batchId` returns the earlier ack without writing; an older `seq` is 409. Clock skew
+  over 24 hours is refused. Device row locked `FOR UPDATE` per message.
+- **Identity.** Login, server or currency differing from the device's → 409, nothing written, Sync failed.
+- **Limits.** JSON only (415), 1 MB body (413), 1000 deals / 500 positions / 500 orders; exact decimal strings; tickets digits only;
+  symbols allow-listed. Rate limits (in memory, per process): pairing 10 per 10 minutes per address; sync 120 per minute per token; 30
+  refused requests per 10 minutes per address. The connector accepts only `http://127.0.0.1`, `http://localhost` or `https://`.
+- **Logs.** A failed request logs the error name only; tokens, codes and broker values never reach logs or audit lines.
+- **Personal mode only.** The routes answer 404 in demo mode. The proxy lets `/api/connector/` through without a session cookie; the route
+  authenticates the device itself.
+- Tested (`tests/db/connector.test.ts`, `tests/auth/workspace-zzzzzzz-mt5-sync.spec.ts`): missing, malformed, expired, used and revoked
+  credentials; replayed and older messages; account switch; foreign workspace via RLS; function privileges and grants.
+
 ## Native MT5 report import (P2I-R)
 
 - The browser sends the report's own bytes (base64, at most 10 MB decoded; Server Action body limit 15 MB); the server checks the type from

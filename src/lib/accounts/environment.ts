@@ -38,8 +38,11 @@ export const isDemo = (account: Pick<Account, "environment">) => account.environ
  * Broker connection state, separate from the account's lifecycle status. Only a real synchronization that succeeded sets
  * `lastSuccessAt`; until then a manually registered account is "Manual / Not connected", whatever its lifecycle status.
  */
-export function connectionLabel(account: Pick<Account, "connection">): { label: string; synced: boolean } {
+export function connectionLabel(account: Pick<Account, "connection">): { label: string; synced: boolean; current?: boolean; at?: string | null } {
   const connection = account.connection;
+  // P2J: the connector's real state. Figures are current only while Connected; otherwise they are as of the last accepted message.
+  const sync = connection?.sync;
+  if (sync && sync.state !== "not_connected") return { label: sync.label, synced: sync.lastSuccessAt !== null, current: sync.current, at: sync.lastSuccessAt };
   if (connection?.lastSuccessAt && connection.status !== "revoked" && connection.status !== "never") {
     const label = { current: "Synchronized", delayed: "Sync delayed", error: "Sync error" }[connection.status];
     if (label) return { label, synced: true };

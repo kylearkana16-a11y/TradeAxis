@@ -1,0 +1,177 @@
+import { randomUUID } from "node:crypto";
+import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
+import { Client } from "pg";
+import { open } from "../e2e/hydrated";
+
+/**
+ * P2J signed-in acceptance on the disposable local stack (CI only): the owner connects MT5 in the app, a simulated connector (plain HTTP,
+ * no cookies, exactly the messages connector/TradeAxisConnector.mq5 sends) pairs, waits for approval, synchronizes, and is revoked. All
+ * values are synthetic. The account and firm are deleted through the app at the end, so CI's count check is unchanged.
+ */
+const EMAIL = "owner@example.com";
+const PASSWORD = "second long password 2";
+const FIRM = "Sync Test Broker";
+const LABEL = "Sync Demo 50K";
+const LOGIN = "7005555";
+const SERVER = "Synthetic-Demo";
+
+test.describe.configure({ mode: "serial", timeout: 300_000 });
+
+let page: Page;
+let api: APIRequestContext;
+let token = "";
+let seq = 0;
+test.beforeAll(async ({ browser }) => {
+  page = await (await browser.newContext()).newPage();
+  api = await request.newContext({ baseURL: "http://localhost:3000" });
+  await open(page, "/login");
+  await page.getByLabel("Email address").fill(EMAIL);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview");
+});
+test.afterAll(async () => {
+  await api.dispose();
+  await page.context().close();
+});
+
+async function count(text: string, values: unknown[] = []) {
+  const url = process.env.LOCAL_URL;
+  if (!url || !/@(127\.0\.0\.1|localhost):54322\//.test(url)) throw new Error("Synthetic fixtures need the disposable local stack (LOCAL_URL).");
+  const db = new Client(url);
+  await db.connect();
+  try {
+    return Number((await db.query(text, values)).rows[0].n);
+  } finally {
+    await db.end();
+  }
+}
+
+const identity = { login: LOGIN, server: SERVER, company: "Synthetic Broker Ltd", currency: "USD", tradeMode: "demo", marginMode: "hedging" };
+const terminal = { build: 5000, connected: true, offsetMinutes: 0 };
+const deal = (o: Record<string, unknown>) => ({
+  order: null, symbol: "NZDCAD", volume: "1.00", price: "0.80000", profit: "0.00", commission: "-3.00", swap: "0.00", fee: "0.00", sl: null, tp: null,
+  reason: "client", riskMoney: null, rewardMoney: null, ...o,
+});
+const deals = [
+  deal({ ticket: "61001", order: "71001", position: "71001", time: "2026.12.10 09:00:00", type: "buy", entry: "in", sl: "0.79800", tp: "0.80600", riskMoney: "100.00", rewardMoney: "300.00" }),
+  deal({ ticket: "61002", order: "71002", position: "71001", time: "2026.12.10 11:00:00", type: "sell", entry: "out", price: "0.80600", profit: "303.00", reason: "tp" }),
+];
+const sync = (over: Record<string, unknown> = {}, auth = token) =>
+  api.post("/api/connector/v1/sync", {
+    headers: { authorization: `Bearer ${auth}` },
+    data: {
+      v: 1, batchId: randomUUID(), seq: ++seq, sentAt: new Date().toISOString(), identity, terminal,
+      account: { balance: "50297.00", equity: "50312.00", profit: "15.00", margin: "40.00", freeMargin: "50272.00", marginLevel: "125780.00", credit: "0.00" },
+      positions: [{ ticket: "71009", symbol: "NZDCAD", type: "sell", volume: "0.50", priceOpen: "0.80500", time: "2026.12.20 08:00:00", priceCurrent: "0.80470", sl: "0.80700", tp: null, profit: "15.00", swap: "0.00" }],
+      orders: [], deals, history: { from: "1970.01.01 00:00:00", to: "2026.12.20 09:00:00", complete: true }, ...over,
+    },
+  });
+
+test("setup: a demo account with the connector's login and server", async () => {
+  await open(page, "/accounts/connections");
+  await page.getByRole("button", { name: "Add connection" }).click();
+  await page.getByLabel("Prop firm or broker name").fill(FIRM);
+  await page.getByLabel("Account name / plan").fill(LABEL);
+  await page.getByLabel("MT5 account number").fill(LOGIN);
+  await page.getByLabel("Exact broker server").fill(SERVER);
+  await page.getByLabel("Nominal account size (USD)").fill("50000");
+  await page.getByLabel("Prop account stage").selectOption("Free Trial");
+  await page.getByLabel("Environment", { exact: true }).selectOption("demo");
+  await page.getByRole("button", { name: "Save account" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "manual / not connected" })).toBeVisible();
+});
+
+test("A, O: unauthorized requests are refused; nothing works without a valid code or token", async () => {
+  expect((await api.post("/api/connector/v1/sync", { data: {} })).status()).toBe(401);
+  expect((await sync({}, `tax1_${"A".repeat(43)}`)).status()).toBe(401);
+  const wrong = await api.post("/api/connector/v1/pair", { data: { v: 1, code: "ABCDEFGH23", identity, terminal } });
+  expect(wrong.status()).toBe(401);
+  expect((await api.post("/api/connector/v1/pair", { data: "not json", headers: { "content-type": "text/plain" } })).status()).toBe(415);
+});
+
+test("Connect MT5: pairing code, connector pairs, owner approves the detected account, data is synchronized", async () => {
+  await open(page, "/accounts/connections");
+  await page.getByRole("button", { name: "Connect MT5" }).click();
+  await expect(page.getByRole("link", { name: "Download TradeAxisConnector.mq5" })).toHaveAttribute("href", "/connector/TradeAxisConnector.mq5");
+  await page.getByRole("button", { name: "Create pairing code" }).click();
+  const code = (await page.getByTestId("pairing-code").textContent())!.trim();
+  expect(code).toMatch(/^[A-Z2-9]{10}$/);
+
+  const paired = await api.post("/api/connector/v1/pair", { data: { v: 1, code, identity, terminal } });
+  expect(paired.status()).toBe(200);
+  token = (await paired.json()).token;
+  // Single use.
+  expect((await api.post("/api/connector/v1/pair", { data: { v: 1, code, identity, terminal } })).status()).toBe(401);
+  // Before approval: acknowledged, nothing stored.
+  expect((await sync()).status()).toBe(202);
+  expect(await count("SELECT count(*) AS n FROM app.trade_deals d JOIN app.accounts a ON a.id = d.account_id WHERE a.login = $1", [LOGIN])).toBe(0);
+
+  const pending = page.getByTestId("pending-connector");
+  await expect(pending).toContainText(`MT5 ${LOGIN} · ${SERVER}`, { timeout: 20_000 });
+  await expect(pending).toContainText(`Matches ${LABEL}`);
+  await expect(pending.getByLabel("Broker server time zone")).toHaveValue("UTC");
+  await pending.getByRole("button", { name: "Approve and start sync" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Approved." })).toBeVisible();
+
+  const accepted = await sync();
+  expect(accepted.status()).toBe(200);
+  expect(await accepted.json()).toMatchObject({ ok: true, status: "active", backfillDone: true });
+  expect(await count("SELECT count(*) AS n FROM app.trades t JOIN app.accounts a ON a.id = t.account_id WHERE a.login = $1 AND t.external_key = 'POSITION:71001'", [LOGIN])).toBe(1);
+  expect(await count("SELECT count(*) AS n FROM app.ledger_entries")).toBe(0);
+});
+
+test("the synchronized trade reaches Journal; Account Details shows Connected, MT5 floating P&L and the open position", async () => {
+  await open(page, "/accounts/connections");
+  const card = page.locator(".connection-card").filter({ hasText: LABEL });
+  await expect(card).toContainText("Connected");
+  await card.getByRole("button", { name: "Overview" }).click();
+  await expect(page.getByTestId("live-broker")).toContainText("71009");
+  await expect(page.getByTestId("live-broker")).toContainText("Synchronized");
+  await expect(page.locator(".metric").filter({ hasText: "Floating P&L" })).toContainText("15.00");
+  // The demo account's synchronized trade, in the Journal's demo scope only: 303.00 − 3.00 − 3.00 = +297.00; MT5 risk 100.00 → 2.97R.
+  await open(page, "/journal");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Trade journal");
+  await page.getByLabel("Date range", { exact: true }).selectOption("all");
+  await page.getByLabel("Journal environment").selectOption("demo");
+  const rows = page.getByRole("button", { name: /^Open journal for/ });
+  await expect(rows).toHaveCount(1);
+  await expect(page.getByRole("group", { name: /^Realized net P&L: / }).first().locator(".metric-val")).toHaveText("+$297.00");
+  await rows.first().click();
+  await expect(page.getByText("Initial risk (MT5 at entry)")).toBeVisible();
+  await expect(page.getByText("2.97R").first()).toBeVisible();
+});
+
+test("account switching and replay are refused; Disconnect revokes the token and keeps the data", async () => {
+  const switched = await sync({ identity: { ...identity, login: "7009999" } });
+  expect(switched.status()).toBe(409);
+  await open(page, "/accounts/connections");
+  const card = page.locator(".connection-card").filter({ hasText: LABEL });
+  await expect(card).toContainText("Sync failed");
+  expect((await sync()).status()).toBe(200);
+  await page.reload();
+  await card.getByRole("button", { name: "Disconnect" }).click();
+  await card.getByRole("button", { name: "Confirm disconnect" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Disconnected." })).toBeVisible();
+  expect((await sync()).status()).toBe(401);
+  await page.reload();
+  await expect(card).toContainText("Disconnected");
+  expect(await count("SELECT count(*) AS n FROM app.trades t JOIN app.accounts a ON a.id = t.account_id WHERE a.login = $1", [LOGIN])).toBe(1);
+});
+
+test("cleanup through the app: deleting the account removes its synchronized records", async () => {
+  await open(page, "/accounts");
+  await page.getByRole("button", { name: `Delete ${LABEL}` }).click();
+  const confirm = page.getByRole("alertdialog", { name: "Delete account permanently?" });
+  await confirm.getByLabel("Enter this text exactly to confirm").fill(`DELETE ${LABEL}`);
+  await confirm.getByRole("button", { name: "Delete account" }).click();
+  await expect(page.locator("#account-notice")).toContainText(`${LABEL} was deleted.`);
+  await open(page, "/prop-firms");
+  await page.getByRole("button", { name: `Delete ${FIRM}` }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete firm" }).click();
+  await page.reload();
+  for (const table of ["trades", "trade_deals", "open_positions", "pending_orders", "trading_events", "account_connections"]) {
+    expect(await count(`SELECT count(*) AS n FROM app.${table}`), table).toBe(0);
+  }
+  expect(await count("SELECT count(*) AS n FROM app.connector_devices WHERE status <> 'revoked'")).toBe(0);
+});

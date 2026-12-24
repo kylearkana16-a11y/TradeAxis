@@ -1,3 +1,4 @@
+import type { AccountSync } from "@/lib/connector/state";
 export type AccountType = "Prop Funded" | "Prop Evaluation" | "Personal Live";
 export type AccountStatus = "Active" | "Breached" | "Created";
 export type AccountEnvironment = "real" | "demo";
@@ -11,6 +12,8 @@ export interface AccountConnectionState {
   status: "never" | "current" | "delayed" | "error" | "revoked";
   /** Last synchronization that succeeded. Null until a real one has. */
   lastSuccessAt: string | null;
+  /** P2J: state derived on the server from the connector's real messages (src/lib/connector/state.ts). */
+  sync?: AccountSync;
 }
 
 export interface Account {
@@ -97,6 +100,12 @@ export interface Trade {
   /** Planned USD amounts behind the ratio. They never replace the initial risk or the actual result. */
   plannedRisk?: number | null;
   plannedReward?: number | null;
+  /**
+   * P2J: "mt5" when `initialRisk` (and the plan, when the target was known) is the money MT5 calculated to the original stop at entry.
+   * The owner's own annotation is then kept apart in `annotation` and never replaces the broker value.
+   */
+  riskSource?: "mt5";
+  annotation?: TradeRisk;
   /** Result of the source record, when the owner corrected `net`. */
   recordedNet?: number;
   /** Currency of the money fields (P2G-R). Absent: the reporting currency. A trade that could not be converted keeps its own. */

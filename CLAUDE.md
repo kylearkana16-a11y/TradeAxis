@@ -239,8 +239,8 @@ Design: docs/backend/. These rules are permanent.
 
 ## Owner Automation Requirements (P2H, P2I, P2J)
 
-Permanent owner requirements, recorded 2026-12-23 for future phases. Do not build P2J early; keep the agreed sequence and the approved design.
-Contract: docs/backend/mt5-integration.md ("Owner automation requirements").
+Permanent owner requirements, recorded 2026-12-23. P2J was built 2026-12-24 (PR #41; migration awaits owner approval; owner guide:
+docs/backend/mt5-connector-guide.md). Contract: docs/backend/mt5-integration.md ("Owner automation requirements", "P2J: implemented").
 
 1. A connected MT5 account needs no manual trade entry. P2J syncs read-only: balance, equity, floating P&L, margin, free margin, open positions,
    orders where available, closed trades and deals, entry/exit prices, timestamps, direction, volume, commission, swap, execution costs,
@@ -266,6 +266,8 @@ Contract: docs/backend/mt5-integration.md ("Owner automation requirements").
    Save Journal that writes them in one transaction and never an execution value. A sync never erases journal content.
 6. Connection safety: read-only connector; no order placement, change or close; no broker master password in Supabase; no fake Connected
    status; show the real last sync time and offline, stale and failed states.
+7. Connector (P2J): never a service-role key in the connector; device tokens hashed and revocable; owner approval before any sync; the
+   source audit in tests/unit/connector.test.ts (no trade function, one WebRequest) must never be weakened.
 
 ## Personal Authentication Rules
 

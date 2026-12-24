@@ -24,5 +24,8 @@ export const linkProblem = (code: string | undefined) =>
   code === "pkce_code_verifier_not_found" || code === "bad_code_verifier" ? "browser" : "link";
 
 /** Pages a visitor without a session may open. Everything else needs one. */
+/** P2J connector endpoints: authorized by their own pairing code or device token, never by a session (docs/backend/security.md). */
+export const isConnectorPath = (path: string) => path.startsWith("/api/connector/");
+
 export const isPublicPath = (path: string) =>
   ["/login", "/login/code", "/forgot-password", "/auth/callback", "/auth/recovery"].includes(path);

@@ -796,7 +796,43 @@ No migration: every change uses existing tables, columns, grants and RLS (`accou
 (P2I_MT5_IMPORT_COMPLETE). Release evidence: PR #37 (`49647d1`), PR #38 (`b522387`), PR #39 (`ecf6475`), each merged after 8/8 CI; no
 migration in P2I, P2I-R or P2I-R2, so the official project schema is unchanged by the import phases. Limitations stay as recorded above.
 
+## P2J: automatic MT5 synchronization, 2026-12-24
+
+**Authorized** 2026-12-24 by the owner after P2I verification. Branch `feat/p2j-mt5-automatic-sync`, PR #41. Design and as-built contract:
+`mt5-integration.md` ("P2J: implemented"); owner guide: `mt5-connector-guide.md`; schema: `database-schema.md`; security: `security.md`.
+
+**Built.** Local read-only MQL5 connector (compiled with MetaEditor: 0 errors, 0 warnings; served at `/connector/TradeAxisConnector.mq5`),
+pairing with owner approval, device tokens, `/api/connector/v1/pair` and `/sync`, transactional ingestion reusing the P2I position builder,
+open positions and pending orders, sync snapshots with MT5 floating P&L, broker balance history, normalized events, candidate resolution,
+eight connection states with the real last sync time, Connect MT5 / Sync now / Disconnect / Revoke, MT5 entry risk and planned RR
+(owner annotations kept apart), journal label "Initial risk (MT5 at entry)". No new metric formula: Overview, Accounts, Calendar,
+Analytics, Strategies and Reports read synced trades through the existing engine. Demo mode unchanged (routes 404).
+
+**Migration** `20261224200000_mt5_automatic_sync` (additive; sha256 `1c6c6d403033b1570f5ff2a42e1b0c5dca4a725cf3aa0ccb042dd0d8744e2dad`)
+**NOT applied.** Gate done: fresh protected backup of the official project, restore on a disposable local database, rehearsal with no drift,
+data preserved, 27 / 101 / 92 RLS-policy-grant counts, rollback rehearsed (`operations.md`, backup log). PR #41 must not merge before the
+migration is applied, because the code reads the new tables.
+
+**Tests.** Unit 391 (39 files; `tests/unit/connector.test.ts` 35: messages, codes, broker time, states, P2I equivalence, read-only and
+capture-privacy source audit). DB 257 (14 files; `tests/db/connector.test.ts` 14). Acceptance A–Z on synthetic fixtures with hand-computed
+values: A–U, W, X, Y in the DB tests; V (captures opt-in, one chart, never sent) in the source audit; Z by the existing desktop and mobile
+browser suites in CI, unchanged. Signed-in CI spec `tests/auth/workspace-zzzzzzz-mt5-sync.spec.ts` (connect, approve, sync, journal and
+R, account switch, disconnect, cleanup). Typecheck, lint, personal and demo production builds (separate worktree), CI 8/8 green on PR #41.
+
+**Measured** (local disposable PostgreSQL 17, synthetic data, server side, two runs): backfill of 5,000 deals into 2,500 trades
+8.9–12.8 s (5 pages); a resent 1,000-deal page 0.6–1.0 s with 3 row writes; one closed position incremental median 40–41 ms; heartbeat
+median 10–12 ms with 1 row write. Not measured (need the real terminal): connector CPU and memory, end-to-end dashboard refresh,
+screenshot overhead.
+
+**Decisions and limits.** Chart capture local-only and off by default; automatic upload not built (no session, no service role; owner
+decision needed). Rate limits in memory. Netting reversals refused as in P2I. No real MT5 acceptance yet.
+
+**Owner checklist** (after approving and applying the migration): rebuild and restart the local app; install and pair the connector on the
+ACG Free Trial 50K demo (`mt5-connector-guide.md`); approve with the broker zone; confirm Synchronizing → Connected, the existing imported
+trades are not duplicated, open positions and floating P&L match MT5, last sync time is real; close MT5 → Offline within 3 minutes;
+Disconnect works. TradeAxis places no trades.
+
 ## Exact next task
 
-P2J automatic MT5 synchronization (authorized 2026-12-24) on `feat/p2j-mt5-automatic-sync`. P2K is not started; the P2K private-file items
-are listed in deployment.md.
+P2J owner decisions: approve the P2J migration for the official project (then apply, verify per `operations.md`, merge PR #41, rebuild the
+local app) and run the real-terminal checks. P2J stays "ready for owner verification" until owner acceptance. P2K is not started.

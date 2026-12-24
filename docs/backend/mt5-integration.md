@@ -163,6 +163,51 @@ password**, which MT5 itself limits to viewing; and TradeAxis has no endpoint th
 
 Tables added then: `open_positions` and `pending_orders`, keyed by (account, ticket).
 
+### P2J: implemented (2026-12-24, migration awaiting owner approval)
+
+Built as the recommended method: a reporting Expert Advisor in the owner's own terminal posting JSON with `WebRequest` to the owner's local
+TradeAxis (`http://127.0.0.1:3000`, or any `https://` address later). No paid API, VPS, cloud bridge or broker password. Install and
+troubleshooting: `mt5-connector-guide.md`. Code: `public/connector/TradeAxisConnector.mq5` (no `#include`, no trade call, one
+`WebRequest`), `src/lib/connector/protocol.ts` (message contract and validation), `src/lib/connector/state.ts` (the eight states),
+`src/server/dal/connector.ts`, `src/app/api/connector/v1/{pair,sync}`, `src/components/accounts/{mt5-connect,live-broker}.tsx`.
+
+**MQL5 facts used** (checked in the MQL5 reference before building): `WebRequest` works only in Expert Advisors and scripts, only for URLs
+the owner lists in Tools → Options → Expert Advisors, and blocks the terminal thread, so the connector sends from a timer, never from a
+tick; entry deals carry the order's SL/TP at execution (`DEAL_SL`, `DEAL_TP`) and the deal reason (`DEAL_REASON`: client, mobile, web,
+expert, sl, tp, so, rollover, vmargin, split, corporate action); `OrderCalcProfit` is a calculation only and returns money in the account
+currency; `ACCOUNT_PROFIT` is MT5's floating P&L; `ACCOUNT_TRADE_MODE` and `ACCOUNT_MARGIN_MODE` give demo/contest/real and
+netting/hedging; `OnTradeTransaction` also fires for trades placed by hand in the terminal or on mobile; `ChartScreenShot` captures one
+chart into `MQL5\Files`.
+
+| Topic | As built |
+| --- | --- |
+| Pairing | Owner creates a code in TradeAxis (10 characters, 31-letter alphabet, 10 minutes, single use, SHA-256 hashed, at most 3 open). The connector posts it with the terminal's identity; the server returns a device token (`tax1_` + 32 random bytes, hashed at rest, shown to the connector once). The device stays **pending**, and sends heartbeats only, until the owner approves it and confirms the broker zone |
+| Account detection | Login + server (compared without case or punctuation) + currency against registered accounts, re-checked on the server at approval and on every message. No account is created and the Real/Demo classification is never changed; a different MT5 trade mode only shows a warning. One active device per account: approving a new one revokes the old |
+| Messages | `seq` (strictly increasing), `batchId` (a repeat returns the earlier ack), terminal identity and state, account figures, full open position and pending order lists, deals since the cursor. Limits: 1 MB, 1000 deals, 500 positions, 500 orders; exact decimal strings only; times as broker wall time `YYYY.MM.DD HH:MM:SS`, converted with the owner-confirmed zone |
+| Identity guard | Login, server or currency differing from the device's → 409, **Sync failed** with the reason, nothing written. The connector also stops on its own when the terminal switches accounts (one state file and token per login and server) |
+| Closed trades | Deals inserted once by ticket (`trade_deals`, `source = 'sync'`), then the P2I position builder (`reviewDeals`) rebuilds the positions touched: one trade per closed position, `POSITION:<id>`, partial closes = one trade with all deals; netting reversals (`in/out`) refused as in P2I. Deals arriving out of order or twice change nothing |
+| Open positions, orders | Full replacement per message in `open_positions` / `pending_orders` (ticket, symbol, side, volume, prices, SL/TP, MT5 profit and swap, observed time); unchanged rows are not rewritten. Never realized P&L, never in the ledger |
+| Account figures | `account_snapshots` (`source = 'sync'`): balance, equity, credit, floating P&L = `ACCOUNT_PROFIT`, margin, free margin, margin level. Written when they change, or every 15 minutes |
+| Balance history | Deposits, withdrawals, credits, charges, corrections and bonuses are stored as broker deals and listed under the account ("Broker balance operations"); never a ledger record |
+| Risk | The connector sends, per opening deal, `OrderCalcProfit` between entry price and the entry SL (and TP) for the deal volume, only when MT5 can compute it reliably (profit currency = account currency, or the deal is under 2 minutes old so today's rate is the entry rate). Trade `original_risk` = Σ over opening deals; `original_reward` likewise. A later SL/TP change never replaces them. Missing = N/A |
+| Events | `trading_events`, unique (account, event key): position opened, TP executed, SL executed, stop out (from `DEAL_REASON`), partial close, full close, connection lost/restored, sync stale. Stored only; no notification center |
+| Candidates | A synced position whose symbol, side and closing day match a historical manual trade is not linked: the owner chooses **Same trade** (the manual trade, its values, journal and strategy are kept; the synced deals are linked to it as broker evidence; audited) or **Separate trades** (a synced trade is created) |
+| Sync now | Sets a flag; the next heartbeat (at most 60 s) answers with `syncRequested`, and the connector re-sends the last 7 days |
+| Reconnect | Exponential backoff with jitter, 15 s doubling to 10 minutes; resend from the confirmed cursor minus an overlap (1 hour after an event, 7 days in a full sync) |
+
+**Latency and load (documented contract).** Heartbeat every 60 s (15–600); trade events batched 2 s, then one request; Offline after 3
+minutes without a message. Heartbeats write the device row once (sequence number, kept for replay protection) and refresh the last-seen
+time at most every 50 s; no sync run is created for a heartbeat. Measured server-side figures: `implementation-plan.md` (P2J).
+
+**Screenshots (decision recorded).** Chart capture is possible locally (`ChartScreenShot`, one chart, never the desktop) and is built as
+an opt-in, local-only option (`CaptureCharts`, off by default). Automatic **upload** is not built: the P2H-R contract issues no storage
+authorization to a client and requires a signed-in session, and the connector has neither; a runtime service-role key is forbidden. Manual
+upload stays. Owner decision needed before a capture upload endpoint is designed.
+
+**Limits.** Synthetic tests only so far; real-terminal checks are listed below. Netting reversals refused (as P2I). Positions opened before
+the backfill start are complete only if their opening deals are still in MT5's history. Risk is N/A for opening orders without SL, and for
+old deals in another profit currency. Rate limits are in-memory (one local server process).
+
 ## Owner automation requirements
 
 Recorded 2026-12-23 as permanent requirements for P2H, P2I and P2J (summary in `CLAUDE.md`). They extend Stage A and Stage B above.
@@ -244,9 +289,12 @@ A sync of an existing trade updates only broker-sourced fields and never erases 
 Supabase (the agent uses the investor password locally, and the server holds only the hashed connection token). Connected is shown only after a
 real successful sync. The page shows the actual last synchronization time and the offline, stale and failed states.
 
-## To verify before building
+## To verify at the owner's first real test (ACG Free Trial 50K demo, no trades placed by TradeAxis)
 
-- That ACG and each broker allow chart screenshots from the agent, and which timeframe the chart shows at entry and exit.
+- That ACG allows the connector and `WebRequest` to `http://127.0.0.1:3000` (or `http://localhost:3000`).
+- The broker zone the connector suggests against the ACG server clock.
+- Backfill of the existing history equals the imported P2I trades (same keys, no duplicates).
+- Connector CPU and memory in the terminal; chart capture on ACG charts, if the owner enables it.
 
 - A real history report from each broker used, with private values removed. P2I-R verified the layout on one broker (ACG demo, 2026-12-24).
 - How each broker's server time relates to UTC and daylight saving.

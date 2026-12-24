@@ -40,6 +40,8 @@ const TRADE = {
   plannedRr: true,
   plannedRisk: true,
   plannedReward: true,
+  originalRisk: true,
+  originalReward: true,
   strategyId: true,
   importBatchId: true,
 } as const satisfies Prisma.TradeSelect;
@@ -107,12 +109,28 @@ export function toTrade(row: TradeRow): Trade {
     commission: optionalMoney(row.commission),
     swap: optionalMoney(row.swap),
     otherFees: optionalMoney(row.fees),
+    ...riskOf(row),
+    source: tradeSource(row),
+  };
+}
+
+/**
+ * P2J: MT5's own money to the original stop (and target) at entry comes first; the owner's annotation applies only where MT5 recorded
+ * none, and is kept beside it. Planned RR from MT5 = reward ÷ risk to the original target and stop; never from the actual result.
+ */
+function riskOf(row: TradeRow): Pick<Trade, "initialRisk" | "plannedRr" | "plannedRisk" | "plannedReward" | "riskSource" | "annotation"> {
+  const own = {
     initialRisk: row.initialRisk === null ? null : money(row.initialRisk),
     plannedRr: row.plannedRr === null ? null : Number(row.plannedRr.toString()),
     plannedRisk: row.plannedRisk === null ? null : money(row.plannedRisk),
     plannedReward: row.plannedReward === null ? null : money(row.plannedReward),
-    source: tradeSource(row),
   };
+  if (row.originalRisk === null) return own;
+  const risk = money(row.originalRisk);
+  const reward = row.originalReward === null ? null : money(row.originalReward);
+  return reward === null
+    ? { ...own, initialRisk: risk, riskSource: "mt5", annotation: own }
+    : { initialRisk: risk, plannedRisk: risk, plannedReward: reward, plannedRr: Math.round((reward / risk) * 100) / 100, riskSource: "mt5", annotation: own };
 }
 
 export const toStrategy = (row: StrategyRow): Strategy => {

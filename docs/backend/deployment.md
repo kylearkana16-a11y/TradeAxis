@@ -20,6 +20,9 @@ TradeAxis launches as a **public multi-user application on Vercel**.
   (`CLAUDE.md`, "Personal Authentication Rules").
 - Keep the official Supabase project `srrkstlurqsajqsikcwm` and the owner's Gmail SMTP credentials.
 - Do not deploy, create a Vercel project or open registration ahead of P2L.
+- P2J's connector posts to the owner's local TradeAxis (`http://127.0.0.1:3000`). A deployed app would need `https://` only, a shared
+  rate-limit store instead of in-memory buckets, and the connector's `ServerUrl` changed; the optional VPS plan (a terminal running
+  24/7) stays optional and unpurchased.
 
 ## P2K: public readiness (built and tested, not deployed)
 
