@@ -51,10 +51,20 @@ or 90 days without any sync (idle expiry).
 One MT5 terminal is signed in to one account at a time. To keep several accounts live together, run one terminal per account.
 
 - **Connect existing terminals:** sign each terminal in to its account, then **Add MT5 account → Select all eligible → Authorize**.
-- **Set up another MT5 terminal** (button in **Add MT5 account**): install MT5 again from your broker's official installer and choose a
-  **new installation folder** (for example `C:\Program Files\MetaTrader 5 - FTMO`). Each folder is a separate terminal with its own data.
-  Start it, sign in through MT5's own login window, then come back and click **Scan again**. The connector never copies, moves or reads
-  login files, never edits the registry and never changes an existing installation.
+- **Set up another MT5 terminal** (button in **Add MT5 account**) is a guided setup in three steps (`terminals.py`, final P2J-R):
+  1. **Create the terminal**: pick an installed MT5 and a name (default "Account 2"). The connector copies that installation's *program
+     files only* (allow-list: `terminal64.exe`, `MetaEditor64.exe`, `metatester64.exe`, `Terminal.ico`, `Sounds\`) into
+     `%LOCALAPPDATA%\TradeAxis Connector\Terminals\<name>`. `Config`, `Profiles`, `Bases`, `MQL5`, logs and every AppData data folder are
+     never copied, so no saved login, server list, chart or setting crosses over. An existing folder is never overwritten; a failed copy
+     leaves nothing behind. No administrator rights.
+  2. **Start it and sign in**: the copy is started in MT5's portable mode (`/portable`), so all of its data stays in its own folder.
+     Start-menu and desktop shortcuts "MetaTrader 5 - <name> (TradeAxis)" keep `/portable`: always reopen it with them. You sign in to the
+     other account in MT5's own login window; the connector never asks for or sees the password.
+  3. **Connect it**: the window watches that terminal, shows the account it is signed in to, and **Connect this account** opens the usual
+     browser approval.
+  Only terminals created here are ever started by the connector (a worker still only attaches to a running terminal). Terminals created
+  here are detected even when closed. Remove one by deleting its folder and its two shortcuts. The broker's own installer into a new
+  folder remains available ("Use the broker's installer instead").
 - Each authorized account has its own worker process, its own sequence, cursor, heartbeat, retry and status. If one terminal closes or
   crashes, only that account goes Offline; the others keep syncing, and it catches up when the terminal is back.
 - If you switch a terminal to another account, the connector stops reporting the old one (Offline / account switched) and never sends the
@@ -126,6 +136,18 @@ account interval (5–30 s, default 10), low-resource mode (10 s / 30 s), automa
 - The app opens no listening port. It talks only to the configured TradeAxis URL; HTTPS is required for any non-local host.
 - Sign-in return path: only `/connector/authorize?…` is accepted as `next` (no open redirect).
 - Logs redact tokens and verifiers.
+- Installer integrity (verified 2026-12-24): the published `TradeAxisConnectorSetup.exe` and the copy the owner downloaded have the same
+  SHA-256 as `TradeAxisConnectorSetup.exe.sha256`, and the installed `TradeAxisConnector.exe` is byte-identical to the build output.
+  Check a download with PowerShell: `Get-FileHash .\TradeAxisConnectorSetup.exe -Algorithm SHA256` and compare with the `.sha256` file
+  served next to it. The hash only proves the file matches what this TradeAxis serves; it does not prove who built it.
+- Unsigned application, what it means: Windows shows "Unknown publisher" and SmartScreen warns; Windows cannot tell a tampered copy from
+  the original by itself; antivirus may be more suspicious of a PyInstaller app. Mitigations today: per-user install (no admin), download
+  only from your own TradeAxis, compare the SHA-256.
+- Required before any automatic or remote update (not built; needs owner approval and a purchase): an Authenticode code-signing
+  certificate (OV or EV) used for both the app and the installer, with RFC 3161 timestamping; an update manifest served over HTTPS that
+  names version, size and SHA-256, itself signed with a key held outside the TradeAxis server; the connector verifies the manifest
+  signature, the file hash and the Authenticode publisher before running an installer, never downgrades, and never updates silently
+  without the owner's consent; reproducible builds from a tagged commit in CI with the hash published in the release notes.
 - Residual risks: the installer is unsigned and has no automatic updater (a new version is installed over the old one with the same
   installer; settings and tokens are kept). Anyone with the Windows user session can read the account data the connector shows and
   use its tokens, as with any signed-in desktop app; revoke from TradeAxis if the PC is lost.
@@ -156,13 +178,16 @@ and copies `TradeAxisConnectorSetup.exe` plus its `.sha256` to `public/connector
 
 ## Limitations and pending
 
-- Real multi-terminal acceptance is pending: only one real terminal (ACG Free Trial 50K demo) was available; 2–4 terminals were tested
-  with synthetic terminals only.
+- Real multi-terminal acceptance is pending: only one real account (ACG Free Trial 50K demo) exists. The guided setup was run for real
+  (portable copy of the installed MT5 created, started, detected, closed; the existing installation and its data unchanged), but signing a
+  second terminal in needs a second account from the owner. Simultaneous 2–4 terminals and one-terminal failure were tested with synthetic
+  terminals only (`test_terminals_are_independent`).
 - Automatic chart screenshots are not built (P2J-R1, needs a separate design approval for upload credentials). The setting is shown and
   locked off. Manual journal images are unchanged.
 - Original SL/TP comes from the opening order. Trades whose stop was set after entry have no original risk: Realized R = N/A (true for
   all 38 trades of the ACG test account).
-- Pause shows as Offline/Stale on the web (the server has no paused state).
+- Pause shows as Offline on the web after 3 minutes (the server has no paused state). A separate Paused state needs a migration (a
+  device column or a new event kind) and so the owner's approval; see implementation-plan "P2J-R final reconciliation".
 - A newly detected account needs a browser approval; there is no silent add.
 - Device grouping is local: the web revokes per account; "Disconnect this PC…" in the connector revokes all of its accounts.
 - Unsigned installer, no auto-update, Windows only.

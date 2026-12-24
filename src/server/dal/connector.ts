@@ -350,6 +350,7 @@ export interface RebuildCounts {
   invalid: number;
   candidates: number;
   conflicts: number;
+  /** Positions closed by a trade after the rebuild: created now, or recorded earlier by an import or a sync. */
   closedKeys: string[];
 }
 
@@ -403,6 +404,8 @@ async function rebuild(
     if (p.status === "duplicate") {
       const recorded = byKey.get(p.key);
       if (!recorded) continue;
+      // A recorded trade means the position is closed: a deal stored now (one a file import could not keep) is its full close, not a partial.
+      counts.closedKeys.push(p.key);
       // Only empty broker fields are filled. A recorded value is never replaced, and a difference is reported.
       const fill: Prisma.TradeUpdateInput = {};
       if (recorded.originalRisk === null && planned(p, "risk")) fill.originalRisk = planned(p, "risk");
