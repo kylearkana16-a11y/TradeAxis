@@ -184,6 +184,71 @@ test("the synchronized trade reaches Journal; Account Details shows Connected, M
   await expect(page.getByText("2.97R").first()).toBeVisible();
 });
 
+/*
+ * P2J-R live MT5 data UI: a richer connector picture (several symbols with their own price precision, a profit, a loss and a flat
+ * position, pending orders and broker balance operations), sent as two messages a few seconds apart. The second changes only prices, so
+ * the account snapshot is not rewritten (floating-only changes are stored at most every 30 s) while the position rows are: the account's
+ * floating P&L and the positions' total then legitimately differ, each with its own time.
+ */
+const LIVE_SHOTS = "artifacts/acceptance/p2j-r-live-mt5";
+const livePosition = (o: Record<string, unknown>) => ({ sl: null, tp: null, swap: "0.00", ...o });
+const livePositions = (moved: boolean) => [
+  livePosition({ ticket: "71009", symbol: "NZDCAD", type: "sell", volume: "0.50", priceOpen: "0.80500", time: "2026.12.20 08:00:00", priceCurrent: moved ? "0.80430" : "0.80470", sl: "0.80700", profit: moved ? "25.00" : "15.00" }),
+  livePosition({ ticket: "71010", symbol: "XAUUSD", type: "buy", volume: "0.10", priceOpen: "2650.50", time: "2026.12.20 08:05:00", priceCurrent: moved ? "2648.20" : "2649.10", sl: "2640.00", tp: "2680.00", profit: moved ? "-23.00" : "-14.00", swap: "-1.20" }),
+  livePosition({ ticket: "71011", symbol: "USDJPY", type: "sell", volume: "1.25", priceOpen: "156.420", time: "2026.12.20 08:10:00", priceCurrent: "156.420", profit: "0.00" }),
+  livePosition({ ticket: "71012", symbol: "EURUSD", type: "buy", volume: "2.00", priceOpen: "1.04210", time: "2026.12.20 08:15:00", priceCurrent: moved ? "1.04105" : "1.04150", sl: "1.04000", profit: moved ? "-210.00" : "-120.00" }),
+];
+const liveOrders = [
+  { ticket: "81001", symbol: "XAUUSD", type: "buy_limit", volume: "0.20", price: "2635.00", stopLimit: null, sl: "2625.00", tp: "2670.00", state: "placed", time: "2026.12.20 08:20:00", expiration: null },
+  { ticket: "81002", symbol: "EURUSD", type: "sell_stop", volume: "1.00", price: "1.03900", stopLimit: null, sl: null, tp: null, state: "placed", time: "2026.12.20 08:25:00", expiration: "2026.12.31 23:00:00" },
+];
+const balanceDeal = (o: Record<string, unknown>) => ({
+  order: null, position: null, entry: null, symbol: null, volume: "0.00", price: "0.00", commission: "0.00", swap: "0.00", fee: "0.00", sl: null, tp: null,
+  reason: null, riskMoney: null, rewardMoney: null, ...o,
+});
+const liveDeals = [
+  ...deals,
+  balanceDeal({ ticket: "60001", time: "2026.12.01 08:00:00", type: "balance", profit: "50000.00" }),
+  balanceDeal({ ticket: "60002", time: "2026.12.15 08:00:00", type: "credit", profit: "0.00" }),
+];
+// Account floating P&L as MT5 reports it with the first picture: 15.00 − 14.00 + 0.00 − 120.00 = −119.00 (swap is not in position profit).
+const liveAccount = { balance: "50297.00", equity: "50178.00", profit: "-119.00", margin: "1520.40", freeMargin: "48657.60", marginLevel: "3300.31", credit: "0.00" };
+const liveAccountMoved = { ...liveAccount, equity: "50089.00", profit: "-208.00", freeMargin: "48568.60", marginLevel: "3294.46" };
+
+async function liveSection(theme: "dark" | "light", width: number, height: number) {
+  await page.setViewportSize({ width, height });
+  await page.evaluate((m) => {
+    if (m === "light") localStorage.setItem("tradeaxis.theme", "light");
+    else localStorage.removeItem("tradeaxis.theme");
+  }, theme);
+  await page.reload();
+  const section = page.getByTestId("live-broker");
+  await expect(section).toBeVisible({ timeout: 20_000 });
+  await section.scrollIntoViewIfNeeded();
+  return section;
+}
+
+async function liveShots(phase: string) {
+  mkdirSync(LIVE_SHOTS, { recursive: true });
+  for (const [name, width, height] of [["desktop", 1440, 900], ["tablet", 820, 1180], ["mobile", 390, 844]] as const) {
+    for (const theme of ["dark", "light"] as const) {
+      const section = await liveSection(theme, width, height);
+      await section.screenshot({ path: `${LIVE_SHOTS}/${phase}-${name}-${theme}.png`, animations: "disabled" });
+    }
+  }
+  await page.evaluate(() => localStorage.removeItem("tradeaxis.theme"));
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
+
+test("P2J-R live MT5 data: section screenshots with positions, pending orders and balance operations", async () => {
+  expect((await sync({ account: liveAccount, positions: livePositions(false), orders: liveOrders, deals: liveDeals })).status()).toBe(200);
+  expect((await sync({ account: liveAccountMoved, positions: livePositions(true), orders: liveOrders, deals: liveDeals })).status()).toBe(200);
+  await open(page, "/accounts/connections");
+  await page.locator(".connection-card").filter({ hasText: LABEL }).getByRole("button", { name: "Overview" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(LABEL);
+  await liveShots("before");
+});
+
 test("account switching and replay are refused; Disconnect revokes the token and keeps the data", async () => {
   const switched = await sync({ identity: { ...identity, login: "7009999" } });
   expect(switched.status()).toBe(409);
