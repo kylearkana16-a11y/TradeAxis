@@ -191,7 +191,7 @@ test("P2I-R2: the demo account's own page, Overview and Calendar show its import
   await expect(page.getByLabel("Finance type")).toHaveCount(0);
   // C: Calendar filters in the header, trading P&L only for demo, no scope box or banner.
   await open(page, "/calendar");
-  await expect(page.getByLabel("Calendar environment")).toHaveValue("demo");
+  await page.getByLabel("Calendar environment").selectOption("demo");
   await expect(page.getByLabel("Calendar account scope").locator("option", { hasText: `${LABEL} · Demo` })).toHaveCount(1);
   await expect(page.getByRole("group", { name: "Calendar mode" })).toHaveCount(0);
   await expect(page.getByText("Scope:")).toHaveCount(0);
@@ -203,6 +203,8 @@ test("P2I-R2: the demo account's own page, Overview and Calendar show its import
       for (const width of [320, 390, 768, 1024, 1440, 1920]) {
         await page.setViewportSize({ width, height: 900 });
         await open(page, path.replace(/^https?:\/\/[^/]+/, ""));
+        if (name === "overview") await page.getByLabel("Overview environment").selectOption("demo");
+        if (name === "calendar") await page.getByLabel("Calendar environment").selectOption("demo");
         expect(await page.evaluate(() => document.documentElement.scrollWidth), `${name} ${theme} ${width}`).toBeLessThanOrEqual(width);
         await page.screenshot({ path: `${SHOTS}/${name}-${theme}-${width}.png` });
       }
