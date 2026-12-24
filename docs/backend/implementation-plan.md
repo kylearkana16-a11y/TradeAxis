@@ -738,7 +738,16 @@ manual tests of their own; the acceptance evidence below is the automated accept
   (`9b9919e`); the 1,000-position fixture reused XAUUSD Buy on the day of test S's manual trade, so 37 positions were correctly flagged
   as possible matches (`6953f6c`, own symbol); Journal heading is "Trade journal" (`3e052b1`). No migration; official project read-only.
 
+## P2I-R: native MT5 report import, 2026-12-24
+
+- **Why:** owner verification found MT5 saves history as HTML and Excel only; P2I accepted CSV only.
+- **Built:** `src/lib/mt5-report.ts` (HTML, `.xlsx`, XML Spreadsheet readers; report checks; deal-to-position matching), wired into the
+  P2I DAL, action and page. No migration, no new dependency. Contract and evidence: `mt5-integration.md` "P2I-R"; security: `security.md`.
+- **Evidence:** the owner's real ACG demo HTML and XLSX reports were inspected first and read privately (28 positions, net −220.51 = the
+  report's total); they are not in the repository. Tests: unit `tests/unit/mt5-report.test.ts`, DB `tests/db/imports.test.ts` "P2I-R",
+  signed-in `tests/auth/workspace-zzzzzz-mt5-report.spec.ts`, synthetic files from `tests/unit/mt5-report-fixture.ts`.
+
 ## Exact next task
 
-Owner verification of P2I with a real MT5 demo export (optional, never committed). P2J and P2K are not started; the P2K private-file items
+Owner verification of P2I and P2I-R with real MT5 demo reports (HTML or XLSX, uploaded as saved; never committed). P2J and P2K are not started; the P2K private-file items
 are listed in deployment.md.

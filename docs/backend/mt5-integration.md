@@ -82,6 +82,52 @@ only. Outcomes use the existing check set: `imported`, `duplicate`, `invalid`, `
 need the opening deal in the same file; `MT5/NewYork+7` assumes the broker follows US daylight-saving dates; import history shows the 50
 newest batches.
 
+### P2I-R: native MT5 reports (2026-12-24)
+
+Owner verification found that MT5 saves its history report as HTML and Excel only, while P2I read CSV only. P2I-R reads the report files
+**as MT5 saves them** (History tab → right-click → Report → HTML, or Open XML, which MT5 saves as `.xlsx`); no manual conversion. Code:
+`src/lib/mt5-report.ts` (shared, pure, no dependency), feeding the unchanged P2I review, duplicate check and confirmation.
+
+**Samples inspected first.** Two real reports of the owner's ACG demo account (HTML and XLSX, saved by MT5 on 2026-12-24) and MT5's own
+`ReportHistory.htm` template were read before any parser was written; they are **never committed** (private data, public repository). Tests
+use synthetic files with the same layout (`tests/unit/mt5-report-fixture.ts`). On the real files both formats gave 28 closed positions,
+total net −220.51, equal to the report's own "Total Net Profit".
+
+| Topic | Observed in the real reports → as built |
+| --- | --- |
+| Encoding | HTML: UTF-16 LE with BOM. XLSX: a zip whose XML parts are UTF-16 LE with BOM. Both decoded; UTF-8 also accepted |
+| Layout | Header lines `Name:`, `Account:` (`<login> (<currency>, <server>, <demo/real>, <Hedge/Netting>)`), `Company:`, `Date:`; then sections titled **Positions**, **Orders**, **Deals**, then summary and Results. Each section = title row, column-name row, data rows; a table ends at an empty row, a section title or the totals row (first cell empty) |
+| Positions columns | `Time, Position, Symbol, Type, Volume, Price, S / L, T / P, Time, Price, Commission, Swap, Profit` (open, then close time/price) |
+| Deals columns | `Time, Deal, Symbol, Type, Direction, Volume, Price, Order, Commission, Fee, Swap, Profit, Balance, Comment`. **No position column.** HTML also has a hidden `Cost` column; hidden cells (`class="hidden"`) are skipped on every row, as a browser shows them |
+| Numbers | HTML writes thousands with a space (`50 000.00`); XLSX stores numbers as exact text in `<v>` (`0.93610`), times and volumes as strings. Both read exactly (10^-8 integers) |
+| Checked exactly | Title `Trade History Report`, the Account line, both column lists. Anything else (another language, a Strategy Tester report, a missing section) is refused with the reason; MT5 must be in English when saving |
+| Account | Hedging accounts only; a netting report, or one that does not say, is refused. The report's login, server (compared without case/punctuation) and currency must equal the destination account's, else nothing is imported |
+| Settings | Only the broker server time zone (the report does not state it). Date order and decimal mark are fixed by the format |
+
+**Deal → position.** An opening deal belongs to the position whose id equals its order ticket (MT5 gives a position the ticket of its opening
+order; true for every position in the samples). A closing deal (`out`, `out by`) is assigned to a row of the Positions table: same symbol,
+opposite type, time within the position's open-close interval, and per position Σ volume = position volume, latest deal time = close time, and
+(when its opening deals are in the file) Σ profit, commission and swap = the row's values to the cent. Identical closing deals (same symbol,
+side, second, volume, price and amounts) are one group, so assignments differing only by swapping them count once. Exactly one solution →
+used; none or several → every position in that overlapping group is **invalid** with the reason; search limited to 200,000 steps. Matched
+deals are cross-checked with the Positions row (opening time, opening and closing price within one unit of the printed digit). Trade values
+then come from the deals exactly as in P2I (`POSITION:<id>`, partial closes = one trade with all deals, weighted prices, fee included).
+
+**Identical closes.** When two positions close in the same second with identical deals (15 of 28 closing deals in the real sample), the trade
+values are exact either way, but the report does not say which ticket belongs to which position: those deals are not stored in
+`trade_deals` (the preview says so), all others are. A position is never imported twice because its key decides.
+
+**Open XML `.xml`.** MT5's "Open XML" saves `.xlsx`. A `.xml` file is read only if it is an XML Spreadsheet 2003 workbook holding the
+same report layout (verified with synthetic files only; no real `.xml` report exists to inspect). Anything else is refused.
+
+**Formats and limits.** `mt5-report-html-v1`, `mt5-report-xlsx-v1`, `mt5-report-xml-v1` in `import_batches.format`; the batch mapping
+stores the report's login, server, currency, mode, company and date, never the holder's name. Reports up to 10 MB, 5,000 rows per table;
+CSV unchanged (1 MB). Cross-format duplicates: the same position from CSV, HTML, XLSX or XML has the same key and is added once (DB and
+signed-in tests). No migration.
+
+**Limits.** Netting accounts; reports in another language; positions opened before the report period are "Incomplete" (P2I rule); a
+partial close of a position still open at the end of the report is listed as still open.
+
 ## Stage B: automated synchronization
 
 | Method | Assessment |
@@ -193,7 +239,7 @@ real successful sync. The page shows the actual last synchronization time and th
 
 - That ACG and each broker allow chart screenshots from the agent, and which timeframe the chart shows at entry and exit.
 
-- A real history report from each broker used, with private values removed. The report layout described here is from general MT5 knowledge.
+- A real history report from each broker used, with private values removed. P2I-R verified the layout on one broker (ACG demo, 2026-12-24).
 - How each broker's server time relates to UTC and daylight saving.
 - That each prop firm allows a reporting Expert Advisor and gives an investor password.
 - That an Expert Advisor may use `WebRequest` while signed in with the investor password.

@@ -157,6 +157,21 @@ Only the Supabase URL and publishable key may use `NEXT_PUBLIC_`. The secret key
   safe. The audit line holds counts only, no amounts or tickets. Raw cells stay in `import_rows` (private, RLS), never in logs. Imported files
   are not stored in Storage.
 
+## Native MT5 report import (P2I-R)
+
+- The browser sends the report's own bytes (base64, at most 10 MB decoded; Server Action body limit 15 MB); the server checks the type from
+  the content (zip signature for `.xlsx`, a table for HTML, the Office spreadsheet namespace for `.xml`), reads it again and recomputes every
+  value. The extension alone is never trusted.
+- Files are read as text only. No HTML is rendered: script, style, iframe, object and comment content is dropped before reading cells,
+  markup inside a cell is removed, images and links are never loaded. Formulas are never evaluated (only cached values are read); a workbook
+  with `vbaProject.bin` or any `.bin` part is refused; encrypted workbooks are refused.
+- XML: a `<!DOCTYPE` or `<!ENTITY` declaration is refused, so no entity is expanded (no XXE, no billion laughs); only character references and
+  the five standard entities are decoded.
+- Zip: own reader over the central directory (no new dependency) with the platform `DecompressionStream`; at most 1,000 parts; only the
+  needed parts are unpacked; each part is limited to 64 MB and to its declared size while unpacking (a part that grows past it is stopped),
+  96 MB in total; zip64 refused. At most 60,000 grid rows and 256 columns are read.
+- A report is imported only into the account with the same login, server and currency. The account holder's name is not stored.
+
 ## Private file storage
 
 Built in P2H and hardened in P2H-R (migration `20261224100000_private_file_storage`, revised, sha256 `d70ead9e…5d92`; owner-approved and **applied to the

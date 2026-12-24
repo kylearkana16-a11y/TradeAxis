@@ -205,7 +205,8 @@ Design: docs/backend/. These rules are permanent.
 9. Preserve precision: exact decimal storage, no floating-point columns (docs/backend/financial-precision.md).
 10. Imports and transactions are idempotent through database constraints, not only through a preview. P2I MT5 CSV import: deal table,
     per-file column map, no layout claimed as verified; preview writes nothing; confirmation re-parses on the server and must match the
-    reviewed digest (docs/backend/mt5-integration.md "P2I").
+    reviewed digest (docs/backend/mt5-integration.md "P2I"). P2I-R: native MT5 HTML/XLSX reports read as saved (layout checked
+    exactly, deals matched to positions only when unique, report only into its own login/server); real samples are never committed.
 11. Keep an audit history of corrections, imports and deletions.
 12. Files stay private (P2H, hardened in P2H-R; docs/backend/security.md "Private file storage"): one private bucket `workspace-files`,
     random server-generated keys `{workspace}/{purpose}/{uuid}` never sent to the browser, Storage policies through

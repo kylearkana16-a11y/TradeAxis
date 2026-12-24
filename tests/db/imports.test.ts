@@ -5,6 +5,7 @@ import { firmKey, parseAccountFields, toAccount } from "@/lib/accounts/account-i
 import { realizedR, summarizeR } from "@/lib/finance/r-multiple";
 import { accountsInScope, forAccounts } from "@/lib/finance/scope";
 import { suggestDealMapping, type Mt5Options } from "@/lib/mt5-import";
+import { reportCsv, reportHtml, reportSpreadsheetMl, reportXlsx, standardReport } from "../unit/mt5-report-fixture";
 
 /*
  * P2I database tests: the real import code as the restricted app role, under row level security, on a disposable database created by
@@ -69,7 +70,11 @@ function position(n: number, o: { day?: string; profit?: string; symbol?: string
     { ...base, Time: `${day} 10:30:00`, Deal: String(1001 + 2 * n), Order: String(5001 + 2 * n), Type: side === "buy" ? "sell" : "buy", Direction: "out", Volume: "0.50", Price: "2655.62", Fee: "-0.25", Swap: "-1.10", Profit: o.profit ?? "275.00" },
   ];
 }
-const input = (accountId: string, text: string, fileName = "deals.csv"): ImportInput => ({ accountId, fileName, text, mapping, options });
+const input = (accountId: string, text: string, fileName = "deals.csv"): ImportInput => ({ accountId, fileName, format: "csv", text, bytes: null, mapping, options });
+/** P2I-R: a native report as the action passes it on (the file's bytes; only the time zone is chosen). */
+const reportInput = (accountId: string, format: "html" | "xlsx" | "xml", file: Buffer): ImportInput => ({
+  accountId, fileName: `ReportHistory.${format}`, format, text: "", bytes: new Uint8Array(file), mapping, options: { ...options, headerLine: 1 },
+});
 
 /** Preview then confirm, the way the page does it. */
 async function importFile(viewer: Viewer, data: ImportInput, decisions: Record<string, "import" | "keep"> = {}) {
@@ -287,3 +292,71 @@ async function accountRecord(viewer: Viewer, id: string) {
   const { accounts: list } = await accounts.listAccountData(viewer);
   return list.find((a) => a.id === id)!;
 }
+
+describe("P2I-R native MT5 reports", () => {
+  const REPORT = standardReport("7001234", "Synthetic-Live");
+  const FILES = { html: reportHtml(REPORT), xlsx: reportXlsx(REPORT), xml: reportSpreadsheetMl(REPORT) };
+  const keys = async (workspace: string) =>
+    (await admin.query("SELECT external_key AS key, recorded_net::text AS net, lots::text AS lots, exit_price::text AS exit FROM app.trades WHERE workspace_id = $1 ORDER BY external_key", [workspace])).rows;
+
+  test("an HTML report saves its closed positions; XLSX, XML and CSV of the same deals then add nothing", async () => {
+    const { viewer, workspace } = await newUser();
+    const account = await addAccount(viewer, { login: "7001234", server: "Synthetic-Live" });
+    const { preview, result } = await importFile(viewer, reportInput(account.id, "html", FILES.html));
+    expect(preview.report).toMatchObject({ login: "7001234", server: "Synthetic-Live", currency: "USD", mode: "Hedge" });
+    expect(result.counts).toMatchObject({ imported: 4, duplicate: 0, open: 1, balance: 1, deals: 7 });
+    expect(await keys(workspace)).toEqual([
+      { key: "POSITION:9001", net: "266.65", lots: "0.50000000", exit: "2655.62000000" },
+      { key: "POSITION:9002", net: "135.50", lots: "1.00000000", exit: "1.04860000" },
+      { key: "POSITION:9003", net: "-10.00", lots: "0.10000000", exit: "1.26900000" },
+      { key: "POSITION:9004", net: "-10.00", lots: "0.10000000", exit: "1.26900000" },
+    ]);
+    // The two identical closing deals keep no link; every other deal is stored once, with its position.
+    const deals = (await admin.query("SELECT deal_ticket AS d, position_ticket AS p FROM app.trade_deals WHERE workspace_id = $1 ORDER BY deal_ticket", [workspace])).rows;
+    expect(deals.map((d) => `${d.d}:${d.p}`)).toEqual(["1002:9001", "1003:9001", "1004:9002", "1005:9002", "1006:9002", "1007:9003", "1008:9004"]);
+    const [batch] = (await admin.query("SELECT format, mapping FROM app.import_batches WHERE workspace_id = $1", [workspace])).rows;
+    expect(batch.format).toBe("mt5-report-html-v1");
+    expect(batch.mapping.report).toMatchObject({ login: "7001234", server: "Synthetic-Live" });
+    expect(JSON.stringify(batch.mapping)).not.toContain("Synthetic Trader");
+
+    for (const format of ["xlsx", "xml"] as const) {
+      const again = await importFile(viewer, reportInput(account.id, format, FILES[format]));
+      expect(again.result.counts, format).toMatchObject({ imported: 0, duplicate: 4 });
+    }
+    const csvAgain = await importFile(viewer, input(account.id, reportCsv(REPORT)));
+    expect(csvAgain.result.counts).toMatchObject({ imported: 0, duplicate: 4 });
+    expect(await count("trades", workspace)).toBe(4);
+    expect(await count("trade_deals", workspace)).toBe(7);
+    expect(await count("ledger_entries", workspace)).toBe(0);
+  });
+
+  test("CSV first, then the reports: every position is already recorded", async () => {
+    const { viewer, workspace } = await newUser();
+    const account = await addAccount(viewer, { login: "7001234", server: "Synthetic-Live" });
+    expect((await importFile(viewer, input(account.id, reportCsv(REPORT)))).result.counts).toMatchObject({ imported: 4, deals: 9 });
+    for (const format of ["html", "xlsx", "xml"] as const) {
+      const again = await importFile(viewer, reportInput(account.id, format, FILES[format]));
+      expect(again.preview.review.counts, format).toMatchObject({ new: 0, duplicate: 4 });
+    }
+    expect(await count("trades", workspace)).toBe(4);
+  });
+
+  test("a report of another MT5 login, server or currency is refused and nothing is written", async () => {
+    const { viewer, workspace } = await newUser();
+    const other = await addAccount(viewer, { login: "7009999", server: "Synthetic-Live" });
+    await expect(imports.previewImport(viewer, reportInput(other.id, "html", FILES.html))).rejects.toThrow(/login 7001234/);
+    const server = await addAccount(viewer, { login: "7001234", server: "Another-Server" });
+    await expect(imports.previewImport(viewer, reportInput(server.id, "xlsx", FILES.xlsx))).rejects.toThrow(/server Synthetic-Live/);
+    expect(await count("import_batches", workspace)).toBe(0);
+    expect(await count("trades", workspace)).toBe(0);
+  });
+
+  test("a damaged workbook is refused on the server even if the browser accepted it", async () => {
+    const { viewer } = await newUser();
+    const account = await addAccount(viewer, { login: "7001234", server: "Synthetic-Live" });
+    const broken = Buffer.from(FILES.xlsx);
+    broken.fill(0, 200, 400);
+    await expect(imports.previewImport(viewer, reportInput(account.id, "xlsx", broken))).rejects.toThrow(/damaged|missing/);
+    await expect(imports.previewImport(viewer, reportInput(account.id, "html", FILES.xlsx))).rejects.toThrow(/packed workbook/);
+  });
+});
