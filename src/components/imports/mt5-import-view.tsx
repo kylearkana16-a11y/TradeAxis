@@ -48,9 +48,10 @@ const STATUS: Record<Position["status"], { label: string; tone: "received" | "ne
 };
 const LINE_LABEL: Partial<Record<Line["outcome"], string>> = { invalid: "Invalid", balance: "Balance operation", canceled: "Canceled", duplicate: "Repeated" };
 const VISIBLE = 100;
+// Browsers list canonical zones only; Chrome omits plain UTC, which some broker servers use, so it is always offered first.
 const ZONES = (() => {
   try {
-    return Intl.supportedValuesOf("timeZone");
+    return ["UTC", ...Intl.supportedValuesOf("timeZone").filter((z) => z !== "UTC")];
   } catch {
     return ["UTC"];
   }
