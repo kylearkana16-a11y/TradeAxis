@@ -46,7 +46,7 @@ typed, so each action first checks its shape.
 | `workspace-store.ts` imports the fixtures directly and merges them into every workspace | Fixtures move behind a demo source, loaded only in demo mode |
 | `accountEdits`, `archived`, `deletedAccounts`, `cashEdits`, `deletedCash` are overlays on the fixtures | Real mode does not need them: rows are edited or deleted directly |
 | `DEMO_TODAY` is used in 19 files besides `dates.ts` | "Today" becomes a value supplied by the source: frozen in demo, the current Asia/Manila day in real mode |
-| Images, receipts, certificates and photos are data URLs, and `isImageData` / `isEvidenceData` accept only those | Records carry a file id; a signed URL is requested on display. These checks need a second accepted form |
+| Images, receipts, certificates and photos are data URLs, and `isImageData` / `isEvidenceData` accept only those | Done in P2H: personal records carry `fileId`; `PrivateImage`/`EvidenceImage` request a 5-minute signed URL on display (`src/state/files.ts`). Demo mode keeps data URLs |
 | Imported trades use the ticket as `id`, which pages show and put in addresses | Rows use UUIDs. The shown reference stays the ticket, through one display helper |
 | `latest()` rereads storage to respect another tab | A workspace revision replaces it (below) |
 

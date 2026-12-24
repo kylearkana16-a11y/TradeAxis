@@ -8,7 +8,7 @@ import { Metric, MetricGrid } from "@/components/common/metrics";
 import { Badge, PageFooter, PageHeader, StatLine } from "@/components/common/primitives";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
-import type { Account, Trade } from "@/lib/domain/types";
+import type { Account, JournalImage, Trade } from "@/lib/domain/types";
 import { isAssigned, strategyName } from "@/lib/finance/attribution";
 import { roundCents } from "@/lib/finance/money";
 import { formatPlannedRr, parseTradeRisk, realizedR } from "@/lib/finance/r-multiple";
@@ -19,18 +19,21 @@ import { MAX_IMAGES, readTradeImages } from "@/lib/journal";
 import { manilaTime } from "@/lib/dates";
 import { PERSONAL } from "@/lib/mode";
 import { achievedRr, riskPercent, tradeOutcome } from "@/lib/trades/journal-figures";
+import type { Completed } from "@/server/dal/files";
+import { removeFileAction } from "@/server/actions/files";
+import { callServer } from "@/state/saved-records";
 import { saveJournalEntry } from "@/state/trading-saves";
 import { safeReturnPath } from "@/state/use-open";
 import { useQueryState } from "@/state/use-query-state";
-import { attributeTrade, emptyJournal, newId, saveTradeRisk, updateJournal, useWorkspace } from "@/state/workspace-store";
+import { attributeTrade, dropJournalImage, emptyJournal, newId, putJournalImage, saveTradeRisk, updateJournal, useWorkspace } from "@/state/workspace-store";
 import { RemoveTradeButton, TradeCorrectionForm } from "./trade-correction-form";
 import { NetCorrectionForm, riskDraftOf, RiskAnnotationFields, type RiskDraft } from "./trade-risk-form";
 import { TradeScreenshots } from "./trade-screenshots";
 
 const UNASSIGNED = "unassigned";
 const SESSION_ONLY = "Saved for this session only; browser storage is unavailable or full.";
-/** Personal mode: screenshots wait for private file storage (P2H). */
-const NO_FILE_STORAGE = "Screenshots are not saved yet: private file storage comes in a later phase. Images added now stay for this visit only.";
+/** Personal mode (P2H): screenshots are stored privately and count toward the trade's limit. */
+const STORED_FILES = "Screenshots are stored privately. Each is checked on the server before it shows as saved.";
 const UNSAVED = "You have unsaved journal changes. Leave without saving?";
 
 function returnLabel(path: string) {
@@ -122,7 +125,7 @@ export function TradeDetailView({ tradeId }: { tradeId: string }) {
         />
       </MetricGrid>
       <EditJournal key={trade.id} trade={trade} account={account} onDirty={setDirty} />
-      <PageFooter>{PERSONAL ? "TradeAxis · Saved trade journal. Screenshots are not stored yet." : "TradeAxis · Browser-only journal demo."}</PageFooter>
+      <PageFooter>{PERSONAL ? "TradeAxis · Saved trade journal with private screenshots." : "TradeAxis · Browser-only journal demo."}</PageFooter>
     </>
   );
 }
@@ -206,17 +209,28 @@ function EditJournal({ trade, account, onDirty }: { trade: Trade; account: Accou
   async function attach(files: File[], category: string) {
     const { images, errors } = await readTradeImages(files, { category, room: MAX_IMAGES - entry.images.length, newId });
     const stored = updateJournal(trade.id, (current) => ({ ...current, images: [...current.images, ...images].slice(0, MAX_IMAGES) }));
-    const note = PERSONAL
-      ? NO_FILE_STORAGE
-      : stored
-      ? "Accepted images saved in this browser."
-      : "Images are available in this session only; local storage is full or unavailable.";
+    const note = stored ? "Accepted images saved in this browser." : "Images are available in this session only; local storage is full or unavailable.";
     setImageStatus([...errors, ...(images.length ? [note] : [])].join(" "));
   }
 
-  function remove(imageId: string) {
-    const stored = updateJournal(trade.id, (current) => ({ ...current, images: current.images.filter((i) => i.id !== imageId) }));
-    setImageStatus(stored || PERSONAL ? "Image removed." : `Image removed. ${SESSION_ONLY}`);
+  /** P2H: shown only after the server validated the stored file and saved its link. Notes being edited stay as they are. */
+  function stored(result: Completed) {
+    if (result.purpose !== "journal") return;
+    putJournalImage(result.tradeId, result.image);
+    setImageStatus(`Saved: ${result.image.name}.`);
+  }
+
+  async function remove(image: JournalImage) {
+    if (!PERSONAL) {
+      const kept = updateJournal(trade.id, (current) => ({ ...current, images: current.images.filter((i) => i.id !== image.id) }));
+      return setImageStatus(kept ? "Image removed." : `Image removed. ${SESSION_ONLY}`);
+    }
+    if (!image.fileId || !window.confirm(`Remove ${image.name} from this trade? The stored file is deleted. Notes, strategy, risk and P&L do not change.`)) return;
+    setImageStatus("Removing…");
+    const result = await callServer(() => removeFileAction(image.fileId!));
+    if (!result.ok) return setImageStatus(`Not removed. ${result.error}`);
+    dropJournalImage(trade.id, image.fileId);
+    setImageStatus(result.data.objectRemoved ? "Image removed." : "Image removed from the trade. Deleting the stored file is queued and will be retried.");
   }
 
   return (
@@ -278,13 +292,15 @@ function EditJournal({ trade, account, onDirty }: { trade: Trade; account: Accou
           </form>
         </Card>
         <TradeScreenshots
+          tradeId={trade.id}
           images={entry.images}
           onAttach={attach}
           onRemove={remove}
+          onStored={PERSONAL ? stored : undefined}
           status={
             imageStatus ||
             (PERSONAL
-              ? NO_FILE_STORAGE
+              ? STORED_FILES
               : storageAvailable
               ? "Images and notes remain in this browser only; no cloud upload."
               : "Local storage is unavailable; this session only.")

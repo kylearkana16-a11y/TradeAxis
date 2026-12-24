@@ -553,6 +553,129 @@ The owner accepted P2G-R on the completed automated acceptance and the final pay
 - **Preserved:** automation-only trading journal (no manual trade creation); public registration only at P2L deployment; credential
   rotation deferred to P2L, before public access; the official Supabase project `srrkstlurqsajqsikcwm`.
 
+## P2H: private file storage, attachments and media, 2026-12-24
+
+Branch `feat/p2h-private-file-storage` from main `27c25a9`. Security model: `security.md`, "Private file storage".
+
+- **Before building (read-only on the official project):** 5 migrations, 23 RLS tables, 87 policies, 81 grants unchanged. The new exchange
+  rate (USD/PHP 58, 2026-12-23 17:39 UTC) and the two new audit lines (reporting currency changed 17:38, rate created 17:39) were made by
+  the owner's own account, the only Auth user, minutes after the P2G-R apply: ordinary use, not suspicious. 0 files, no bucket, no Storage
+  policy, 0 objects.
+- **Storage:** one private bucket `workspace-files` (3 MB, PNG/JPEG/WebP/GIF/PDF), created by the migration together with three
+  `storage.objects` policies that call `app_storage.object_access`. No service role key in the app; Storage calls run with the user's session.
+- **Limits kept as approved since P1:** journal 3 MB × 8 per trade, strategy 2 MB × 4, certificate and receipt 3 MB (PDF allowed), profile
+  photo 2 MB. The brief's 5 MB proposal is an owner decision (bucket limit and `files_size_check` change together).
+- **Upload lifecycle:** reserve (idempotent client key, slot locked) → direct upload with a signed URL → server read-back, content validation,
+  SHA-256 → `ready` and linked in one transaction. The page shows Waiting, Uploading (progress), Checking, Saved or Not saved with Retry
+  (same reservation), Cancel and Dismiss; leaving during an upload asks first. Partial failures are compensated (object removed, row deleted)
+  or left `pending` for a retry; stale reservations expire after 3 hours; removals are tracked as `deleting` and retried.
+- **Modules:** trade journal (unified Edit Journal; uploads never touch notes, risk or P&L; category Annotated chart added), financial records
+  (receipt or invoice on any record; amounts, currency, deductibility and settlements never change), certificates (file + details, edit,
+  replace keeps the original on failure, remove; account status never changes), strategy images (kept when archived, uploads closed while
+  archived), profile photo (sidebar, menu and Settings). Reports name a stored certificate but never embed a private address.
+- **Deletion:** permanent account deletion (exact-text confirmation unchanged) removes the account's journal images, certificates and
+  account receipts; financial record deletion removes its receipt; strategies are archived, never deleted, so their images stay.
+- **MT5 capture:** contract only (`mt5-integration.md`); no capture, agent or endpoint is built.
+- **Migration** `20261224100000_private_file_storage`, checksum
+  `584924d9f94b904972bd7ef7de07b204a0970b252f62e0c849ccb877b387ffa8` (superseded by P2H-R below; never applied). Additive: new nullable `files` columns, stricter checks on tables that
+  hold no rows, unique slots, purpose triggers, the `app_storage` schema, the bucket and its policies. No app table, policy or grant added
+  (23 / 87 / 81 stay). Tested on a clean database (DB suite), beside Supabase's own schemas (CI database job), with Storage running (CI
+  sign-in job) and on a restored copy of the official project with its Storage structure (no drift, all table hashes unchanged, rollback
+  rehearsed). Never applied: superseded by the P2H-R revision.
+- **Tests:** unit `attachments.test.ts` (24: signatures, dimensions, deceptive extensions, PDF end marker, decompression limits), database
+  `files.test.ts` (22: reservation, idempotency, limits, cross-workspace refusal, compensation, replacement, cleanup, parent deletion),
+  `storage-policies.spec.ts` (two synthetic users against real Storage: own reserved keys only, no overwrite, no cross-user list/read/sign/
+  delete, anonymous and public URLs refused, signed URL expiry, bucket type and size limits, no `app` access), signed-in acceptance
+  `workspace-zzz-files.spec.ts` (Tests A-T, timings and synthetic screenshots in the `authenticated-acceptance` artifact).
+- **Limitations:** no malware scanning; no OCR; no per-user quota yet (Supabase Free gives 1 GB per project; P2K decides quotas); files over
+  3 MB are refused rather than compressed; the official project needs the migration before the personal app can store files.
+
+## P2H-R: private storage security hardening, strict token mode, 2026-12-24
+
+Same branch and PR #33, continued from `569c179`. The P2H migration approval is **superseded**; nothing was applied to the official project.
+Full defect, root cause, fix and limitations: `security.md`, "P2H-R".
+
+- **Defect:** the browser held a Storage signed upload URL. Storage checks such a token only when it is issued, writes as its own superuser
+  and commits uploads last-writer-wins, so bytes could be replaced during or after server validation, and a stale token could restore a
+  deleted object (orphan). Reproduced on real Storage in CI (first test of `storage-policies.spec.ts`).
+- **Fix ("Option A", taken to be the strict server-validated write; the term is not defined elsewhere):** no upload authorization reaches the
+  browser. `POST /api/files/{id}` (same-origin, signed-in, 3 MB cap) → conditional claim `pending` → `validating` with a one-time write token
+  (hash stored, 300 s deadline) → in-memory validation (refused content never written: `rejected`) → one write of exactly those bytes to a
+  random key (no upsert, token header) → read-back and SHA-256 comparison → `ready` and link in one transaction conditional on the token.
+  Storage policies accept an insert only in that window and refuse signed upload URLs, upsert, update, copy, move and TUS in every state;
+  only `ready` files are read or signed. Lifecycle trigger `files_lifecycle`; states `pending`, `validating`, `ready`, `rejected`, `failed`,
+  `expired`, `deleting`.
+- **Cleanup:** stale `pending` (60 min) and `validating` past its deadline become `expired`; `rejected`, `failed`, `expired` and `deleting`
+  rows are purged by exact key, idempotently, and a row goes only when its object is confirmed gone and its deadline passed (late commits).
+  Runs on reservation, after every failure/cancel/removal and once per browser session; no scheduled worker (a P2K item).
+- **Migration** `20261224100000_private_file_storage` revised in place (never applied anywhere remote): sha256
+  `d70ead9ea8e1b2a76c1dd2fdc05c44b5d9b831b3440002b051a4d9793b2d5d92` (was `584924d9…ffa8`). Adds `write_token_sha256`, `upload_deadline`,
+  `failure_reason`; status check widened to seven states; object key must be random (not the file id); new checks (token, deadline,
+  failure reason) and the lifecycle trigger; `object_access` rewritten (operation- and token-aware, no time-window insert, no `pending`
+  delete). Bucket, three policies, grants and RLS unchanged in shape (23 / 87 / 81). Rehearsed on restored copy `p2hr_restore`
+  (operations.md backup log): no drift, all 23 table hashes unchanged, rollback `rollback-p2h-r.sql` restores the exact schema and data.
+  Owner-approved and **applied to the official project 2026-12-24** (P2H-R.1, below).
+- **Tests:** DB `files.test.ts` rewritten (31: lifecycle trigger, concurrent claims, pause-point races at validating/written/verified, cancel
+  and removal refused during validation, tampered object never published, parent deleted mid-validation, refused content never written,
+  2 MB bypass refused, uncertain write and late object cleaned after its deadline, interrupted validation recovered, idempotent reconcile,
+  exhaustive `object_access` matrix over states × operations × token × upsert × deadline × users); real-Storage `storage-policies.spec.ts`
+  rewritten (reproduction, no upload URL in any state, only the token write lands, token worthless after cancel/expiry/failure/rejection/
+  ready/deletion, no replay, no copy/move/TUS/PUT, cleanup states deletable but unreadable, cross-workspace and anonymous refused, signed
+  URL expiry, bucket limits); browser acceptance uses the new route and takes correctly labelled light/dark screenshots at 390/768/1440
+  (the P2H "-light" screenshots were in fact dark: the app is dark unless a light theme is saved).
+- **Defect found by CI during P2H-R:** real Storage v1.62.5 answers a metadata read of a missing object with HTTP 400 and body statusCode
+  "404", and storage-js `exists()` throws for that form. `removeObjects` let it escape, so the purge of a row that never had an object
+  (refused content) failed every time and the `rejected` row stayed (acceptance E/J, run on `eb636d0`). Fixed in `8a13b0a`; the
+  real-Storage spec now pins the check for present, removed and never-written objects.
+- **Evidence (head `8a13b0a`):** local typecheck, ESLint, unit 302/302, database 220/220; personal and demo production builds in a separate
+  worktree (no server setting or demo record in browser code; `/api/files/[id]` present; no signed-upload call in app code); GitHub CI
+  8/8 green, sign-in job 64 tests including 15 real-Storage policy tests and the defect reproduction. Timings on the CI runner (personal
+  production build, local Supabase stack): upload 2 images 565 ms (send, validate, write, read back, verify, link), reload with 2 previews
+  485 ms, download 111 ms, remove 424 ms, receipt upload 211 ms, certificate save 319 ms. Screenshots: 9 views × light and dark at
+  390/768/1440 px in the `authenticated-acceptance` artifact (`p2h/`), no page-level horizontal overflow.
+
+## P2H-R.1: approved migration, release and automated acceptance (2026-12-24)
+
+- **Owner approval:** Option A (server-validated private file storage), migration `20261224100000_private_file_storage` sha256
+  `d70ead9ea8e1b2a76c1dd2fdc05c44b5d9b831b3440002b051a4d9793b2d5d92`, PR #33, private bucket `workspace-files`, project
+  `srrkstlurqsajqsikcwm`. The superseded `584924d9…` was never applied.
+- **Preflight (read-only):** PR head `25d0556`, 8/8 CI; checksum matched; connection user, pooler and API all name the official project;
+  5 migrations applied, only this one pending; 23 RLS tables, 87 policies, 81 `tradeaxis_app` grants, 0 browser grants; `tradeaxis_app` not
+  superuser, no RLS bypass, no create role/database, no TRUNCATE/REFERENCES/TRIGGER; 0 buckets, 0 objects, 0 storage policies. Code review:
+  no upload authorization reaches the browser; the write token lives in one request's memory, only its hash is stored, logs carry only the
+  operation and status; the browser file view has no key or hash; raw request body (no multipart or base64), 3 MB cap under Vercel's 4.5 MB.
+- **Fresh backup and rehearsal:** operations.md backup log, row "before applying P2H-R".
+- **Applied** with `npm run db:deploy`: 6 migrations, recorded checksum `d70ead9e…5d92`, finished, not rolled back; bucket `workspace-files`
+  private, 3,145,728 bytes, PNG/JPEG/WebP/GIF/PDF; 3 policies (select, insert, delete; no update or ALL); 0 public buckets; 0 objects;
+  `files_lifecycle` present; `app_storage.object_access` SECURITY DEFINER with empty search_path; `authenticated` has `app_storage` usage and
+  no `app` usage; 23 / 87 / 81 / 0 unchanged; every existing table hash and the auth hashes identical to before. Anonymous Storage API
+  probes (read-only): list empty, bucket invisible, public URL, authenticated read and signing refused, `app` not exposed by the Data API.
+- **Automated acceptance:** new signed-in spec `tests/auth/workspace-zzzz-file-acceptance.spec.ts` (14 tests, synthetic records in the
+  disposable CI stack only): A journal categories Entry/Exit/Annotated chart/Other, 8-image limit, preview, download hashes, replacement
+  (remove + upload; journal and strategy images have no in-place replace) and deletion with notes and strategy unchanged; B receipt image and
+  invoice PDF with view, download, replace, remove and unchanged amounts and totals; C image and PDF certificates, details edited, replaced,
+  removed; D strategy images saved, reloaded, kept through archive, replaced, removed; E profile photo in profile and sidebar across sign-out
+  and sign-in, replaced, removed; F browser refusals (wrong extension, mismatched type, empty, 2 MB and 3 MB limits, over 16,384 px, damaged
+  PDF, PDF and HTML where images only), server refusals of bytes changed after the browser check, failed replacement keeps the original,
+  duplicate submission stores once, expired reservation cannot complete, validation cut off by a restart expires and is purged; G anonymous
+  (redirect to sign-in) and cross-site uploads refused, replay leaves a ready file unchanged, every stored object hashes to its recorded
+  SHA-256, no orphan objects; 6 widths (320/390/768/1024/1440/1920) x light/dark on journal, receipt, certificate dialog, strategy images and
+  profile photo: no page overflow, no clipped or broken image, no off-screen control, at most one dialog, correct theme and theme control;
+  layout shift while previews load: journal 0, certificates 0.0044.
+- **CI evidence** (head `9555909`, run 51491821926, 8/8): sign-in 85 (71 earlier + 14 new), browser 56 + 44 + 41, database and unit green.
+  Local: typecheck, ESLint, unit 302, database 220, demo browser regression 141/141, demo and personal production builds in a separate
+  worktree (browser bundle free of server settings, write-token header and signed-upload calls). The first CI run (`9920eaa`) failed one
+  acceptance check on the test's own selector (the strategy editor is an inline panel, not a dialog); fixed in the test, no app change.
+- **Timings** (CI runner, personal production build, local Supabase stack, ms): single image upload 183-400 (5 runs), 4 images 1,048,
+  server validation refusal 416 for 2 files, preview open 292, reload with 4 previews 392, download 103-211, receipt replacement 235,
+  certificate replacement 172, journal replacement (remove + upload) 398, strategy replacement 254, deletion 93-162, certificate save
+  295-571, journal navigation 433-473, certificate navigation 220-221. Evidence: CI artifact `authenticated-acceptance`, folder `p2h-r1/`.
+- **Not tested / limitations:** no second user can sign in to the personal app, so two-user isolation is tested at the Storage and database
+  layers (real Storage policy spec, DB suite), not in two browsers; signed-URL expiry is tested on real Storage with a short expiry, not by
+  waiting 5 minutes in the browser; a real server restart is simulated by a row left `validating` past its deadline; no malware scanning;
+  the official project received no synthetic file. Cosmetic: a receipt under 5 KB shows "0.00 MB".
+
 ## Exact next task
 
-P2H (private file attachments), only when the owner authorizes it. P2I and P2J are not started.
+Owner acceptance of P2H/P2H-R on the official project (PR #33 merged, migration applied). Then a closeout docs PR. P2I, P2J and P2K are not
+started; the P2K private-file items are listed in deployment.md.

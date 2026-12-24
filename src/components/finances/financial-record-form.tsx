@@ -7,7 +7,10 @@ import { Notice } from "@/components/common/primitives";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Field, formText, TextField } from "@/components/ui/field";
 import { NativeSelect, toOptions } from "@/components/ui/native-select";
+import { acceptOf, describeRule } from "@/lib/attachments";
 import { CERTIFICATE_ACCEPT, MAX_CERTIFICATE_MB, readEvidence } from "@/lib/certificates";
+import { newClientKey, uploadFile } from "@/state/files";
+import { ReceiptPanel } from "./receipt-panel";
 import { DEMO_TODAY } from "@/lib/dates";
 import { isActive, type CashRecord, type Settlements } from "@/lib/domain/types";
 import { isDemo } from "@/lib/accounts/environment";
@@ -32,7 +35,7 @@ import { pendingMatch } from "@/lib/finance/settlement";
 import { nativeRecord } from "@/lib/finance/fx";
 import { ConversionField } from "./conversion-field";
 import { setUi } from "@/state/ui-store";
-import { addCashRecord, newId, putSavedCash, updateCashRecord, useWorkspace } from "@/state/workspace-store";
+import { addCashRecord, newId, putRecordReceipt, putSavedCash, updateCashRecord, useWorkspace } from "@/state/workspace-store";
 
 interface FinancialRecordFormProps {
   /** Record being edited. */
@@ -88,6 +91,18 @@ export function FinancialRecordForm({ record: shown, template: suggested, accoun
   const settled = Boolean(record?.pendingSince);
   /** Personal mode: the new record's id, chosen once per form, so a second submission of the same entry saves nothing more. */
   const [draftId] = useState(() => (PERSONAL ? crypto.randomUUID() : ""));
+  /** P2H: one key per form, so a repeated submission keeps one receipt reservation. */
+  const [receiptKey] = useState(() => (PERSONAL ? newClientKey() : ""));
+
+  async function attachNewReceipt(recordId: string, file: File): Promise<string> {
+    setError("");
+    const result = await uploadFile({ purpose: "receipt", targetId: recordId, file, clientKey: receiptKey });
+    if (!result.ok) return ` The receipt was not saved: ${result.error} Attach it again from Edit.`;
+    if (result.data.purpose === "receipt") {
+      putRecordReceipt(result.data.recordId, { name: result.data.file.name, mime: result.data.file.mime, data: "", fileId: result.data.file.id, size: result.data.file.size });
+    }
+    return " Receipt saved.";
+  }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -155,10 +170,12 @@ export function FinancialRecordForm({ record: shown, template: suggested, accoun
       setSaving(false);
       if (!answer.ok) return setError(answer.error);
       putSavedCash([answer.data.record], answer.data.settlements);
+      // P2H: a receipt chosen for a new record is uploaded only after the record itself is saved, and reported on its own.
+      const receiptNote = !record && file instanceof File && file.name ? await attachNewReceipt(answer.data.record.id, file) : "";
       // A settled payout is stored as its pending row; the page shows it as received, so its tab follows the form's record.
       const tab = tabOf(saved.group);
       setUi({ period: "all", accountFilter: "all", financeScope: scopeOfTab(tab), financeTab: tab, financeEntry: { open: false, accountId: saved.account || accountId } });
-      return onSaved("Financial record saved. Overview and account totals updated.");
+      return onSaved(`Financial record saved. Overview and account totals updated.${receiptNote}`);
     }
     const stored = record ? updateCashRecord({ ...saved, source: record.source, ...(record.pendingSince && { pendingSince: record.pendingSince }) }) : addCashRecord(saved);
     // Clear the filters so the record is always visible.
@@ -299,18 +316,21 @@ export function FinancialRecordForm({ record: shown, template: suggested, accoun
                   </Field>
                 </>
               )}
-              <TextField
-                id="financialReceipt"
-                label="Receipt or invoice (optional)"
-                type="file"
-                accept={CERTIFICATE_ACCEPT}
-                disabled={PERSONAL}
-                help={
-                  PERSONAL
-                    ? "Not available yet: receipt files are saved from a later phase. Note the receipt reference below."
-                    : `${record?.receipt ? `Saved: ${record.receipt.name}. A new file replaces it. ` : ""}PDF or image, up to ${MAX_CERTIFICATE_MB} MB, kept in this browser only.`
-                }
-              />
+              {PERSONAL && record ? (
+                <ReceiptPanel record={record} />
+              ) : (
+                <TextField
+                  id="financialReceipt"
+                  label="Receipt or invoice (optional)"
+                  type="file"
+                  accept={PERSONAL ? acceptOf("receipt") : CERTIFICATE_ACCEPT}
+                  help={
+                    PERSONAL
+                      ? `${describeRule("receipt")} · stored privately after the record is saved. Supporting evidence only.`
+                      : `${record?.receipt ? `Saved: ${record.receipt.name}. A new file replaces it. ` : ""}PDF or image, up to ${MAX_CERTIFICATE_MB} MB, kept in this browser only.`
+                  }
+                />
+              )}
               {!PERSONAL && record?.receipt && (
                 <label className="switch full">
                   <input type="checkbox" name="removeReceipt" /> Remove the saved receipt

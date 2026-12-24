@@ -132,11 +132,13 @@ export type CashStatus = "Paid" | "Received" | "Pending" | "Settled" | "Unpaid";
 export type Deductibility = "unreviewed" | "potential" | "partial" | "non";
 export type Recurrence = "month" | "quarter" | "year";
 
-/** Image or PDF held as a data URL. */
+/** Image or PDF: a data URL in the demo, a private file (`fileId`, empty `data`) in a personal workspace. */
 export interface EvidenceFile {
   name: string;
   mime: string;
   data: string;
+  fileId?: string;
+  size?: number;
 }
 
 export interface CashRecord {
@@ -270,9 +272,13 @@ export interface Settlement {
 /** Pending payout id -> its receipts, oldest first. The pending entry keeps its original values. */
 export type Settlements = Record<string, Settlement[]>;
 
+/** Demo: `data` holds the image. Personal (P2H): `data` is empty and `fileId` names the private file; an address is requested to show it. */
 export interface StoredImage {
   name: string;
   data: string;
+  fileId?: string;
+  mime?: string;
+  size?: number;
 }
 
 export interface Strategy {
@@ -325,6 +331,9 @@ export interface Certificate {
   filename: string;
   mime: string;
   data: string;
+  /** Personal (P2H): the private file; `data` is then empty. */
+  fileId?: string;
+  size?: number;
 }
 
 export interface TraderProfile {
@@ -336,6 +345,8 @@ export interface TraderProfile {
   style: string;
   timezone: string;
   photo: string;
+  /** Personal (P2H): the private profile photo; `photo` is then empty. */
+  photoFileId?: string;
 }
 
 export type Period = "month" | "week" | "all";

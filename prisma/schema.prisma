@@ -341,6 +341,7 @@ model StrategyImage {
   file        File      @relation(fields: [workspaceId, fileId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([workspaceId, fileId])
+  @@unique([strategyId, position])
   @@index([workspaceId, strategyId])
   @@map("strategy_images")
   @@schema("app")
@@ -378,6 +379,7 @@ model JournalImage {
   file        File      @relation(fields: [workspaceId, fileId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([workspaceId, fileId])
+  @@unique([tradeId, position])
   @@index([workspaceId, tradeId])
   @@map("journal_images")
   @@schema("app")
@@ -500,7 +502,8 @@ model Certificate {
   @@schema("app")
 }
 
-/// Metadata only. The object lives in private storage under `objectKey`.
+/// Metadata only. The object lives in the private bucket under `objectKey` (P2H). pending = reserved, not yet validated; ready = stored,
+/// validated and linked; deleting = unlinked, object removal queued. Only `ready` files are ever shown or signed for reading.
 model File {
   id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   workspaceId   String         @map("workspace_id") @db.Uuid
@@ -512,6 +515,30 @@ model File {
   byteSize      Int            @map("byte_size") @db.Integer
   sha256        String?        @db.Text
   status        String         @default("pending") @db.Text
+  /// upload: chosen by the signed-in user. mt5_capture: supplied by the future read-only connector (P2J); never fabricated.
+  source        String         @default("upload") @db.Text
+  uploadedBy    String?        @map("uploaded_by") @db.Uuid
+  /// Idempotency key of one submission: the same selection sent twice reserves one file.
+  clientKey     String?        @map("client_key") @db.Text
+  /// The record a reserved file is meant for (ledger entry, certificate, profile). Checked again inside the workspace on completion.
+  targetId      String?        @map("target_id") @db.Uuid
+  width         Int?           @db.Integer
+  height        Int?           @db.Integer
+  validatedAt   DateTime?      @map("validated_at") @db.Timestamptz(6)
+  /// P2H-R: Storage accepts the server's write only while `validating` and before this time; the purge drops the row only after it.
+  uploadDeadline   DateTime? @map("upload_deadline") @db.Timestamptz(6)
+  /// SHA-256 of the one-time write token, present only while `validating`. The token itself is never stored.
+  writeTokenSha256 String?   @map("write_token_sha256") @db.Text
+  /// Why a file was rejected, failed or expired: content, write, verify, record, interrupted, abandoned.
+  failureReason    String?   @map("failure_reason") @db.Text
+  /// Capture provenance of an mt5_capture file. Unknown values stay null; an upload has none.
+  capturedAt         DateTime? @map("captured_at") @db.Timestamptz(6)
+  captureAccountId   String?   @map("capture_account_id") @db.Uuid
+  captureSide        String?   @map("capture_side") @db.Text
+  captureSymbol      String?   @map("capture_symbol") @db.Text
+  captureTimeframe   String?   @map("capture_timeframe") @db.Text
+  captureDealTicket  String?   @map("capture_deal_ticket") @db.Text
+  capturePositionId  String?   @map("capture_position_id") @db.Text
   createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -523,6 +550,8 @@ model File {
 
   @@unique([workspaceId, id])
   @@unique([bucket, objectKey])
+  @@unique([workspaceId, clientKey])
+  @@index([status, updatedAt])
   @@map("files")
   @@schema("app")
 }

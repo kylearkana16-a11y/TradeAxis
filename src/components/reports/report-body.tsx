@@ -127,7 +127,10 @@ function CertificateItem({ certificate: c, firm }: { certificate: Certificate; f
     <div className="report-cert-item">
       <strong>{c.title}</strong>
       <p>{`${c.type} · ${firm} · ${c.date}`}</p>
-      {isImageCertificate(c) ? (
+      {c.fileId ? (
+        // P2H: a private file is never embedded in an export, and no temporary link to it is written into one.
+        <p>{`${c.filename} · stored privately in TradeAxis; not embedded in this report.`}</p>
+      ) : isImageCertificate(c) ? (
         <DataImage src={c.data} alt={c.title} />
       ) : (
         <>

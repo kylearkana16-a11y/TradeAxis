@@ -99,7 +99,19 @@ never 0R.
 
 **Screenshots.**
 
-- P2H: private storage (`security.md`) for manually uploaded and automatically captured trade screenshots, with source `manual` or `captured`.
+- P2H (built): private storage (`security.md`) for manually uploaded trade screenshots, and the storage contract for captured ones. No
+  capture is implemented; `source = 'mt5_capture'` rows exist only once P2J is approved and built.
+- P2H-R (2026-12-24): uploads follow the strict server-validated lifecycle (`security.md`, "P2H-R"); no Storage upload authorization is
+  ever issued to a client, and that rule binds the P2J agent too.
+- **Capture ingestion contract (for P2J).** A capture goes through the same reserve → send to the server → validate, write once, verify →
+  `ready` steps as an upload, so it gets the same validation, checksum, private random key and 8-image limit (captures and uploads share the trade's slots). The row has `source =
+  'mt5_capture'`, purpose `journal`, no `uploaded_by`, and must carry `captured_at`, `capture_account_id` (an account of the same workspace,
+  enforced by trigger) and `capture_side` (`entry`, `exit` or `other`); `capture_symbol`, `capture_timeframe`, `capture_deal_ticket` and
+  `capture_position_id` are kept when known. The client key is deterministic, `mt5:<account id>:<deal ticket>:<side>`, so a resent capture
+  is the same file, never a second one. The journal shows it as "Automatic MT5 capture" next to "Manual upload". The P2J agent will need
+  its own narrow credential and endpoint (not the owner's session and not the service role key): designed and approved in P2J.
+- A failed capture is recorded in P2J's own sync tables with its stage and reason (`sync_runs`); a file row exists only for a stored,
+  validated image.
 - P2J: evaluate, then build if compatible, automatic chart capture at trade entry and exit. First verify that ACG and each broker allow the
   agent and a chart capture.
 - Each capture keeps account id, trade and deal identifiers, symbol, timeframe and capture time.

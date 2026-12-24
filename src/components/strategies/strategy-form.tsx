@@ -17,6 +17,7 @@ import { emptyStrategy, MAX_REFERENCE_IMAGES, strategyNameError, TARGET_METHODS 
 import { PERSONAL } from "@/lib/mode";
 import { formId, saveStrategyRecord } from "@/state/trading-saves";
 import { setUi } from "@/state/ui-store";
+import { StrategyImages } from "./strategy-images";
 import { newId, saveStrategy, useWorkspace } from "@/state/workspace-store";
 
 const ACCOUNTS = "stratAccounts";
@@ -143,7 +144,13 @@ export function StrategyForm({ strategy, onSaved, onCancel }: StrategyFormProps)
               checked={accounts.filter((a) => isAssigned(assignments, initial.id, a.id)).map((a) => a.id)}
             />
           </div>
-          {initial.images.length > 0 && (
+          {PERSONAL &&
+            (strategy ? (
+              <StrategyImages strategyId={strategy.id} />
+            ) : (
+              <span className="help full">Save the strategy first, then add reference images to it.</span>
+            ))}
+          {!PERSONAL && initial.images.length > 0 && (
             <div className="profile-field full" role="group" aria-labelledby="stratImagesLabel">
               <Label id="stratImagesLabel">Saved reference images</Label>
               <span className="help">
@@ -174,18 +181,16 @@ export function StrategyForm({ strategy, onSaved, onCancel }: StrategyFormProps)
               </div>
             </div>
           )}
-          <Field
-            label="Reference chart images (optional)"
-            htmlFor={FILES}
-            help={
-              PERSONAL
-                ? "Not available yet: reference images need private file storage, which comes in a later phase."
-                : `Up to ${MAX_REFERENCE_IMAGES} reference images, 2 MB each. Saved locally in preview.`
-            }
-            full
-          >
-            <Input id={FILES} name={FILES} type="file" accept={IMAGE_ACCEPT} multiple disabled={PERSONAL} />
-          </Field>
+          {!PERSONAL && (
+            <Field
+              label="Reference chart images (optional)"
+              htmlFor={FILES}
+              help={`Up to ${MAX_REFERENCE_IMAGES} reference images, 2 MB each. Saved locally in preview.`}
+              full
+            >
+              <Input id={FILES} name={FILES} type="file" accept={IMAGE_ACCEPT} multiple />
+            </Field>
+          )}
           <div className="full strat-actions">
             <Button variant="primary" type="submit" disabled={saving}>
               Save strategy

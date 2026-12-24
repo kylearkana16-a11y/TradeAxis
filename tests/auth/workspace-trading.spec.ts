@@ -85,7 +85,8 @@ test("accounts and strategies: one strategy on two accounts, two strategies on o
     await open(page, "/strategies");
     await page.getByRole("button", { name: "Create strategy" }).click();
     await page.getByLabel("Strategy name").fill(name);
-    await expect(page.getByText("Not available yet: reference images need private file storage")).toBeVisible();
+    // P2H: images are stored privately once the strategy exists, so a new strategy asks to be saved first.
+    await expect(page.getByText("Save the strategy first, then add reference images to it.")).toBeVisible();
     for (const account of accounts) await page.getByRole("checkbox", { name: new RegExp(account) }).check();
     await page.getByRole("button", { name: "Save strategy" }).click();
     await expect(page).toHaveURL(/\/strategies\/[0-9a-f-]{36}/);

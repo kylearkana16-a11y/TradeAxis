@@ -5,6 +5,7 @@ import { parseInitialRecords, type InitialRecordFields } from "@/lib/accounts/in
 import { manilaToday } from "@/lib/dates";
 import { PERSONAL } from "@/lib/mode";
 import * as dal from "@/server/dal/accounts";
+import { purgeDeleting } from "@/server/dal/files";
 import { requireUser } from "@/server/session";
 import { describeFailure, type Result } from "./results";
 
@@ -74,7 +75,12 @@ export async function previewAccountDeletionAction(id: string) {
 }
 
 export async function deleteAccountAction(id: string, phrase: string, confirmed: dal.AccountLinkCounts) {
-  return run("delete account", (viewer) => dal.deleteAccount(viewer, knownId(id), String(phrase), counts(confirmed)));
+  return run("delete account", async (viewer) => {
+    const done = await dal.deleteAccount(viewer, knownId(id), String(phrase), counts(confirmed));
+    // P2H: the deleted records' files were marked in the same transaction; a removal that fails stays queued for the next purge.
+    await purgeDeleting(viewer).catch(() => undefined);
+    return done;
+  });
 }
 
 export async function createFirmAction(fields: FirmFields) {

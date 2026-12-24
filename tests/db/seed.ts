@@ -31,8 +31,8 @@ export async function seedWorkspace(db: Client, external_key = "T1") {
   const ws = { workspace_id: workspace };
   const file = async (purpose: string) => {
     const id = randomUUID();
-    const object_key = `${workspace}/${purpose}/${id}`;
-    await insert(db, "files", { id, ...ws, purpose, object_key, original_name: "x.png", mime: "image/png", byte_size: 10 });
+    const object_key = `${workspace}/${purpose}/${randomUUID()}`;
+    await insert(db, "files", { id, ...ws, purpose, object_key, original_name: "x.png", mime: "image/png", byte_size: 10, uploaded_by: user });
     return id;
   };
   await insert(db, "user_profiles", { id: user });
@@ -58,7 +58,7 @@ export async function seedWorkspace(db: Client, external_key = "T1") {
     commission: "0", swap: "0", fee: "0", raw_time: "2026.12.01 02:00", trade_id: trade,
   });
   await insert(db, "journal_entries", { ...ws, trade_id: trade, notes: "Synthetic" });
-  await insert(db, "journal_images", { ...ws, trade_id: trade, file_id: await file("journal"), position: 0, category: "Entry", source: "Manual upload" });
+  await insert(db, "journal_images", { ...ws, trade_id: trade, file_id: await file("journal"), position: 0, category: "Entry", source: "upload" });
   const entry = { ...ws, account_id: account, kind: "Payout", amount: "500.00", entry_date: "2026-12-01", source: "manual" };
   await insert(db, "ledger_entries", { ...entry, id: pending, group: "pending", status: "Pending" });
   await insert(db, "ledger_entries", { ...entry, id: receipt, group: "payout", status: "Received", receipt_file_id: await file("receipt") });

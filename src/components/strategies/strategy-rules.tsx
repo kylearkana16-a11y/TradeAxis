@@ -1,5 +1,6 @@
 import { Card } from "@/components/ui/card";
-import { DataImage, StatLine } from "@/components/common/primitives";
+import { StatLine } from "@/components/common/primitives";
+import { EvidenceImage } from "@/components/common/private-file";
 import type { Strategy } from "@/lib/domain/types";
 import { isImageData } from "@/lib/files";
 
@@ -38,10 +39,10 @@ export function StrategyRules({ strategy }: { strategy: Strategy }) {
         <h2>Reference images</h2>
         <div className="strategy-images">
           {images
-            .filter((i) => isImageData(i.data))
+            .filter((i) => i.fileId || isImageData(i.data))
             .map((i, index) => (
-              <div key={index}>
-                <DataImage src={i.data} alt={i.name} />
+              <div key={i.fileId ?? index}>
+                <EvidenceImage image={i} alt={i.name} />
                 <div className="muted" style={{ fontSize: 11 }}>
                   {i.name}
                 </div>

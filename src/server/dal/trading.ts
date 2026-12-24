@@ -7,6 +7,7 @@ import { centsText, parseManualTrade, removalPhrase, signedCents, tradeSource, t
 import type { Prisma } from "@/generated/prisma/client";
 import type { VerifiedClaims } from "@/server/db";
 import { accountRecords, audit, type Db, inWorkspace, isUniqueViolation, RecordError } from "./core";
+import { FILE_VIEW, toJournalImage, toStoredFile } from "./files";
 
 /**
  * Trades, journal entries, strategies and account plans of one workspace (P2F, P2F-R). The workspace always comes from the verified session
@@ -134,18 +135,47 @@ async function assignmentsOf(db: Db, workspaceId: string): Promise<StrategyAssig
 }
 
 export async function tradingOf(db: Db, workspaceId: string): Promise<TradingData> {
-  const [trades, strategies, journal] = await Promise.all([
+  const [trades, strategies, journal, images, strategyImages] = await Promise.all([
     db.trade.findMany({ where: { workspaceId, voidedAt: null }, orderBy: [{ tradingDay: "asc" }, { closedAt: "asc" }, { createdAt: "asc" }], select: TRADE }),
     db.strategy.findMany({ where: { workspaceId }, orderBy: { createdAt: "asc" }, select: STRATEGY }),
     db.journalEntry.findMany({ where: { workspaceId, trade: { voidedAt: null } }, select: { tradeId: true, notes: true, lesson: true, improvements: true } }),
+    // P2H: only validated files; a reservation in progress is never shown.
+    db.journalImage.findMany({
+      where: { workspaceId, trade: { voidedAt: null }, file: { status: "ready" } },
+      orderBy: [{ tradeId: "asc" }, { position: "asc" }],
+      select: { tradeId: true, category: true, source: true, file: { select: FILE_VIEW } },
+    }),
+    db.strategyImage.findMany({ where: { workspaceId, file: { status: "ready" } }, orderBy: [{ strategyId: "asc" }, { position: "asc" }], select: { strategyId: true, file: { select: FILE_VIEW } } }),
   ]);
+  const entries: Record<string, JournalEntry> = Object.fromEntries(
+    journal.map((j) => [j.tradeId, { notes: j.notes, lesson: j.lesson, improvements: j.improvements, images: [] }]),
+  );
+  for (const image of images) (entries[image.tradeId] ??= { notes: "", lesson: "", improvements: "", images: [] }).images.push(toJournalImage(image));
   return {
     trades: trades.map(toTrade),
-    strategies: strategies.map(toStrategy),
+    strategies: strategies.map((row) => ({
+      ...toStrategy(row),
+      images: strategyImages.filter((i) => i.strategyId === row.id).map(({ file }) => strategyImage(toStoredFile(file))),
+    })),
     assignments: await assignmentsOf(db, workspaceId),
-    // Screenshots wait for private file storage (P2H): a saved entry has none.
-    journal: Object.fromEntries(journal.map((j) => [j.tradeId, { notes: j.notes, lesson: j.lesson, improvements: j.improvements, images: [] }])),
+    journal: entries,
   };
+}
+
+const strategyImage = (file: ReturnType<typeof toStoredFile>) => ({ name: file.name, data: "", fileId: file.id, mime: file.mime, size: file.size });
+
+async function tradeImagesOf(db: Db, workspaceId: string, tradeId: string) {
+  const rows = await db.journalImage.findMany({
+    where: { workspaceId, tradeId, file: { status: "ready" } },
+    orderBy: { position: "asc" },
+    select: { category: true, source: true, file: { select: FILE_VIEW } },
+  });
+  return rows.map(toJournalImage);
+}
+
+async function withImages(db: Db, workspaceId: string, strategy: Strategy): Promise<Strategy> {
+  const rows = await db.strategyImage.findMany({ where: { workspaceId, strategyId: strategy.id, file: { status: "ready" } }, orderBy: { position: "asc" }, select: { file: { select: FILE_VIEW } } });
+  return { ...strategy, images: rows.map(({ file }) => strategyImage(toStoredFile(file))) };
 }
 
 /** Every trade that was not removed, every strategy (archived included, so tagged history keeps its name), plans and journal notes. */
@@ -324,7 +354,8 @@ export function saveJournalEntry(viewer: VerifiedClaims, tradeId: string, input:
     return {
       trade: toTrade(row),
       tradeId,
-      entry: { ...text, images: [] } satisfies JournalEntry,
+      // The saved screenshots come back unchanged: Save Journal never adds, removes or reorders an image.
+      entry: { ...text, images: await tradeImagesOf(db, workspaceId, tradeId) } satisfies JournalEntry,
       changed: Boolean(riskFields.length || strategyChanged || textFields.length),
     };
   });
@@ -372,7 +403,7 @@ export function saveStrategy(viewer: VerifiedClaims, id: string, input: Strategy
 
     await audit(db, viewer, workspaceId, created ? "strategy.created" : "strategy.updated", "strategy", id, { fields: Object.keys(columns), ...plans });
     const row = await db.strategy.findUniqueOrThrow({ where: { id }, select: STRATEGY });
-    return { strategy: toStrategy(row), assignments: await assignmentsOf(db, workspaceId) };
+    return { strategy: await withImages(db, workspaceId, toStrategy(row)), assignments: await assignmentsOf(db, workspaceId) };
   });
 }
 
@@ -419,6 +450,7 @@ export function setStrategyArchived(viewer: VerifiedClaims, id: string, archived
       await db.strategy.update({ where: { id }, data: { archivedAt: archived ? new Date() : null } });
       await audit(db, viewer, workspaceId, archived ? "strategy.archived" : "strategy.restored", "strategy", id, {});
     }
-    return { strategy: toStrategy(await db.strategy.findUniqueOrThrow({ where: { id }, select: STRATEGY })) };
+    // Archiving keeps every reference image; restoring shows them again.
+    return { strategy: await withImages(db, workspaceId, toStrategy(await db.strategy.findUniqueOrThrow({ where: { id }, select: STRATEGY }))) };
   });
 }

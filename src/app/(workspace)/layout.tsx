@@ -23,6 +23,8 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
     },
   );
   // An empty value keeps the placeholder that the pages show for it.
-  const known = Object.fromEntries(Object.entries({ ...profile, email: viewer.email }).filter(([, value]) => value));
+  const { photoFile, ...details } = profile;
+  const photoFileId = photoFile?.status === "ready" ? photoFile.id : "";
+  const known = Object.fromEntries(Object.entries({ ...details, photoFileId, email: viewer.email }).filter(([, value]) => value));
   return <AppShell personal={{ today: manilaToday(), profile: known, accounts }}>{children}</AppShell>;
 }
