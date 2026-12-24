@@ -7,7 +7,6 @@ import { Prisma } from "@/generated/prisma/client";
 import { newDeviceToken, newPairingCode, sha256 } from "@/server/connector-auth";
 import { type ConnectorOwner, type VerifiedClaims, withConnector } from "@/server/db";
 import { audit, type Db, inWorkspace, RecordError } from "./core";
-import { existingOf } from "./imports";
 
 /**
  * P2J automatic MT5 synchronization (docs/backend/mt5-integration.md "P2J"). Owner functions run in the owner's session (`inWorkspace`);
@@ -205,11 +204,12 @@ const text8 = (v: Prisma.Decimal | null) => (v === null ? null : v.toString());
 export function liveAccount(viewer: VerifiedClaims, accountId: string): Promise<LiveAccount> {
   return inWorkspace(viewer, async (db, workspaceId) => {
     const where = { workspaceId, accountId };
-    const [positions, orders, snapshot, balance] = await Promise.all([
+    const [positions, orders, snapshot, balance, connection] = await Promise.all([
       db.openPosition.findMany({ where, orderBy: { openedAt: "asc" } }),
       db.pendingOrder.findMany({ where, orderBy: { placedAt: "asc" } }),
       db.accountSnapshot.findFirst({ where: { ...where, source: "sync" }, orderBy: { observedAt: "desc" } }),
       db.tradeDeal.findMany({ where: { ...where, type: { in: [...BALANCE_TYPES] } }, orderBy: { executedAt: "desc" }, take: 50 }),
+      db.accountConnection.findUnique({ where: { workspaceId_accountId: where }, select: { lastSuccessAt: true } }),
     ]);
     return {
       positions: positions.map((p) => ({
@@ -220,7 +220,8 @@ export function liveAccount(viewer: VerifiedClaims, accountId: string): Promise<
         ticket: o.ticket, symbol: o.symbol, type: o.type, volume: o.volume.toString(), price: o.price.toString(), stopLoss: text8(o.stopLoss),
         takeProfit: text8(o.takeProfit), placedAt: o.placedAt.toISOString(), expiresAt: iso(o.expiresAt),
       })),
-      observedAt: iso(positions[0]?.observedAt ?? orders[0]?.observedAt ?? snapshot?.observedAt ?? null),
+      // Rows are rewritten only when a value changes, so "as of" is the last accepted message, which carried the complete lists.
+      observedAt: iso(connection?.lastSuccessAt ?? null),
       snapshot: snapshot && {
         observedAt: snapshot.observedAt.toISOString(), balance: snapshot.balance.toFixed(2), equity: snapshot.equity?.toFixed(2) ?? null,
         floatingPl: snapshot.floatingPl?.toFixed(2) ?? null, margin: snapshot.margin?.toFixed(2) ?? null, freeMargin: snapshot.freeMargin?.toFixed(2) ?? null,
@@ -293,16 +294,34 @@ async function storedRows(db: Db, workspaceId: string, accountId: string, positi
   return { deals, rows };
 }
 
-/** P2I's existing records plus positions whose deals the owner linked to a historical manual trade. */
-async function existingFor(db: Db, workspaceId: string, accountId: string): Promise<ExistingRecords> {
-  const existing = await existingOf(db, workspaceId, accountId);
-  const manualIds = new Set(existing.trades.filter((t) => t.manual).map((t) => t.id));
-  const kept = new Map(existing.keptManual);
-  if (manualIds.size) {
-    const linked = await db.tradeDeal.findMany({ where: { workspaceId, accountId, tradeId: { in: [...manualIds] } }, select: { positionTicket: true, tradeId: true } });
-    for (const l of linked) if (l.positionTicket) kept.set(`POSITION:${l.positionTicket}`, l.tradeId!);
-  }
-  return { ...existing, dealTickets: new Set(), keptManual: kept };
+/**
+ * P2I's existing records (same rules as `existingOf` in imports.ts), read only for the positions in question: their own keys, the account's
+ * historical manual trades (candidates), import decisions on those keys, and deals the owner linked to a manual trade. Proportional to the
+ * message, not to the account's history.
+ */
+async function existingFor(db: Db, workspaceId: string, accountId: string, positions: readonly string[]): Promise<ExistingRecords> {
+  const keys = positions.map((p) => `POSITION:${p}`);
+  const [trades, kept, linked] = await Promise.all([
+    db.trade.findMany({
+      where: { workspaceId, accountId, OR: [{ externalKey: { in: keys } }, { externalKey: null, importBatchId: null }] },
+      select: { id: true, externalKey: true, importBatchId: true, voidedAt: true, symbol: true, direction: true, tradingDay: true, recordedNet: true },
+    }),
+    db.importRow.findMany({ where: { workspaceId, outcome: "possible", message: { in: keys }, batch: { accountId } }, select: { message: true, tradeId: true } }),
+    db.tradeDeal.findMany({
+      where: { workspaceId, accountId, positionTicket: { in: [...positions] }, trade: { externalKey: null, importBatchId: null } },
+      select: { positionTicket: true, tradeId: true },
+    }),
+  ]);
+  const keptManual = new Map(kept.map((k) => [k.message!, k.tradeId ?? ""]));
+  for (const l of linked) keptManual.set(`POSITION:${l.positionTicket}`, l.tradeId!);
+  return {
+    trades: trades.map((t) => ({
+      id: t.id, externalKey: t.externalKey, manual: !t.externalKey && !t.importBatchId, voided: t.voidedAt !== null, symbol: t.symbol, direction: t.direction,
+      day: t.tradingDay.toISOString().slice(0, 10), net: t.recordedNet.toFixed(2),
+    })),
+    dealTickets: new Set(),
+    keptManual,
+  };
 }
 
 /** Closed synchronized positions that resemble a historical manual trade and wait for the owner. */
@@ -311,7 +330,7 @@ async function pendingCandidates(db: Db, workspaceId: string, accountId: string)
   const positions = unlinked.map((u) => u.positionTicket).filter((p): p is string => p !== null);
   if (!positions.length) return [];
   const { rows } = await storedRows(db, workspaceId, accountId, positions);
-  return reviewDeals(rows, await existingFor(db, workspaceId, accountId), true).positions.filter((p) => p.status === "ambiguous");
+  return reviewDeals(rows, await existingFor(db, workspaceId, accountId, positions), true).positions.filter((p) => p.status === "ambiguous");
 }
 
 export interface RebuildCounts {
@@ -339,7 +358,7 @@ async function rebuild(
     const value = (stored: Prisma.Decimal | null, sent: string | null | undefined) => stored ?? (sent ? new Prisma.Decimal(sent) : null);
     return [d.dealTicket, { risk: value(d.riskMoney, extra?.risk), reward: value(d.rewardMoney, extra?.reward) }];
   }));
-  const review = reviewDeals(rows, await existingFor(db, workspaceId, accountId), true);
+  const review = reviewDeals(rows, await existingFor(db, workspaceId, accountId, positions), true);
   const trades = await db.trade.findMany({ where: { workspaceId, accountId, externalKey: { in: review.positions.map((p) => p.key) } }, select: { id: true, externalKey: true, originalRisk: true, originalReward: true, stopLoss: true, takeProfit: true } });
   const byKey = new Map(trades.map((t) => [t.externalKey!, t]));
 
@@ -349,45 +368,54 @@ async function rebuild(
     return cents(ins.reduce((sum: bigint, v) => sum + (big(v)! / 1_000_000n), 0n));
   };
 
-  for (const p of review.positions) {
-    const link = (tradeId: string) =>
-      db.tradeDeal.updateMany({ where: { workspaceId, accountId, positionTicket: p.position, tradeId: null, type: { in: ["buy", "sell"] } }, data: { tradeId } });
-    if (p.status === "new" || (p.status === "ambiguous" && force.has(p.key))) {
-      const t = p.trade!;
-      const [created] = await db.trade.createManyAndReturn({
-        data: [{
+  // Set-based, so a page of 1,000 deals costs a handful of round trips (the database may be on another continent).
+  const toCreate = review.positions.filter((p) => p.status === "new" || (p.status === "ambiguous" && force.has(p.key)));
+  if (toCreate.length) {
+    const created = await db.trade.createManyAndReturn({
+      data: toCreate.map((p) => {
+        const t = p.trade!;
+        return {
           workspaceId, accountId, externalKey: t.externalKey, ticket: t.ticket, tradingDay: new Date(`${t.tradingDay}T00:00:00Z`), openedAt: new Date(t.openedAt),
           closedAt: new Date(t.closedAt), sourceTimezone: zone, symbol: t.symbol, direction: t.direction, entryPrice: t.entryPrice, exitPrice: t.exitPrice,
           stopLoss: t.stopLoss, takeProfit: t.takeProfit, lots: t.lots, commission: t.commission, swap: t.swap, fees: t.fees, recordedNet: t.recordedNet,
           originalRisk: planned(p, "risk"), originalReward: planned(p, "reward"),
           // Never inferred: a synchronized trade starts Unassigned, with no owner risk annotation and no plan of the owner's.
           strategyId: null, initialRisk: null, plannedRr: null,
-        }],
-        skipDuplicates: true,
-        select: { id: true },
-      });
-      if (created) {
-        counts.created++;
-        counts.closedKeys.push(p.key);
-        await link(created.id);
-      }
-    } else if (p.status === "duplicate") {
+        };
+      }),
+      skipDuplicates: true,
+      select: { id: true, externalKey: true },
+    });
+    counts.created = created.length;
+    counts.closedKeys.push(...created.map((t) => t.externalKey!));
+    for (const t of created) byKey.set(t.externalKey!, { id: t.id, externalKey: t.externalKey, originalRisk: null, originalReward: null, stopLoss: null, takeProfit: null });
+  }
+  for (const p of review.positions) {
+    if (p.status === "duplicate") {
       const recorded = byKey.get(p.key);
-      if (recorded) {
-        counts.linked += (await link(recorded.id)).count;
-        // Only empty broker fields are filled. A recorded value is never replaced, and a difference is reported.
-        const fill: Prisma.TradeUpdateInput = {};
-        if (recorded.originalRisk === null && planned(p, "risk")) fill.originalRisk = planned(p, "risk");
-        if (recorded.originalReward === null && planned(p, "reward")) fill.originalReward = planned(p, "reward");
-        if (recorded.stopLoss === null && p.trade?.stopLoss) fill.stopLoss = p.trade.stopLoss;
-        if (recorded.takeProfit === null && p.trade?.takeProfit) fill.takeProfit = p.trade.takeProfit;
-        if (Object.keys(fill).length) await db.trade.update({ where: { id: recorded.id }, data: fill });
-        if (p.note.startsWith("Already recorded with different values")) counts.conflicts++;
-      }
-    } else if (p.status === "ambiguous") counts.candidates++;
+      if (!recorded) continue;
+      // Only empty broker fields are filled. A recorded value is never replaced, and a difference is reported.
+      const fill: Prisma.TradeUpdateInput = {};
+      if (recorded.originalRisk === null && planned(p, "risk")) fill.originalRisk = planned(p, "risk");
+      if (recorded.originalReward === null && planned(p, "reward")) fill.originalReward = planned(p, "reward");
+      if (recorded.stopLoss === null && p.trade?.stopLoss) fill.stopLoss = p.trade.stopLoss;
+      if (recorded.takeProfit === null && p.trade?.takeProfit) fill.takeProfit = p.trade.takeProfit;
+      if (Object.keys(fill).length) await db.trade.update({ where: { id: recorded.id }, data: fill });
+      if (p.note.startsWith("Already recorded with different values")) counts.conflicts++;
+    } else if (p.status === "ambiguous" && !force.has(p.key)) counts.candidates++;
     else if (p.status === "open") counts.open++;
     else if (p.status === "incomplete") counts.incomplete++;
-    else counts.invalid++;
+    else if (p.status === "invalid") counts.invalid++;
+  }
+  // Every unlinked trade deal of a position that now has its trade (new, or recorded earlier by an import or a sync) is linked at once.
+  // The pairs are resolved here, not by joining trades in SQL: a join would run the trades policy for every candidate row.
+  const links = review.positions.filter((p) => byKey.has(p.key)).map((p) => [p.position, byKey.get(p.key)!.id] as const);
+  if (links.length) {
+    counts.linked = await db.$executeRaw`
+      UPDATE app.trade_deals d SET trade_id = v.trade_id
+      FROM unnest(${links.map((l) => l[0])}::text[], ${links.map((l) => l[1])}::uuid[]) AS v(position_ticket, trade_id)
+      WHERE d.workspace_id = ${workspaceId}::uuid AND d.account_id = ${accountId}::uuid AND d.trade_id IS NULL AND d.type IN ('buy', 'sell')
+        AND d.position_ticket = v.position_ticket`;
   }
   return counts;
 }
@@ -529,6 +557,7 @@ export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error:
       const stored = new Map((await db.openPosition.findMany({ where })).map((r) => [r.ticket, r]));
       const keep = new Set(batch.positions.map((p) => p.ticket));
       await db.openPosition.deleteMany({ where: { ...where, ticket: { notIn: [...keep] } } });
+      const fresh: Prisma.OpenPositionCreateManyInput[] = [];
       for (const { p, at: openedAt } of converted) {
         if (typeof openedAt === "string") continue;
         const values = {
@@ -537,10 +566,11 @@ export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error:
         };
         const old = stored.get(p.ticket);
         if (!old) {
-          await db.openPosition.create({ data: { ...where, ticket: p.ticket, ...values } });
+          fresh.push({ ...where, ticket: p.ticket, ...values });
           event("position_opened", `position:${p.ticket}:opened`, new Date(openedAt), { positionTicket: p.ticket });
-        } else await db.openPosition.update({ where: { id: old.id }, data: values });
+        } else if (changed(old, values)) await db.openPosition.update({ where: { id: old.id }, data: values });
       }
+      if (fresh.length) await db.openPosition.createMany({ data: fresh, skipDuplicates: true });
     }
     if (batch.orders) {
       counts.orders = batch.orders.length;
@@ -555,8 +585,8 @@ export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error:
           placedAt: new Date(placed), rawTime: o.time, expiresAt: expires === null ? null : new Date(expires), observedAt: at,
         };
         const old = stored.get(o.ticket);
-        if (old) await db.pendingOrder.update({ where: { id: old.id }, data: values });
-        else await db.pendingOrder.create({ data: { ...where, ticket: o.ticket, ...values } });
+        if (!old) await db.pendingOrder.create({ data: { ...where, ticket: o.ticket, ...values } });
+        else if (changed(old, values)) await db.pendingOrder.update({ where: { id: old.id }, data: values });
       }
     }
 
@@ -644,6 +674,17 @@ export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error:
     } as ConnectorAnswer;
   });
   return result ?? refuse(401, "revoked", "This connector is not paired or was revoked. Pair it again in TradeAxis.");
+}
+
+/** True when any reported value differs from the stored row (observation time aside), so unchanged rows are not rewritten. */
+function changed(old: Record<string, unknown>, values: Record<string, unknown>): boolean {
+  const norm = (v: unknown) => (v === null || v === undefined ? null : v instanceof Date ? v.toISOString() : typeof v === "object" ? String(v) : String(v));
+  const same = (a: unknown, b: unknown) => {
+    const [x, y] = [norm(a), norm(b)];
+    if (x === null || y === null) return x === y;
+    return /^-?\d+(\.\d+)?$/.test(x) && /^-?\d+(\.\d+)?$/.test(y) ? exact(x) === exact(y) : x === y;
+  };
+  return Object.entries(values).some(([key, value]) => key !== "observedAt" && !same(old[key], value));
 }
 
 async function failRun(db: Db, owner: ConnectorOwner, accountId: string, code: string, at: Date) {
