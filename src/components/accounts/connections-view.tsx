@@ -42,7 +42,7 @@ export function ConnectionsView() {
         title="Account connections"
         description="Manage connection identities and account setup costs."
         actions={
-          <>
+          <div className="financial-actions">
             {PERSONAL && (
               <Button variant="primary" onClick={() => setConnecting(true)}>
                 <Glyph char="+" /> Connect MT5
@@ -51,7 +51,7 @@ export function ConnectionsView() {
             <Button variant={PERSONAL ? "default" : "primary"} onClick={() => setAdding(true)}>
               <Glyph char="+" /> Add connection
             </Button>
-          </>
+          </div>
         }
       />
       <div role="status">{message && <Notice>{message}</Notice>}</div>

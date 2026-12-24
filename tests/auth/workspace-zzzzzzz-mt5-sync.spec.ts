@@ -100,7 +100,7 @@ test("an existing account offers Connect MT5 on its card and its own page, namin
   await expect(page.getByRole("link", { name: "Connect account" })).toBeVisible();
   await shot("1-accounts");
   await open(page, "/accounts/connections");
-  await expect(page.getByRole("button", { name: "Connect MT5", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "+ Connect MT5", exact: true })).toBeVisible();
   const card = page.locator(".connection-card").filter({ hasText: LABEL });
   await expect(card.getByRole("button", { name: `Connect MT5: ${LABEL}` })).toBeVisible();
   await shot("2-connections-card-connect");
