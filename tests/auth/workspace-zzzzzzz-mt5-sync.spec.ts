@@ -381,14 +381,15 @@ test("P2J-R live MT5 data: empty, loading, stale and offline states", async () =
   // Loading: the section keeps its frame while the live picture is on its way.
   await page.route("**/accounts/**", async (route) => {
     if (route.request().method() === "POST") await new Promise((r) => setTimeout(r, 2500));
-    await route.continue();
+    await route.fallback().catch(() => undefined);
   });
   await page.reload();
   const busy = page.locator("[data-testid=live-broker][aria-busy=true]");
   await expect(busy).toBeVisible({ timeout: 20_000 });
   await busy.scrollIntoViewIfNeeded();
   await busy.screenshot({ path: `${LIVE_SHOTS}/state-loading.png`, animations: "disabled" });
-  await page.unroute("**/accounts/**");
+  // Wait for delayed requests still in the handler, so none is answered after the route is gone.
+  await page.unrouteAll({ behavior: "wait" });
   await expect(page.locator("[data-testid=live-broker]:not([aria-busy])")).toBeVisible({ timeout: 20_000 });
 
   // Stale: MT5 itself reports no broker connection; figures are labelled with their time.
