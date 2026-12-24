@@ -747,7 +747,50 @@ manual tests of their own; the acceptance evidence below is the automated accept
   report's total); they are not in the repository. Tests: unit `tests/unit/mt5-report.test.ts`, DB `tests/db/imports.test.ts` "P2I-R",
   signed-in `tests/auth/workspace-zzzzzz-mt5-report.spec.ts`, synthetic files from `tests/unit/mt5-report-fixture.ts`.
 
+## P2I-R2: import automation, UI cleanup, account performance and automatic currency conversion, 2026-12-24
+
+No migration: every change uses existing tables, columns, grants and RLS (`account_snapshots.source` already allowed `import`;
+`exchange_rates` already held a named source and reference).
+
+- **Root cause (owner's video, demo account Account Details empty):** `accountData()` called the analytics engine without a scope, so it
+  analysed the group "all" with the default environment "real" and the demo account excluded itself: $0.00, "0 saved trades", no recent
+  trades and empty growth/profit charts, while Overview and Performance by Period (which pass the account id) were right. Fixed by
+  analysing the account's own scope; regression test in `tests/unit/accounts.test.ts`. Balance, equity and margin had no broker data:
+  a native report's account summary (Balance, Equity, Margin, Free Margin, Margin Level, Floating P/L at its `Date:`) is now saved as an
+  `import` snapshot when equity = balance + floating P/L and credit is 0; otherwise nothing is saved and the values stay N/A. Floating
+  P&L is shown only from such a snapshot (MT5-reported), never equity − balance unconditionally. Equity drawdown still needs a series
+  of snapshots and stays N/A; realized drawdown comes from closed trades.
+- **Import (A):** upload first; `detectAccount()` (`src/lib/mt5-report.ts`) finds the one account with the file's login and server and
+  checks its currency, in the browser for display and on the server for preview and confirmation (workspace-scoped query + RLS). None →
+  "Create account"; two → ambiguous; archived, other server or other currency → blocked. A CSV names its account only through an MT5
+  `Account:` line above its table, else it is refused. The server time zone of an account's last import is offered again. Minimal
+  preview: detected account, trading period, closed trades, net P&L, new/duplicate; row review folded unless a decision is needed.
+  Cross-format duplicates, digest, explicit confirmation, journal notes and strategy assignments are unchanged.
+- **Overview and Calendar (B, C):** a demo scope shows exactly Net P&L, Win rate, Profit factor and Closed trades; no finance selector,
+  entry button, financial cards, cash chart, Expenses breakdown, cash-flow calendar modes, financial monthly metrics or simulated
+  banner. Calendar filters (environment, account scope filtered by environment) sit in the header; the scope box, the banner and the
+  dropdown beside the month navigation are gone. The mixed Real + Demo notice stays (essential warning).
+- **Automatic rates (E):** provider Frankfurter (`src/server/fx/provider.ts`): ECB euro reference rates, free, no account or key, no
+  published quota, latest and historical from 1999, all 10 supported currencies; pairs without EUR are the provider's cross of two ECB
+  rates. Requests carry only currency codes and dates. Before each workspace load (`refreshRates`, `src/server/dal/fx-auto.ts`) the
+  server lists every (currency, day) its ledger entries and closed trades convert on, skips days with any saved rate (manual or
+  fetched; saved rates are the cache) and fetches the rest in one request per currency. Day policy: a publication day uses its own
+  rate; weekends and holidays use the previous publication (reference "ECB <day> (previous available rate)"), saved only for past days;
+  today before publication is provisional (display only, never saved or locked); on provider failure a saved provider rate of the same
+  pair from the 7 days before is shown as stale (display only); nothing else is ever assumed. A new financial record on a past day
+  without a rate fetches and locks that day's rate. One audit line per fetch (counts and pairs, no amounts). The provider is off with
+  `TRADEAXIS_FX_PROVIDER=off` (CI) and in tests. Global display currency selector in the top bar (workspace setting), with source and
+  last update in its tooltip and a "Stale" marker; manual rates and corrections folded under "advanced" in Settings. Current balances
+  (Accounts, Account Details) use the latest saved rate of the pair; without one the native amount is shown with its currency.
+- **Tests:** unit `tests/unit/fx-auto.test.ts`, `tests/unit/mt5-report.test.ts` (detection, CSV identity, snapshot), `accounts.test.ts`;
+  DB `tests/db/fx-auto.test.ts` (fetch + cache, weekend policy, provisional, stale, malformed answer, manual rate kept, workspace
+  isolation) and `tests/db/imports.test.ts` (detection, cross-workspace, ambiguous, currency, CSV without identity, snapshot);
+  signed-in specs updated for the detection flow and the demo Overview.
+- **Limitations:** a CSV without an `Account:` line cannot be imported (MT5 writes no CSV history); balance, equity and margin are as of
+  the last imported report, not live; equity drawdown and margin charts need P2J snapshots; the provider's rates are ECB reference rates,
+  not broker execution rates.
+
 ## Exact next task
 
-Owner verification of P2I and P2I-R with real MT5 demo reports (HTML or XLSX, uploaded as saved; never committed). P2J and P2K are not started; the P2K private-file items
-are listed in deployment.md.
+Owner verification of P2I-R2 (status P2I_R2_READY_FOR_OWNER_VERIFICATION). P2J and P2K are not started; the P2K private-file items are
+listed in deployment.md.

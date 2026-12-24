@@ -1,9 +1,7 @@
 "use client";
 
 import { memo, useMemo } from "react";
-import { accountOptions } from "@/components/common/filters";
 import { Tabs } from "@/components/common/primitives";
-import { NativeSelect } from "@/components/ui/native-select";
 import { UNAVAILABLE } from "@/lib/analytics/availability";
 import { monthTotals, monthWeeks, spanResult, type SpanResult } from "@/lib/analytics/calendar";
 import { UNASSIGNED } from "@/lib/analytics/query";
@@ -45,17 +43,19 @@ interface ActivityCalendarProps {
   scope: AccountScope;
   /** Decides what "cash flow" means, as on the Overview cards. By default it follows the scope. */
   type?: FinanceType;
-  showScopeFilter?: boolean;
   /** "all", "unassigned" or a strategy id. Trades count by their own tag; cash has no strategy and keeps the account scope. */
   strategyId?: string;
+  /** Trading P&L only (P2I-R2): demo money is virtual, so a demo scope has no cash flow modes. */
+  tradingOnly?: boolean;
   /** Month chosen by the page. Without it the calendars share one visible month. */
   visible?: { year: number; month: number; onMove: (delta: number) => void };
 }
 
 /** Trading and cash activity of the accounts in scope. */
-export const ActivityCalendar = memo(function ActivityCalendar({ scope, type, showScopeFilter, strategyId = "all", visible }: ActivityCalendarProps) {
-  const { calendarMode: mode, resultDisplay: display, environment, ...shared } = useUi("calendarMode", "resultDisplay", "environment", "year", "month");
+export const ActivityCalendar = memo(function ActivityCalendar({ scope, type, strategyId = "all", tradingOnly, visible }: ActivityCalendarProps) {
+  const { calendarMode, resultDisplay: display, environment, ...shared } = useUi("calendarMode", "resultDisplay", "environment", "year", "month");
   const { year, month } = visible ?? shared;
+  const mode: CalendarMode = tradingOnly ? "trading" : calendarMode;
   const records = useWorkspace();
   const split = strategyId !== "all";
   const workspace = useMemo(
@@ -102,22 +102,7 @@ export const ActivityCalendar = memo(function ActivityCalendar({ scope, type, sh
       onMoveMonth={visible?.onMove ?? moveMonth}
       controls={
         <>
-          {showScopeFilter ? (
-            <NativeSelect
-              aria-label="Calendar account scope"
-              className="h-8 text-xs"
-              value={scope}
-              onValueChange={(v) => setUi({ calendarScope: v })}
-              options={[
-                { value: "all", label: "All accounts" },
-                { value: "prop", label: "Prop firm accounts" },
-                { value: "live", label: "Live trading accounts" },
-                ...accountOptions(workspace.accounts),
-              ]}
-            />
-          ) : (
-            <span className="text-xs text-muted-foreground">{scopeName}</span>
-          )}
+          <span className="text-xs text-muted-foreground">{scopeName}</span>
           <ResultDisplaySelect disabled={!trading} />
         </>
       }

@@ -8,6 +8,7 @@ import { setUi, useUi } from "@/state/ui-store";
 import { useWorkspace } from "@/state/workspace-store";
 import { Button } from "@/components/ui/button";
 import { activeItem } from "./nav-items";
+import { CurrencySelect } from "./currency-select";
 import { ThemeToggle } from "./theme-toggle";
 
 function useBreadcrumb() {
@@ -45,6 +46,7 @@ export function Topbar() {
       </div>
       <div className="top-actions">
         {!PERSONAL && <span className="demo">DEMO DATA</span>}
+        <CurrencySelect />
         <ThemeToggle />
       </div>
     </header>

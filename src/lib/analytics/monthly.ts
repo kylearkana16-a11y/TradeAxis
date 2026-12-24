@@ -23,6 +23,8 @@ export const MONTHLY_METRICS = {
   margin: "Financial profit margin",
 } as const;
 export type MonthlyMetric = keyof typeof MONTHLY_METRICS;
+/** Trading metrics only (P2I-R2): a demo scope has no real cash, expenses or financial margin. */
+export const TRADING_MONTHLY: readonly MonthlyMetric[] = ["net", "gain", "r", "winRate", "count", "profitFactor", "retention", "balance"];
 
 export interface MonthValue {
   /** "2026-12" */

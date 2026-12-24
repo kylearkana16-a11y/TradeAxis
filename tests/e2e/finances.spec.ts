@@ -17,7 +17,7 @@ async function addGeneral(page: Page, values: { category?: string; description?:
   if (values.date) await page.getByLabel("Paid, received or due date").fill(values.date);
   if (values.account) await page.getByLabel("Linked account (optional)").selectOption(values.account);
   if (values.repeats) await page.getByLabel("Repeats").selectOption(values.repeats);
-  if (values.currency) await page.getByLabel("Currency").selectOption(values.currency);
+  if (values.currency) await page.getByLabel("Transaction currency").selectOption(values.currency);
   await page.getByRole("button", { name: "Save financial record" }).click();
   await expect(page.getByText("Financial record saved.")).toBeVisible();
 }

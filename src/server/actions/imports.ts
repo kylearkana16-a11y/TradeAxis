@@ -8,8 +8,6 @@ import * as dal from "@/server/dal/imports";
 import { requireUser } from "@/server/session";
 import { describeFailure, type Result } from "./results";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 async function run<T>(name: string, work: (viewer: Awaited<ReturnType<typeof requireUser>>) => Promise<T>): Promise<Result<T>> {
   if (!PERSONAL) return { ok: false, code: "unavailable", error: "Importing needs the private workspace." };
   const viewer = await requireUser();
@@ -25,12 +23,11 @@ const invalid = (error: string): never => {
 };
 
 /**
- * Reads only the expected fields of the untrusted request. The workspace is never part of it; the account id only selects inside the
- * signed-in owner's workspace, and the file is parsed again on the server.
+ * Reads only the expected fields of the untrusted request. Neither the workspace nor the account is part of it (P2I-R2): the server
+ * parses the file again and detects its account inside the signed-in owner's workspace.
  */
 function importInput(raw: unknown): dal.ImportInput {
   const source = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const accountId = typeof source.accountId === "string" && UUID.test(source.accountId) ? source.accountId : invalid("Select a destination account.");
   const format: ImportFormat = source.format === "html" || source.format === "xlsx" || source.format === "xml" ? source.format : "csv";
   const fileName = typeof source.fileName === "string" ? source.fileName : "import.csv";
   if (format !== "csv") {
@@ -42,7 +39,7 @@ function importInput(raw: unknown): dal.ImportInput {
     const timeZone = source.options && typeof source.options === "object" ? (source.options as Record<string, unknown>).timeZone : "";
     const options: Mt5Options = { headerLine: 1, timeZone: typeof timeZone === "string" ? timeZone.slice(0, 64) : "", dateOrder: "ymd", decimal: "." };
     const mapping = Object.fromEntries(DEAL_FIELDS.map((f) => [f.key, null])) as DealMapping;
-    return { accountId, fileName, format, text: "", bytes, mapping, options };
+    return { fileName, format, text: "", bytes, mapping, options };
   }
   const text = typeof source.text === "string" ? source.text : invalid("Choose a CSV file.");
   if (!text.trim()) invalid("The file is empty.");
@@ -61,7 +58,7 @@ function importInput(raw: unknown): dal.ImportInput {
     dateOrder: rawOptions.dateOrder === "dmy" || rawOptions.dateOrder === "mdy" ? rawOptions.dateOrder : "ymd",
     decimal: rawOptions.decimal === "," ? "," : ".",
   };
-  return { accountId, fileName, format, text, bytes: null, mapping, options };
+  return { fileName, format, text, bytes: null, mapping, options };
 }
 
 function decisionsOf(raw: unknown): Decisions {

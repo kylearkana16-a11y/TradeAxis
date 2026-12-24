@@ -1,4 +1,5 @@
 import "server-only";
+import { accountDataOf } from "./accounts";
 import { createHash } from "node:crypto";
 import {
   checkMt5File,
@@ -12,7 +13,19 @@ import {
   type PositionItem,
   serializeReview,
 } from "@/lib/mt5-import";
-import { accountMismatch, checkReport, type ImportFormat, parseReport, REPORT_FORMATS } from "@/lib/mt5-report";
+import {
+  checkReport,
+  csvAccount,
+  CSV_WITHOUT_ACCOUNT,
+  detectAccount,
+  type FileAccount,
+  type ImportFormat,
+  type Mt5Report,
+  parseReport,
+  REPORT_FORMATS,
+  type ReportSnapshot,
+  reportSnapshot,
+} from "@/lib/mt5-report";
 import type { VerifiedClaims } from "@/server/db";
 import { audit, type Db, inWorkspace, RecordError } from "./core";
 import { tradingOf } from "./trading";
@@ -24,8 +37,8 @@ import { tradingOf } from "./trading";
  * with ON CONFLICT DO NOTHING while the account row is locked, so repeated, overlapping and simultaneous imports add each record once.
  */
 
+/** P2I-R2: no destination is sent. The server reads the account the file names and finds it in the signed-in workspace. */
 export interface ImportInput {
-  accountId: string;
   fileName: string;
   /** P2I-R: csv (text, mapped columns) or a native MT5 report (html, xlsx, xml: the file's bytes, read again here). */
   format: ImportFormat;
@@ -41,17 +54,35 @@ export interface ImportInput {
  * "possible" row whose message is its key (POSITION:<id>) and whose trade_id names the manual trade when there was exactly one.
  */
 const KEPT_MANUAL = "possible";
+
 const SKIPPED = new Set(["open", "incomplete", "balance", "canceled"]);
 
-async function destination(db: Db, workspaceId: string, accountId: string, lock: boolean) {
-  const account = await db.account.findFirst({
-    where: { id: accountId, workspaceId },
+/** The account the file names (login, broker server, currency). A CSV without an "Account:" line names none and is refused. */
+async function identify(input: ImportInput): Promise<{ file: FileAccount; report: Mt5Report | null }> {
+  if (input.format === "csv") {
+    const file = csvAccount(input.text, input.options.headerLine);
+    if (!file) throw new RecordError("invalid", CSV_WITHOUT_ACCOUNT);
+    return { file, report: null };
+  }
+  const parsed = await parseReport(input.bytes ?? new Uint8Array(), input.format);
+  if ("error" in parsed) throw new RecordError("invalid", parsed.error);
+  return { file: parsed.report.account, report: parsed.report };
+}
+
+/**
+ * The registered account of the file, detected on the server inside the signed-in workspace only (the query and RLS both scope it).
+ * Missing, ambiguous or mismatched identities refuse the import; "missing" lets the page offer to create the account.
+ */
+async function destination(db: Db, workspaceId: string, file: FileAccount, lock: boolean) {
+  const rows = await db.account.findMany({
+    where: { workspaceId },
     select: { id: true, label: true, login: true, server: true, currency: true, environment: true, archivedAt: true },
   });
-  if (!account) throw new RecordError("missing", "This account does not exist in your workspace. Nothing was imported.");
-  if (account.archivedAt) throw new RecordError("invalid", "This account is archived. Restore it before importing into it.");
+  const found = detectAccount(file, rows.map((r) => ({ ...r, archived: r.archivedAt !== null })));
+  if (found.kind !== "found") throw new RecordError(found.kind === "none" ? "missing" : "invalid", found.message);
+  const { account } = found;
   // Serializes imports into one account; the unique constraints remain the guarantee.
-  if (lock) await db.$queryRaw`SELECT id FROM app.accounts WHERE id = ${accountId}::uuid AND workspace_id = ${workspaceId}::uuid FOR UPDATE`;
+  if (lock) await db.$queryRaw`SELECT id FROM app.accounts WHERE id = ${account.id}::uuid AND workspace_id = ${workspaceId}::uuid FOR UPDATE`;
   return account;
 }
 
@@ -85,7 +116,7 @@ const fileShaOf = (input: ImportInput) => (input.bytes ? createHash("sha256").up
 const formatName = (input: ImportInput) => (input.format === "csv" ? MT5_FORMAT : REPORT_FORMATS[input.format]);
 
 /** Fingerprint of everything the owner reviewed: a confirmation is refused when the file, the choices or the records changed since. */
-function digestOf(accountId: string, fileSha: string, input: ImportInput, review: Mt5Review) {
+function digestOf(accountId: string, fileSha: string, input: ImportInput, review: Mt5Review, snapshot: ReportSnapshot | null) {
   const summary = {
     format: formatName(input),
     accountId,
@@ -94,28 +125,25 @@ function digestOf(accountId: string, fileSha: string, input: ImportInput, review
     options: input.options,
     positions: review.positions.map((p) => [p.key, p.status, p.trade, p.candidates]),
     lines: review.lines.map((l) => [l.line, l.outcome]),
+    snapshot,
   };
   return sha256(JSON.stringify(summary));
 }
 
 type Destination = Awaited<ReturnType<typeof destination>>;
 
-async function check(input: ImportInput, existing: ExistingRecords, account: Destination) {
-  if (input.format === "csv") {
+async function check(input: ImportInput, existing: ExistingRecords, report: Mt5Report | null) {
+  if (!report) {
     const result = checkMt5File(input.text, input.mapping, input.options, existing, Date.now());
     if ("error" in result) throw new RecordError("invalid", result.error);
-    return { ...result, report: null };
+    return { ...result, report: null, snapshot: null };
   }
-  const parsed = await parseReport(input.bytes ?? new Uint8Array(), input.format);
-  if ("error" in parsed) throw new RecordError("invalid", parsed.error);
-  // A report names its own MT5 account: it is imported only into that account.
-  const mismatch = accountMismatch(parsed.report.account, account);
-  if (mismatch) throw new RecordError("invalid", mismatch);
-  const result = checkReport(parsed.report, input.options.timeZone, existing, Date.now());
+  const now = Date.now();
+  const result = checkReport(report, input.options.timeZone, existing, now);
   if ("error" in result) throw new RecordError("invalid", result.error);
   // The account holder's name stays in the file; only the identifiers are kept.
-  const { login, server, currency, environment, mode, company, generated } = parsed.report.account;
-  return { ...result, report: { login, server, currency, environment, mode, company, generated } };
+  const { login, server, currency, environment, mode, company, generated } = report.account;
+  return { ...result, report: { login, server, currency, environment, mode, company, generated }, snapshot: reportSnapshot(report, input.options.timeZone, now) };
 }
 
 const accountView = (a: Destination) => ({
@@ -125,14 +153,16 @@ const accountView = (a: Destination) => ({
 /** Parses and compares the file. Nothing is written. */
 export function previewImport(viewer: VerifiedClaims, input: ImportInput) {
   return inWorkspace(viewer, async (db, workspaceId) => {
-    const account = await destination(db, workspaceId, input.accountId, false);
-    const { table, review, report } = await check(input, await existingOf(db, workspaceId, account.id), account);
+    const { file, report: parsed } = await identify(input);
+    const account = await destination(db, workspaceId, file, false);
+    const { table, review, report, snapshot } = await check(input, await existingOf(db, workspaceId, account.id), parsed);
     const fileSha = fileShaOf(input);
     return {
       account: accountView(account),
       report,
+      snapshot: snapshot && { ...snapshot, observedAt: new Date(snapshot.observedAt).toISOString() },
       fileSha256: fileSha,
-      digest: digestOf(account.id, fileSha, input, review),
+      digest: digestOf(account.id, fileSha, input, review, snapshot),
       table: { headers: table.headers, headerLine: table.headerLine, rows: table.rows.length, stoppedAt: table.stoppedAt },
       review: serializeReview(review),
     };
@@ -159,10 +189,12 @@ function tradeRow(workspaceId: string, accountId: string, batchId: string, zone:
  */
 export function confirmImport(viewer: VerifiedClaims, input: ImportInput, digest: string, decisions: Decisions) {
   return inWorkspace(viewer, async (db, workspaceId) => {
-    const account = await destination(db, workspaceId, input.accountId, true);
-    const { table, review, report } = await check(input, await existingOf(db, workspaceId, account.id), account);
+    // Identity is detected again from the file on the server; the preview's account is never trusted.
+    const { file, report: parsed } = await identify(input);
+    const account = await destination(db, workspaceId, file, true);
+    const { table, review, report, snapshot } = await check(input, await existingOf(db, workspaceId, account.id), parsed);
     const fileSha = fileShaOf(input);
-    if (digestOf(account.id, fileSha, input, review) !== digest) {
+    if (digestOf(account.id, fileSha, input, review, snapshot) !== digest) {
       throw new RecordError("changed", "The file, its settings or your records changed since the preview. Nothing was imported. Review the new preview.");
     }
     if (missingDecisions(review, decisions).length) throw new RecordError("invalid", "Choose what to do with every possible match. Nothing was imported.");
@@ -198,6 +230,16 @@ export function confirmImport(viewer: VerifiedClaims, input: ImportInput, digest
       })),
     );
     if (deals.length) await db.tradeDeal.createMany({ data: deals, skipDuplicates: true });
+    // P2I-R2: the broker's balance, equity and margin printed in the report, kept once per account and report time.
+    const snapshots = snapshot
+      ? await db.accountSnapshot.createMany({
+          data: [{
+            workspaceId, accountId: account.id, observedAt: new Date(snapshot.observedAt), balance: snapshot.balance, equity: snapshot.equity,
+            margin: snapshot.margin, freeMargin: snapshot.freeMargin, marginLevel: snapshot.marginLevel, source: "import",
+          }],
+          skipDuplicates: true,
+        })
+      : { count: 0 };
 
     const keptKeys = new Map(kept.map((p) => [p.position, p]));
     const outcomes = review.lines.map((l) => {
@@ -230,12 +272,13 @@ export function confirmImport(viewer: VerifiedClaims, input: ImportInput, digest
       balance: review.counts.balance,
       canceled: review.counts.canceled,
       deals: deals.length,
+      snapshots: snapshots.count,
     };
     await db.importBatch.update({ where: { id: batch.id }, data: { counts } });
     // Counts only: no amount and no ticket in the audit history.
     await audit(db, viewer, workspaceId, "import.confirmed", "import_batch", batch.id, { format: formatName(input), accountId: account.id, counts });
     const trading = await tradingOf(db, workspaceId);
-    return { batchId: batch.id, counts, trades: trading.trades };
+    return { batchId: batch.id, counts, trades: trading.trades, saved: await accountDataOf(db, workspaceId) };
   });
 }
 

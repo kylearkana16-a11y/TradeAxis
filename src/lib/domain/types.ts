@@ -33,6 +33,10 @@ export interface Account {
   server: string;
   platform: "MT5";
   observedAt: string | null;
+  /** P2I-R2: broker margin in use at the latest snapshot; absent or null when no snapshot reported it. */
+  margin?: number | null;
+  /** P2I-R2: MT5-reported floating P&L of the latest snapshot. Absent (sample data): equity minus balance. Null: unknown. */
+  floating?: number | null;
   /** First day the account's capital was available. Absent: its first recorded trade or transfer. */
   openedOn?: string | null;
   /** Balance in USD before the first recorded trade or transfer. Used when there is no balance snapshot. */
@@ -197,6 +201,25 @@ export interface ExchangeRate {
   /** When a correction replaced it. A superseded rate still explains the records locked to it. */
   supersededAt?: string;
   createdAt: string;
+  /**
+   * P2I-R2: a display-only provider rate, never saved or locked. "provisional": today before the day's publication, the latest
+   * publication. "stale": the provider failed; a saved provider rate of the same pair from the 7 days before.
+   */
+  status?: "provisional" | "stale";
+}
+
+/** P2I-R2: automatic exchange rates, as the last workspace load found them. */
+export interface FxStatus {
+  provider: string;
+  enabled: boolean;
+  /** Newest saved provider rate (its saving time), or null. */
+  lastFetchedAt: string | null;
+  /** Rates saved by the last refresh. */
+  fetched: number;
+  /** The provider was needed and failed. */
+  failed: boolean;
+  /** Conversion days still without any rate. */
+  missing: number;
 }
 
 /**
@@ -219,6 +242,8 @@ export interface Conversion {
   reference?: string;
   /** The record's own locked rate was used. */
   locked?: boolean;
+  /** P2I-R2: converted with a display-only provisional or stale rate. */
+  rateStatus?: "provisional" | "stale";
 }
 
 export type GoalKind =

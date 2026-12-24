@@ -318,6 +318,8 @@ export interface ReportAccount {
 export interface Mt5Report {
   format: ReportFormat;
   account: ReportAccount;
+  /** P2I-R2: the label cells after the Deals table ("Balance:" → "49 956.57"), as printed. Read by `reportSnapshot` only. */
+  summary: Record<string, string>;
   positionRows: GridRow[];
   dealRows: GridRow[];
   positionHeaderLine: number;
@@ -369,7 +371,17 @@ export function readReport(grid: GridRow[], format: ReportFormat): Mt5Report {
   const environment = parts.length >= 4 ? parts[2].toLowerCase() : null;
   const positions = section(grid, "Positions", POSITION_HEADERS);
   const deals = section(grid, "Deals", DEAL_HEADERS);
+  // The account state MT5 prints under the deals: label cells, each followed by its value. The first occurrence of a label wins.
+  const summary: Record<string, string> = {};
+  const after = deals.rows.at(-1)?.line ?? deals.headerLine;
+  for (const row of grid.filter((r) => r.line > after)) {
+    const cells = filled(row);
+    cells.forEach((cell, i) => {
+      if (/^[A-Za-z][A-Za-z /]*:$/.test(cell) && cells[i + 1] !== undefined && !(cell in summary)) summary[cell] = cells[i + 1];
+    });
+  }
   return {
+    summary,
     format,
     account: {
       login: match![1], currency, server, environment, mode: "Hedge",
@@ -725,8 +737,128 @@ export function checkReport(report: Mt5Report, timeZone: string, existing: Exist
   return { table, review };
 }
 
+/* ---------- P2I-R2: automatic account detection ---------- */
+
+/** The MT5 account a file names: login, broker server and deposit currency. Never taken from the file name. */
+export type FileAccount = Pick<ReportAccount, "login" | "server" | "currency" | "environment">;
+
+export const CSV_WITHOUT_ACCOUNT =
+  "This CSV file does not name its MT5 account (login, server and currency), so TradeAxis cannot tell which account it belongs to. Save the report from MT5 as HTML or Open XML (.xlsx), which name the account. Nothing was imported.";
+
+const ACCOUNT_LINE = /^(\d{1,20}) ?\(([^)]*)\)$/;
+
+/**
+ * The account a CSV file names, when it carries the "Account:" line of an MT5 report above its table (for example a report saved as
+ * CSV by a spreadsheet). MT5 itself writes no CSV history, so most CSV files name no account and cannot be imported automatically.
+ */
+export function csvAccount(text: string, headerLine: number): FileAccount | null {
+  const lines = text.split(/\r?\n/).slice(0, Math.max(0, headerLine - 1)).slice(0, 40);
+  for (const line of lines) {
+    const cells = line.split(/[,;\t]/).map((c) => c.trim().replace(/^"|"$/g, "").trim());
+    const at = cells.findIndex((c) => c === "Account:");
+    if (at < 0) continue;
+    // The value is split by the delimiter when it was not quoted: join the rest of the line back.
+    const value = cells.slice(at + 1).filter(Boolean).join(", ").replace(/\(\s*/, "(").replace(/\s+,/g, ",");
+    const match = ACCOUNT_LINE.exec(value);
+    if (!match) return null;
+    const parts = match[2].split(",").map((p) => p.trim());
+    if (!/^[A-Z]{3}$/.test(parts[0] ?? "") || !parts[1]) return null;
+    return { login: match[1], currency: parts[0], server: parts[1], environment: parts.length >= 4 ? parts[2].toLowerCase() : null };
+  }
+  return null;
+}
+
+export interface DetectableAccount {
+  id: string;
+  label: string;
+  login: string;
+  server: string;
+  currency?: string | null;
+  archived: boolean;
+}
+
+export type Detection<T extends DetectableAccount> =
+  | { kind: "found"; account: T }
+  | { kind: "none" | "ambiguous" | "blocked"; message: string };
+
+const serverKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/**
+ * The one registered account a file belongs to, found by its verified login and broker server, then checked against its currency.
+ * Only the given accounts (the signed-in workspace's) are searched. No match, two matches, an archived account or another currency
+ * block the import with what is missing; nothing is ever guessed.
+ */
+export function detectAccount<T extends DetectableAccount>(file: FileAccount, accounts: readonly T[]): Detection<T> {
+  const id = `MT5 login ${file.login} on ${file.server} (${file.currency})`;
+  const sameLogin = accounts.filter((a) => a.login.trim() === file.login);
+  const matches = sameLogin.filter((a) => serverKey(a.server) === serverKey(file.server));
+  if (matches.length > 1) {
+    const names = matches.map((a) => a.label).join(", ");
+    return { kind: "ambiguous", message: `${matches.length} accounts in your workspace use ${id}: ${names}. Keep one: archive or correct the others in Accounts. Nothing was imported.` };
+  }
+  if (!matches.length) {
+    const other = sameLogin[0];
+    return other
+      ? { kind: "blocked", message: `${other.label} has login ${file.login}, but on server ${other.server}, not ${file.server}. Correct the account's server in Accounts. Nothing was imported.` }
+      : { kind: "none", message: `No account in your workspace matches ${id}. Create it in Accounts with this login, server and currency, then import again.` };
+  }
+  const [account] = matches;
+  if (account.archived) return { kind: "blocked", message: `${account.label} is archived. Restore it in Accounts before importing into it.` };
+  const mismatch = accountMismatch(file, account);
+  return mismatch ? { kind: "blocked", message: mismatch } : { kind: "found", account };
+}
+
+/* ---------- P2I-R2: the broker's account state in a report ---------- */
+
+/** Balance and equity as MT5 printed them at the report's time, in the account currency (2 decimals). */
+export interface ReportSnapshot {
+  observedAt: number;
+  balance: string;
+  equity: string;
+  margin: string | null;
+  freeMargin: string | null;
+  marginLevel: string | null;
+  floating: string;
+}
+
+const centsOf = (raw: string | undefined) => {
+  if (raw === undefined) return null;
+  const value = parseDecimal(raw.replace(/%$/, ""), ".");
+  if (typeof value === "string" || value % 1_000_000n !== 0n) return null;
+  return value / 1_000_000n;
+};
+const centsString = (cents: bigint) => `${cents < 0n ? "-" : ""}${(cents < 0n ? -cents : cents) / 100n}.${String((cents < 0n ? -cents : cents) % 100n).padStart(2, "0")}`;
+
+/**
+ * The account state printed at the end of a report ("Date:" in the broker server's time zone): real broker data, saved as an import
+ * snapshot. Kept only when it is complete and consistent: balance, equity and floating P/L readable, and equity = balance + floating P/L
+ * (no credit), so the floating P&L shown later is the one MT5 reported. Anything else: null, and balance and equity stay unavailable.
+ */
+export function reportSnapshot(report: Pick<Mt5Report, "account" | "summary">, timeZone: string, now: number): ReportSnapshot | null {
+  const s = report.summary ?? {};
+  const wall = parseWallTime(report.account.generated, "ymd");
+  const observedAt = wall && isSupportedZone(timeZone) ? zonedToUtc(wall, timeZone) : null;
+  const [balance, equity, floating] = [centsOf(s["Balance:"]), centsOf(s["Equity:"]), centsOf(s["Floating P/L:"])];
+  const credit = s["Credit Facility:"] === undefined ? 0n : centsOf(s["Credit Facility:"]);
+  if (typeof observedAt !== "number" || observedAt > now || balance === null || equity === null || floating === null || credit !== 0n) return null;
+  if (balance + floating !== equity) return null;
+  const optional = (label: string) => {
+    const cents = centsOf(s[label]);
+    return cents === null ? null : centsString(cents);
+  };
+  return {
+    observedAt,
+    balance: centsString(balance),
+    equity: centsString(equity),
+    margin: optional("Margin:"),
+    freeMargin: optional("Free Margin:"),
+    marginLevel: optional("Margin Level:"),
+    floating: centsString(floating),
+  };
+}
+
 /** Refuses a report saved from another MT5 account than the destination. Servers are compared without spaces, case or punctuation. */
-export function accountMismatch(report: ReportAccount, account: { login: string; server: string; currency?: string | null }): string | null {
+export function accountMismatch(report: Pick<ReportAccount, "login" | "server" | "currency">, account: { login: string; server: string; currency?: string | null }): string | null {
   const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
   if (report.login !== account.login.trim()) {
     return `This report is for MT5 login ${report.login}, but the destination account has login ${account.login}. Nothing was imported.`;

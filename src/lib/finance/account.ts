@@ -16,7 +16,8 @@ export function accountData(account: Account, data: { trades: readonly Trade[]; 
   const allCash = data.cash.filter((r) => r.account === account.id);
   const records = { trades: allTrades, cash: allCash };
   const range = periodRange(data.period);
-  const analysis = analyze({ accounts: [account], ...records }, range);
+  // The account's own scope (P2I-R2): a group scope would apply the real-only environment default and drop a demo account's trades.
+  const analysis = analyze({ accounts: [account], ...records }, { scope: account.id, ...range });
   const { trades, stats } = analysis;
   const cash = inPeriod(allCash, data.period);
   return {
@@ -28,7 +29,12 @@ export function accountData(account: Account, data: { trades: readonly Trade[]; 
     analysis,
     prop: propCash(cash),
     live: liveFunding(cash),
-    floating: account.balance == null || account.equity == null ? null : roundCents(account.equity - account.balance),
+    floating:
+      account.floating !== undefined
+        ? account.floating
+        : account.balance == null || account.equity == null
+          ? null
+          : roundCents(account.equity - account.balance),
     highest: highestBalance(account, records),
     /** Date of the first closed trade on record. */
     firstTrade: allTrades.reduce<string | null>((first, t) => (first === null || t.date < first ? t.date : first), null),
