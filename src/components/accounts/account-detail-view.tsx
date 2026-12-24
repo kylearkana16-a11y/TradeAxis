@@ -19,6 +19,7 @@ import { TradeTable } from "@/components/common/trade-table";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { isProp, type Account, type Trade } from "@/lib/domain/types";
 import { syncTime } from "@/lib/connector/state";
+import { syncSecond } from "@/lib/connector/live-format";
 import { LiveBroker } from "./live-broker";
 import { canConnect, ConnectorActions, Mt5ConnectPanel } from "./mt5-connect";
 import { connectionLabel, isDemo } from "@/lib/accounts/environment";
@@ -136,13 +137,12 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
           label="Floating P&L"
           value={current(data.floating, true)}
           hint="Open positions' profit as the broker reported it"
-          context={data.floating === null ? "Not reported by the broker" : "Reported by the broker"}
+          context={data.floating === null ? "Not reported by the broker" : account.observedAt ? `Reported ${syncSecond(account.observedAt)}` : "Reported by the broker"}
           tone={toneOf(data.floating)}
         />
         <Metric label="Realized net P&L" value={formatUsd(data.stats.net, true)} hint="Selected period · net costs" context="Selected period, after costs" tone={toneOf(data.stats.net)} />
       </MetricGrid>
       <Tabs label="Account sections" variant="underline" items={TABS} value={tab} onChange={setTab} />
-      {tab === "overview" && PERSONAL && account.connection?.sync && <LiveBroker account={account} />}
       {tab === "overview" && <OverviewTab data={data} onShowHistory={() => setTab("history")} />}
       {tab === "history" && (
         <TradeActivity
@@ -188,6 +188,8 @@ function OverviewTab({ data, onShowHistory }: { data: AccountData; onShowHistory
         </PanelHead>
         <ActivityCalendar scope={data.account.id} tradingOnly={isDemo(data.account)} />
       </Card>
+      {/* P2J-R: the connector's live picture follows the account calendar; nothing above it moves when it loads or refreshes. */}
+      {PERSONAL && data.account.connection?.sync && <LiveBroker account={data.account} />}
       <Card className="panel page-panel">
         <PanelHead title="Recent closed trades" description="Click a trade to inspect its recorded result.">
           <Button size="small" onClick={onShowHistory}>
