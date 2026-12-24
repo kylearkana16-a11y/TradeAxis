@@ -64,9 +64,10 @@ Database tests refuse every server that is not local, and create and drop a data
 - Permissions: `contents: read`. Actions pinned by commit. The workflow uses no secret, and none may be added to these jobs.
 - No deployment job.
 
-**Limit:** GitHub refuses branch protection for this private repository on its current plan, and auto-merge is off. Checks can run but cannot be
-required. Until that changes, whoever merges must confirm that every job passed on the exact head commit: `gh pr checks <number>`.
-Never merge a failed, cancelled or unfinished run.
+**Branch protection (since 2026-12-24, repository temporarily public):** `main` requires a pull request and all 8 checks above (bound to the
+GitHub Actions app), up to date with `main`, for administrators too; no force push, no deletion. Auto-merge stays off. Still confirm every
+job on the exact head commit with `gh pr checks <number>` before merging. Never merge a failed, cancelled or unfinished run. Dependabot alerts
+and security updates are on; their pull requests run the same read-only workflow.
 
 Sources: [Prisma 7 upgrade](https://www.prisma.io/docs/guides/upgrade-prisma-orm/v7),
 [Prisma config](https://docs.prisma.io/docs/orm/v7/reference/prisma-config-reference).

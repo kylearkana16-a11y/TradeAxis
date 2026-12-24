@@ -675,7 +675,40 @@ Full defect, root cause, fix and limitations: `security.md`, "P2H-R".
   waiting 5 minutes in the browser; a real server restart is simulated by a row left `validating` past its deadline; no malware scanning;
   the official project received no synthetic file. Cosmetic: a receipt under 5 KB shows "0.00 MB".
 
+## P2H closeout, owner acceptance and GitHub security, 2026-12-24
+
+**Owner approval:** the owner accepted P2H-R.1 on 2026-12-24 and authorized P2I (P2H_PRIVATE_FILE_STORAGE_COMPLETE). The owner reported no
+manual tests of their own; the acceptance evidence below is the automated acceptance only.
+
+- **Release evidence, verified at closeout:** PR #33 merged 2026-12-24 02:51 UTC as `5314f50` (release head `d716c45`); the official project
+  records `20261224100000_private_file_storage` with checksum `d70ead9ea8e1b2a76c1dd2fdc05c44b5d9b831b3440002b051a4d9793b2d5d92`, finished
+  and not rolled back, equal to the file in the repository (read-only check). Bucket `workspace-files` private, 3,145,728 bytes, 0 public
+  buckets, 3 storage policies (select, insert, delete), 0 objects; 23 RLS tables, 87 policies, 81 `tradeaxis_app` grants, 6 migrations.
+- **Hardening delivered:** strict token mode, seven-state file lifecycle, exact-key cleanup (P2H-R above).
+- **Automated acceptance:** P2H-R.1 above (sign-in 85, browser 56 + 44 + 41, unit 302, database 220; CI run 51491821926).
+- **CI restored:** the Actions billing block ended when the repository became public. Main CI green: run 51495108265 on `5314f50` and run
+  51502451249 on `2fc0631`, 8/8 each.
+- **PR #34** (main `2fc0631`): the temporary public repository policy (CLAUDE.md "Temporary Public Repository").
+- **Open, deferred to P2K:** per-user storage quotas, malware scanning review, rate limits on reservations and `/api/files`, scheduled file
+  cleanup worker (deployment.md); a receipt under 5 KB shows "0.00 MB".
+
+**GitHub security (owner-authorized, applied 2026-12-24 and read back through the API):**
+
+- Branch protection on `main`: pull request required (0 approvals, because a solo owner cannot approve their own pull request); all 8 CI
+  checks required and bound to the GitHub Actions app (`Typecheck and lint`, `Unit tests`, `Production build`, `Database tests`, `Sign-in
+  tests`, `Browser tests (1/3)`, `(2/3)`, `(3/3)`); branch must be up to date with `main` before merging; conversations resolved; applies to
+  administrators too (no bypass); force pushes and deletion blocked.
+- Unchanged: workflow token read-only, Actions limited to GitHub-owned actions, approval required for every external contributor's
+  workflow, no repository secrets, secret scanning and push protection on, repository public.
+- Dependabot alerts and Dependabot security updates enabled. Compatible with CI: Dependabot pull requests run the same read-only workflow with
+  no secret. First alert (#2, high): `mysql2` <= 3.24.6, a development-only dependency of the Prisma CLI; TradeAxis uses PostgreSQL and never
+  loads it. Review any Dependabot pull request like any other: green CI, then merge.
+- **Merge process now:** open a pull request, wait for all 8 checks on the head commit, update the branch if `main` moved (`gh pr update-branch`,
+  then wait for the new run), merge with a merge commit. A direct push or a merge with a failed check is refused by GitHub, also for the
+  owner. Limitation: if CI cannot run (for example Actions billing), nothing can merge until it runs again or the owner changes the
+  protection in the GitHub settings.
+
 ## Exact next task
 
-Owner acceptance of P2H/P2H-R on the official project (PR #33 merged, migration applied). Then a closeout docs PR. P2I, P2J and P2K are not
-started; the P2K private-file items are listed in deployment.md.
+P2I (MT5 CSV import) on `feat/p2i-mt5-csv-import`, authorized by the owner 2026-12-24. P2J and P2K are not started; the P2K private-file items
+are listed in deployment.md.
