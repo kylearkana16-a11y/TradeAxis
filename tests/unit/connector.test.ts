@@ -159,4 +159,15 @@ describe("the MT5 connector source is read-only", () => {
     // No password, credential or terminal path ever enters a message.
     expect(source).not.toMatch(/ACCOUNT_PASSWORD|TERMINAL_DATA_PATH|TERMINAL_PATH/);
   });
+
+  test("V: chart captures are opt-in, of one chart of the trade's symbol, named by account and position, and never sent", () => {
+    expect(source).toMatch(/input bool\s+CaptureCharts\s*=\s*false;/);
+    expect(code.match(/ChartScreenShot\(/g)).toHaveLength(1);
+    // Only a chart showing the trade's symbol, saved under the account login, position ticket and side.
+    expect(source).toContain("if(ChartSymbol(chart) != symbol) continue;");
+    expect(source).toContain('"TradeAxis\\\\captures\\\\" + IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)) + "_" + IntegerToString((long)position) + "_" + side + ".png"');
+    // No desktop or window capture API, and no file content is ever read into a request: only the state file's text lines are read.
+    expect(source).not.toMatch(/WinAPI|user32|gdi32|BitBlt|PrintWindow|TerminalScreenShot|FileReadArray|FileLoad|FILE_BIN/);
+    expect(source.match(/FileReadString\(/g)).toHaveLength(6);
+  });
 });

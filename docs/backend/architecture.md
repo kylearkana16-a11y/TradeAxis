@@ -22,7 +22,7 @@ flowchart LR
   Actions --> DAL["Data access layer<br/>requireUser + validation"]
   DAL -->|transaction with user claims| PG[(PostgreSQL + RLS)]
   DAL -->|user session| Files[(Private Storage)]
-  EA[Read-only MT5 agent, later] --> Ingest[Ingest route] --> DAL
+  EA[Read-only MT5 connector, P2J] -->|device token| Ingest["/api/connector/v1/pair, /sync"] -->|withConnector: owner claims| DAL
 ```
 
 | Layer | Planned location | Responsibility |
@@ -31,6 +31,7 @@ flowchart LR
 | Data access | `src/server/dal/*`, marked `server-only` | `requireUser()`, workspace check, queries, DTO mapping |
 | Mutations | `src/server/actions/*` | Validate with the existing builders, write with an audit event in one transaction |
 | Engine | `src/lib/**` | Unchanged and pure. Usable on both sides |
+| Connector (P2J) | `src/app/api/connector/v1/*`, `src/server/dal/connector.ts`, `src/lib/connector/*` | Device-authenticated ingestion; deals go through the P2I position builder, so synced and imported trades are built by the same code |
 
 Existing validators to reuse on the server: `buildManualAccount`, `buildAccountEdit`, `buildFinancialRecord`, `buildGeneralRecord`,
 `buildSettlement`, `parseTradeRisk`, `strategyNameError`, `cleanProfile`, `reviewImport`, `newTrades`. Action input is untrusted even when

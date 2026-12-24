@@ -10,7 +10,7 @@ export const PROTOCOL_VERSION = 1;
 export const LIMITS = { bodyBytes: 1_000_000, deals: 1000, positions: 500, orders: 500 } as const;
 /** The connector's ordinary cadence (seconds). A heartbeat writes at most once per `heartbeatWrite`. */
 export const CADENCE = { heartbeat: 60, minimum: 15, maximum: 600, heartbeatWrite: 50 } as const;
-/** Pairing codes: 10 characters of a 32-letter alphabet without look-alikes (50 bits), valid 10 minutes, shown once. */
+/** Pairing codes: 10 characters of a 31-letter alphabet without look-alikes (about 49 bits), valid 10 minutes, shown once. */
 export const PAIRING = { length: 10, minutes: 10, alphabet: "ABCDEFGHJKMNPQRSTUVWXYZ23456789" } as const;
 
 export type TradeMode = "demo" | "contest" | "real";

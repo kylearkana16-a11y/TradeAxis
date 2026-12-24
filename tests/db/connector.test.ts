@@ -1,7 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, inject, test, vi } from "vitest";
-import { firmKey, parseAccountFields } from "@/lib/accounts/account-input";
+import { firmKey, parseAccountFields, toAccount } from "@/lib/accounts/account-input";
+import { monthTotals } from "@/lib/analytics/calendar";
+import { monthlyValues } from "@/lib/analytics/monthly";
+import { rateBook, toReportingTrades } from "@/lib/finance/fx";
+import { overviewData } from "@/lib/finance/overview";
+import { applySettlements } from "@/lib/finance/settlement";
+import { buildReport } from "@/lib/report-builder";
+import type { ReportSettings } from "@/lib/reports";
 import { parseBatch, type SyncDeal } from "@/lib/connector/protocol";
 import { realizedR, summarizeR } from "@/lib/finance/r-multiple";
 import { suggestDealMapping, type Mt5Options } from "@/lib/mt5-import";
@@ -19,6 +26,8 @@ let accounts: typeof import("@/server/dal/accounts");
 let imports: typeof import("@/server/dal/imports");
 let openWorkspace: typeof import("@/server/dal/workspace").openWorkspace;
 let trading: typeof import("@/server/dal/trading");
+let analytics: typeof import("@/server/dal/analytics");
+let currency: typeof import("@/server/dal/currency");
 
 beforeAll(async () => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:54321");
@@ -31,6 +40,8 @@ beforeAll(async () => {
   imports = await import("@/server/dal/imports");
   ({ openWorkspace } = await import("@/server/dal/workspace"));
   trading = await import("@/server/dal/trading");
+  analytics = await import("@/server/dal/analytics");
+  currency = await import("@/server/dal/currency");
   await admin.connect();
 });
 afterAll(() => admin.end());
@@ -357,6 +368,46 @@ describe("P2J reconciliation, journal and ledger", () => {
     expect((await connector.liveAccount(viewer, a.id)).balanceHistory.map((b) => b.amount)).toEqual(["-1000.00", "50000.00"]);
     expect((await admin.query("SELECT environment FROM app.accounts WHERE id = $1", [a.id])).rows[0].environment).toBe("demo");
     expect(await tradesOf(a.id)).toHaveLength(2);
+  });
+
+  test("W, X: synced trades give one net P&L on Overview, Calendar, Monthly and Reports; a EUR account converts with its day's rate and keeps R", async () => {
+    const { viewer } = await newUser();
+    const usd = await addAccount(viewer);
+    const eur = await addAccount(viewer, { currency: "EUR", server: "Synthetic-EUR" });
+    const a = await connect(viewer, usd);
+    // +266.65 (risk 500), a stop-loss loss of 250 + 8.35 costs = −258.35 (risk 500), +266.65 without MT5 risk; a deposit that is no trade.
+    const loss = closed(2, { day: "2026.12.02", profit: "-250.00", reason: "sl" });
+    const deposit = deal({ ticket: "77", type: "balance", entry: null, symbol: null, volume: "0", price: "0", profit: "5000.00", commission: "0.00", time: "2026.12.01 08:00:00", reason: "client" });
+    expect((await send(a, { deals: [...closed(1), ...loss, ...closed(3, { day: "2026.12.03", risk: null, reward: null }), deposit] })).status).toBe(200);
+    // The EUR account: one position of net 270.00 (278.35 − 8.35 costs), risk 500 EUR.
+    const pairing = await pair(viewer, eur, { currency: "EUR" });
+    await connector.approveDevice(viewer, pairing.deviceId, "UTC");
+    const eurIdentity = identityOf(eur, { currency: "EUR" });
+    expect((await send(pairing, { identity: eurIdentity, deals: closed(4, { profit: "278.35" }) })).status).toBe(200);
+    await currency.createExchangeRate(viewer, { id: randomUUID(), base: "EUR", quote: "USD", date: "2026-12-01", rate: "1.10", source: "Test fixture", reference: "" }, "2026-12-23");
+
+    const read = await analytics.loadWorkspaceRecords(viewer);
+    const accts = read.accounts.map(toAccount);
+    const { converted, unconverted } = toReportingTrades(read.trades, accts, rateBook(read.rates), "USD");
+    expect(unconverted).toHaveLength(0);
+    const eurTrade = converted.find((t) => t.account === eur.id)!;
+    expect([eurTrade.net, realizedR(eurTrade)]).toEqual([297, 0.54]);
+    const usdTrades = converted.filter((t) => t.account === usd.id);
+    expect(usdTrades.map((t) => t.net).sort((x, y) => x - y)).toEqual([-258.35, 266.65, 266.65]);
+    expect(summarizeR(usdTrades)).toMatchObject({ covered: 2, count: 3 });
+
+    // 266.65 − 258.35 + 266.65 + 297.00 = 571.95 on every page, computed by the shared engine from the same records.
+    const p = { accounts: accts, trades: converted, cash: applySettlements(read.cash, read.settlements), strategies: read.strategies };
+    expect(p.cash).toHaveLength(0);
+    expect(overviewData({ ...p, period: "all", type: "all", accountId: "all" }).stats.net).toBe(571.95);
+    expect(monthTotals(converted, null, { from: "2026-12-01", to: "2026-12-31" }).stats.net).toBe(571.95);
+    expect(Object.fromEntries(monthlyValues("net", 2026, { ...p, scope: "all", environment: "all", type: "all" }, "2026-12-31").map((m) => [m.id, m.value]))["2026-12"]).toBe(571.95);
+    const settings: ReportSettings = {
+      type: "portfolio", scope: "all", from: "2026-12-01", to: "2026-12-31", strategyId: "all", firm: "all", accountType: "all", category: "all",
+      group: "all", status: "all", deductibility: "all", currency: "USD", maskLogins: true, includeTrades: true, includeCertificates: false,
+    };
+    expect(buildReport({ ...p, unconvertedTrades: unconverted }, settings)!.figures.find((f) => f.label === "Realized net P&L")!.value).toBe(571.95);
+    expect(await count("SELECT count(*) n FROM app.ledger_entries WHERE workspace_id = (SELECT workspace_id FROM app.accounts WHERE id = $1)", [usd.id])).toBe(0);
   });
 
   test("security: RLS and grants on the new tables, lookup functions return ids only for a live exact hash", async () => {

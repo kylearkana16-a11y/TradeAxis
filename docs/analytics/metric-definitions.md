@@ -27,6 +27,7 @@ conversion). Realized R is always the native net ÷ the native risk, so it never
 | Commission, swap, lots, pips | Totals only when every trade has the value |
 | P&L drawdown | Largest fall of cumulative realized P&L from its peak (starting at zero), by closing day, in the reporting currency |
 | Recovery factor | Net P&L ÷ P&L drawdown; N/A without a fall |
+| Synced trade (P2J) | Built from synced deals by the same position rule as an imported trade. Initial risk = MT5's own money at the entry stop loss (`OrderCalcProfit`, Σ over opening deals), labelled "MT5 at entry"; planned RR = MT5 money at entry take profit ÷ that risk. A later SL/TP change never replaces them. Without an entry stop the risk is N/A, never −1R; an owner risk annotation is kept and shown separately, and is used only when MT5 recorded no risk. Floating P&L = MT5's `ACCOUNT_PROFIT`, never equity − balance |
 | Imported trade (P2I) | One closed MT5 position: net = Σ(profit + commission + swap + fee) over its deals as the broker signed them, in the account's currency; costs are counted once (they are part of net and only displayed as commission, swap and fees). No initial risk, so realized R is N/A until the owner enters it |
 
 ## Returns
