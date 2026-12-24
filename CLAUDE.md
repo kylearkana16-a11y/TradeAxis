@@ -296,6 +296,19 @@ Full plan: `docs/backend/deployment.md`.
    acceptance tests.
 5. No paid service without the owner's approval.
 
+## Temporary Public Repository (owner decision, 2026-12-24)
+
+1. The GitHub repository is temporarily public during development, so that GitHub-hosted CI runs without a paid plan. Return it to private
+   after development, subject to final owner approval.
+2. Before going public a security preflight found no credential, backup, or user or financial record in any branch, commit, pull request,
+   CI log or artifact. The owner accepted that commit author metadata shows personal email addresses. Never commit a secret: the repository
+   is readable by anyone.
+3. Actions: only GitHub-owned actions, workflow token read-only, approval required for every external contributor's pull request, no
+   repository secrets. CI uses only the disposable database on the runner. Never expose production credentials to a pull request workflow.
+   Secret scanning and push protection are on.
+4. Phase 3 remains on hold. Local-first MT5 synchronization remains approved.
+5. This change authorizes no production deployment, database change, migration, registration change, paid service or new phase.
+
 ## Git and Release Rules
 
 - Verify repository and Git status before editing.

@@ -93,6 +93,12 @@ Design, blockers and owner decisions: `docs/backend/implementation-plan.md`.
 | P2K | Integration, security review and public readiness, without deploying (permanent owner decision 2026-12-24, `docs/backend/deployment.md`): public registration, email verification, password recovery, configurable email limits and resend cooldown, automatic individual workspace creation, anti-spam and registration abuse protection, multi-user isolation across all modules, automated security and regression tests. Open item from P2E.1: `tradeaxis_app` still holds table-wide UPDATE on `app.ledger_entries` (every column, including `id`, `workspace_id`, `created_at`); row level security keeps writes inside the user's own workspace, but the grant should be narrowed to the editable columns. Same review from P2F: the grant on `app.trades`, `app.journal_entries` and `app.strategies` is also table-wide; the server writes only whitelisted columns (never `id`, `workspace_id`, `created_at` or source keys); private files (P2H/P2H-R): per-user storage quotas, malware scanning review, upload abuse protection (rate limits on reservations and `/api/files`), scheduled file cleanup worker | Not started |
 | P2L | Public deployment on Vercel (owner authorization required): rotate exposed credentials before public access; production environment variables; Supabase production authentication URLs; Vercel deployment; public email registration with no per-user owner approval; approved SMTP rate limits; verify real email delivery, registration, login, password recovery, MT5 sync and workspace isolation; production acceptance tests | Not started |
 
+## Temporary public repository
+
+Owner decision, 2026-12-24. The repository is temporarily public during development so CI runs on standard GitHub-hosted runners without
+charges; return it to private after development, subject to final owner approval. Phase 3 remains on hold; local-first MT5 synchronization
+remains approved. No production deployment is authorized by this change. Rules: `CLAUDE.md`, section Temporary Public Repository.
+
 ## Public deployment policy
 
 Permanent owner decision, 2026-12-24. TradeAxis launches as a public multi-user application on Vercel. There will be no separate private
