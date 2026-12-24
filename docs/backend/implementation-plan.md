@@ -790,7 +790,13 @@ No migration: every change uses existing tables, columns, grants and RLS (`accou
   the last imported report, not live; equity drawdown and margin charts need P2J snapshots; the provider's rates are ECB reference rates,
   not broker execution rates.
 
+## P2I closeout and owner verification, 2026-12-24
+
+**Owner approval:** the owner reported that P2I and P2I-R2 owner verification passed and approved starting P2J
+(P2I_MT5_IMPORT_COMPLETE). Release evidence: PR #37 (`49647d1`), PR #38 (`b522387`), PR #39 (`ecf6475`), each merged after 8/8 CI; no
+migration in P2I, P2I-R or P2I-R2, so the official project schema is unchanged by the import phases. Limitations stay as recorded above.
+
 ## Exact next task
 
-Owner verification of P2I-R2 (status P2I_R2_READY_FOR_OWNER_VERIFICATION). P2J and P2K are not started; the P2K private-file items are
-listed in deployment.md.
+P2J automatic MT5 synchronization (authorized 2026-12-24) on `feat/p2j-mt5-automatic-sync`. P2K is not started; the P2K private-file items
+are listed in deployment.md.
