@@ -314,7 +314,7 @@ test("P2J-R live MT5 data: below the calendar, margin cards, tabs with counts, p
   await expect(live.getByTestId("positions-total")).toHaveText(`${MINUS}$208.00`);
   // The account's own figure (−119.00, first message) is shown with its own time, never forced to match.
   await expect(live.getByTestId("account-floating-note")).toContainText(`Account floating P&L ${MINUS}$119.00 as of`);
-  await expect(live.getByTestId("account-floating-note")).toContainText("reported at a different moment");
+  await expect(live.getByTestId("account-floating-note")).toContainText("reported in an earlier message");
 
   await tabs.getByRole("button", { name: "Pending orders (2)" }).click();
   await expect(live.locator("tbody tr")).toHaveCount(2);

@@ -246,7 +246,7 @@ function Positions({ live, currency, price }: { live: LiveAccount; currency: str
             {" Account floating P&L "}
             <span className="whitespace-nowrap">{money(snap.floatingPl, currency, true)}</span>
             {` as of ${syncSecond(snap.observedAt)}`}
-            {sameMoment ? ", as MT5 reported it for the account." : ": reported at a different moment, so prices had moved."}
+            {sameMoment ? ", as MT5 reported it for the account." : ": reported in an earlier message, so prices may have moved since."}
           </span>
         )}
       </p>
