@@ -116,7 +116,7 @@ export function LiveBroker({ account }: { account: Account }) {
         {head}
         <div className="live-body">
           <div className="live-metrics">
-            {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-[58px]" />)}
+            {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-[64px]" />)}
           </div>
           <Skeleton className="mt-4 h-8 w-80 max-w-full" />
           <Skeleton className="live-table-skeleton mt-3" />
@@ -145,7 +145,7 @@ export function LiveBroker({ account }: { account: Account }) {
         {!sync.current && (
           <Notice className="warning live-notice">
             <b>{sync.label}.</b> {sync.detail ? `${sync.detail} ` : ""}
-            {`Figures below are as of ${syncTime(at)}, not current.`}
+            {`Figures below are as of ${syncSecond(at)}, not current.`}
           </Notice>
         )}
         {live.candidates.map((c) => (
@@ -194,7 +194,7 @@ const NumHead = ({ className, ...props }: React.ComponentProps<typeof TableHead>
 
 function Side({ side }: { side: string }) {
   const buy = side.toLowerCase().startsWith("buy");
-  return <StatusBadge tone={buy ? "info" : "pending"} className="live-side">{label(side)}</StatusBadge>;
+  return <StatusBadge tone={buy ? "info" : "pending"} className={cn("live-side", buy && "buy")}>{label(side)}</StatusBadge>;
 }
 
 function Positions({ live, currency, price }: { live: LiveAccount; currency: string; price: (symbol: string, v: string | null) => ReactNode }) {
@@ -243,7 +243,9 @@ function Positions({ live, currency, price }: { live: LiveAccount; currency: str
         {missing > 0 ? `; ${missing} not reported, left out of the total.` : "."}
         {snap?.floatingPl != null && (!sameMoment || snap.floatingPl !== total) && (
           <span data-testid="account-floating-note">
-            {` Account floating P&L ${money(snap.floatingPl, currency, true)} as of ${syncSecond(snap.observedAt)}`}
+            {" Account floating P&L "}
+            <span className="whitespace-nowrap">{money(snap.floatingPl, currency, true)}</span>
+            {` as of ${syncSecond(snap.observedAt)}`}
             {sameMoment ? ", as MT5 reported it for the account." : ": reported at a different moment, so prices had moved."}
           </span>
         )}

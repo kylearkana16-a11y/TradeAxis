@@ -721,6 +721,14 @@ body[data-scroll-locked] .auto-scrollbar:not([data-in-dialog=true]) {
   min-width: 34px;
   justify-content: center;
 }
+.live-side.buy {
+  color: #1d4ed8;
+  background: #dbeafe;
+}
+[data-theme=dark] .live-side.buy {
+  color: #93c5fd;
+  background: rgb(59 130 246 / 0.16);
+}
 .live-empty {
   display: grid;
   place-items: center;
