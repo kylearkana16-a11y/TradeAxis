@@ -1,6 +1,6 @@
 ﻿import { describe, expect, test } from "vitest";
 import { checkMt5File, type ExistingRecords, suggestDealMapping } from "@/lib/mt5-import";
-import { accountMismatch, checkReport, formatOfName, parseReport, type ReportFormat, toBase64 } from "@/lib/mt5-report";
+import { accountMismatch, checkReport, csvAccount, detectAccount, formatOfName, parseReport, type ReportFormat, reportSnapshot, toBase64 } from "@/lib/mt5-report";
 import { type FixtureReport, reportCsv, reportHtml, reportSpreadsheetMl, reportXlsx, standardReport, zip } from "./mt5-report-fixture";
 
 /* P2I-R: native MT5 reports. Every file is synthetic (tests/unit/mt5-report-fixture.ts); the layout follows real MT5 reports. */
@@ -165,3 +165,43 @@ describe("P2I-R reading native MT5 reports", () => {
 });
 
 const DEALS_DE = ["Ticket", "Symbol", "Typ", "Richtung", "Volumen", "Preis", "Order", "Kommission", "Gebühr", "Swap", "Gewinn", "Kontostand", "Kommentar"];
+
+describe("P2I-R2 automatic account detection", () => {
+  const file = { login: "7001234", server: "Synthetic-Live", currency: "USD", environment: "demo" };
+  const acc = (id: string, over: Partial<{ login: string; server: string; currency: string; archived: boolean }> = {}) => ({
+    id, label: `Account ${id}`, login: "7001234", server: "Synthetic-Live", currency: "USD", archived: false, ...over,
+  });
+
+  test("finds the one account with the file's login and server; spacing and case of the server do not matter", () => {
+    expect(detectAccount(file, [acc("a", { login: "7009999" }), acc("b", { server: "synthetic live" })])).toMatchObject({ kind: "found", account: { id: "b" } });
+  });
+
+  test("missing, ambiguous, archived, other server and other currency are refused with what is missing", () => {
+    expect(detectAccount(file, [])).toMatchObject({ kind: "none", message: expect.stringMatching(/Create it in Accounts/) });
+    expect(detectAccount(file, [acc("a"), acc("b")])).toMatchObject({ kind: "ambiguous", message: expect.stringMatching(/^2 accounts/) });
+    expect(detectAccount(file, [acc("a", { archived: true })])).toMatchObject({ kind: "blocked", message: expect.stringMatching(/archived/) });
+    expect(detectAccount(file, [acc("a", { server: "Other" })])).toMatchObject({ kind: "blocked", message: expect.stringMatching(/server Other, not Synthetic-Live/) });
+    expect(detectAccount(file, [acc("a", { currency: "EUR" })])).toMatchObject({ kind: "blocked", message: expect.stringMatching(/in USD/) });
+  });
+
+  test("a CSV names its account only through an MT5 Account line above the table", () => {
+    const table = "Time,Deal,Symbol\r\n2026.12.01 09:00:00,1,XAUUSD";
+    expect(csvAccount(`Account:,"7001234 (USD, Synthetic-Live, demo, Hedge)"\r\n${table}`, 2)).toEqual(file);
+    expect(csvAccount(`Account:,7001234 (USD, Synthetic-Live, real, Hedge)\r\n${table}`, 2)).toMatchObject({ login: "7001234", environment: "real" });
+    expect(csvAccount(table, 1)).toBeNull();
+    expect(csvAccount(`Account:,somebody\r\n${table}`, 2)).toBeNull();
+  });
+
+  test("the report's account state becomes a snapshot only when complete and consistent", () => {
+    const account = { ...file, mode: "Hedge" as const, name: "", company: "", generated: "2026.12.20 13:55" };
+    const summary = { "Balance:": "10 000.00", "Equity:": "9 850.00", "Floating P/L:": "-150.00", "Margin:": "200.00", "Free Margin:": "9 800.00", "Margin Level:": "4 925.00%", "Credit Facility:": "0.00" };
+    const now = Date.parse("2026-12-24T00:00:00Z");
+    expect(reportSnapshot({ account, summary }, "UTC", now)).toEqual({
+      observedAt: Date.parse("2026-12-20T13:55:00Z"), balance: "10000.00", equity: "9850.00", margin: "200.00", freeMargin: "9800.00", marginLevel: "4925.00", floating: "-150.00",
+    });
+    expect(reportSnapshot({ account, summary: { ...summary, "Equity:": "9 900.00" } }, "UTC", now)).toBeNull();
+    expect(reportSnapshot({ account, summary: { ...summary, "Credit Facility:": "50.00" } }, "UTC", now)).toBeNull();
+    expect(reportSnapshot({ account, summary: { "Balance:": "10 000.00" } }, "UTC", now)).toBeNull();
+    expect(reportSnapshot({ account: { ...account, generated: "2026.12.25 10:00" }, summary }, "UTC", now)).toBeNull();
+  });
+});

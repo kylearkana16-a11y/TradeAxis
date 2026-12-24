@@ -283,6 +283,29 @@ aside {
 .strategy-detail-header + .strategy-account-filter {
   margin: 16px 0;
 }
+/* P2I-R2: global display currency in the top bar; a stale-rate marker only when the provider failed. */
+.currency-select {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.currency-select select {
+  width: auto;
+  min-width: 72px;
+}
+.currency-stale {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--warning, #b7791f);
+}
+/* P2I-R2: the row-by-row review stays folded unless a decision is needed. */
+.import-details > summary {
+  cursor: pointer;
+  padding: 10px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
 .import-tabs {
   padding: 0 20px 14px;
 }

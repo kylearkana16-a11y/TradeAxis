@@ -1,19 +1,29 @@
 "use client";
 
 import { Card } from "@/components/ui/card";
-import { Notice, PageFooter, PageHeader } from "@/components/common/primitives";
+import { PageFooter, PageHeader } from "@/components/common/primitives";
 import { SimulatedNotice } from "@/components/common/simulated-notice";
+import { accountOptions, EnvironmentSelect } from "@/components/common/filters";
+import { NativeSelect } from "@/components/ui/native-select";
 import { isDemo } from "@/lib/accounts/environment";
-import { accountsInScope, mixesEnvironments, scopeLabel } from "@/lib/finance/scope";
-import { useUi } from "@/state/ui-store";
+import { accountChoices, accountsInScope, mixesEnvironments } from "@/lib/finance/scope";
+import { setUi, useUi } from "@/state/ui-store";
 import { useWorkspace } from "@/state/workspace-store";
-import { EnvironmentSelect } from "@/components/common/filters";
 import { ActivityCalendar, CalendarModeButtons } from "./activity-calendar";
 
+const GROUPS = new Set(["all", "prop", "live"]);
+
+/**
+ * P2I-R2: every filter sits in the page header. The account list follows the environment (Real, Demo or All); a demo scope shows
+ * trading P&L only, because demo money is virtual.
+ */
 export function CalendarView() {
   const { calendarScope, environment } = useUi("calendarScope", "environment");
   const { accounts } = useWorkspace();
-  const shown = accountsInScope(accounts, calendarScope, environment);
+  const choices = accountChoices(accounts, "all", environment);
+  const scope = GROUPS.has(calendarScope) || choices.some((a) => a.id === calendarScope) ? calendarScope : "all";
+  const shown = accountsInScope(accounts, scope, environment);
+  const demo = environment === "demo" || (!GROUPS.has(scope) && shown.length > 0 && shown.every(isDemo));
   return (
     <>
       <PageHeader
@@ -22,17 +32,24 @@ export function CalendarView() {
         actions={
           <>
             <EnvironmentSelect label="Calendar environment" />
-            <CalendarModeButtons />
+            <NativeSelect
+              aria-label="Calendar account scope"
+              value={scope}
+              onValueChange={(v) => setUi({ calendarScope: v })}
+              options={[
+                { value: "all", label: "All accounts" },
+                { value: "prop", label: "Prop firm accounts" },
+                { value: "live", label: "Live trading accounts" },
+                ...accountOptions(choices),
+              ]}
+            />
+            {!demo && <CalendarModeButtons />}
           </>
         }
       />
-      <Notice>
-        <b>Scope:</b>
-        {` ${scopeLabel(accounts, calendarScope)} · Trading P&L includes both selected prop and live-account closed trades. Cash flow shows settled prop expenses/payouts/refunds separately from personal transfers and overhead. Click any date to view its complete daily overview.`}
-      </Notice>
-      <SimulatedNotice simulated={shown.some(isDemo)} mixed={mixesEnvironments(shown)} />
+      <SimulatedNotice simulated={mixesEnvironments(shown)} mixed={mixesEnvironments(shown)} />
       <Card className="panel pt-4">
-        <ActivityCalendar scope={calendarScope} showScopeFilter />
+        <ActivityCalendar scope={scope} tradingOnly={demo} />
       </Card>
       <PageFooter>TradeAxis · Calendar uses synthetic records only.</PageFooter>
     </>

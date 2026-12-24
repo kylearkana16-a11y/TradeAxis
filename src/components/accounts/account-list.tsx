@@ -14,11 +14,12 @@ import { useWorkspace } from "@/state/workspace-store";
 import { connectionLabel } from "@/lib/accounts/environment";
 import { AccountActions } from "./account-actions";
 import { DemoBadge } from "./demo-badge";
+import { currentValueText } from "@/lib/finance/current-value";
 
 /** Account rows with their realized P&L for the selected period. */
 export function AccountList({ accounts }: { accounts: readonly Account[] }) {
   const { period } = useUi("period");
-  const { trades } = useWorkspace();
+  const { trades, book, reportingCurrency } = useWorkspace();
   const open = useOpen();
   const inView = inPeriod(trades, period);
   const net = (a: Account) => tradeStats(inView.filter((t) => t.account === a.id)).net;
@@ -50,7 +51,7 @@ export function AccountList({ accounts }: { accounts: readonly Account[] }) {
       ),
     },
     { header: "Platform / login", cell: (a) => <>{a.platform}<span className="subcell">{`#${a.login}`}</span></> },
-    { header: "Equity*", numeric: true, cell: (a) => formatUsd(a.equity) },
+    { header: "Equity*", numeric: true, cell: (a) => currentValueText(a.equity, a, book, reportingCurrency) },
     { header: "Period net P&L", numeric: true, tone: (a) => toneOf(net(a)), cell: (a) => formatUsd(net(a), true) },
     { header: "Actions", numeric: true, cell: (a) => <AccountActions account={a} /> },
   ];

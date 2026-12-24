@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { Account, CashRecord, Certificate, EvidenceFile, ExchangeRate, Goal, JournalEntry, JournalImage, Settlement, SettlementReversal, Settlements, Strategy, StrategyAssignments, StoredImage, Trade, TradeRisk, TraderProfile } from "@/lib/domain/types";
+import type { Account, CashRecord, Certificate, EvidenceFile, ExchangeRate, FxStatus, Goal, JournalEntry, JournalImage, Settlement, SettlementReversal, Settlements, Strategy, StrategyAssignments, StoredImage, Trade, TradeRisk, TraderProfile } from "@/lib/domain/types";
 import { accountLinks, sameLinks, type AccountLinks } from "@/lib/accounts/account-links";
 import { cascadeDelete, dropDeleted, sampleCash } from "@/lib/accounts/delete-account";
 import { toAccount, type AccountRecord, type FirmRecord } from "@/lib/accounts/account-input";
@@ -41,6 +41,9 @@ export type AccountStart =
       /** P2G-R: the workspace's reporting currency and every exchange rate, superseded revisions included. */
       reportingCurrency: string;
       rates: ExchangeRate[];
+      /** P2I-R2: automatic rate status and display-only (provisional, stale) rates of the last refresh. */
+      fx?: FxStatus | null;
+      transientRates?: ExchangeRate[];
       /** P2H: saved certificates; their files are private. */
       certificates: Certificate[];
     }
@@ -57,6 +60,8 @@ interface WorkspaceState extends WorkspaceRecords {
   /** P2G-R: totals are shown in this currency, converted with these dated rates. The demo stays in USD without rates. */
   reportingCurrency: string;
   rates: ExchangeRate[];
+  fx: FxStatus | null;
+  transientRates: ExchangeRate[];
 }
 
 /** `accounts`, `cash` and `trades` here hold only owner-entered records; fixtures are merged in useWorkspace. */
@@ -86,6 +91,8 @@ const store = createStore<WorkspaceState>({
   unsaved: [],
   reportingCurrency: DEFAULT_REPORTING_CURRENCY,
   rates: [],
+  fx: null,
+  transientRates: [],
 });
 
 /**
@@ -133,6 +140,8 @@ export function hydrateWorkspace(owner?: Partial<TraderProfile>, saved?: Account
       journal: saved.journal,
       reportingCurrency: saved.reportingCurrency,
       rates: saved.rates,
+      fx: saved.fx ?? null,
+      transientRates: saved.transientRates ?? [],
       certificates: saved.certificates,
     }),
     ...(saved && { accountsStatus: saved.status }),
@@ -257,6 +266,11 @@ export function putSavedRates(rates: ExchangeRate[], records: readonly CashRecor
   keepPreviewFx();
 }
 
+/** Personal mode (P2I-R2): the rates after an automatic refresh, with its status and display-only rates. */
+export function putRefreshedRates(rates: ExchangeRate[], fx: FxStatus, transientRates: ExchangeRate[]) {
+  store.set({ rates, fx, transientRates });
+}
+
 /** Personal mode: the saved reporting currency. Original records stay as they are; every view converts again. */
 export function putReportingCurrency(currency: string) {
   store.set({ reportingCurrency: currency });
@@ -301,7 +315,8 @@ const mergeStoredCash = remember((deleted: string[], cashEdits: Part<"cashEdits"
 ]);
 const mergeCash = remember((stored: CashRecord[], settlements: Part<"settlements">) => applySettlements(stored, settlements));
 const mergePayouts = remember((stored: CashRecord[], settlements: Part<"settlements">) => payoutsOf(stored, settlements));
-const mergeBook = remember((rates: ExchangeRate[]) => rateBook(rates));
+// Saved rates come last, so a saved rate always wins over a display-only one of the same pair and day.
+const mergeBook = remember((rates: ExchangeRate[], transient: ExchangeRate[]) => rateBook([...transient, ...rates]));
 /** P2G-R: the one conversion pass. Receipts are applied first, so each receipt and each return converts at its own date. */
 const reportCash = remember((cash: CashRecord[], book: RateBook, currency: string) => toReportingCash(cash, book, currency));
 const reportTrades = remember((trades: Trade[], accounts: Account[], book: RateBook, currency: string) => toReportingTrades(trades, accounts, book, currency));
@@ -318,7 +333,7 @@ function merge(state: WorkspaceState) {
   const currency = state.reportingCurrency;
   // Formatting follows the same currency, set before any page formats a total.
   applyReportingCurrency(currency);
-  const book = mergeBook(state.rates);
+  const book = mergeBook(state.rates, state.transientRates);
   const nativeTrades = mergeTrades(deleted, state.trades, state.attribution, state.strategies, state.tradeRisks);
   const traded = reportTrades(nativeTrades, accounts, book, currency);
   const cash = reportCash(mergeCash(stored, state.settlements), book, currency);
@@ -336,6 +351,8 @@ function merge(state: WorkspaceState) {
     unconvertedTrades: traded.unconverted,
     /** Every trade as recorded, for the journal and record pages. */
     nativeTrades,
+    /** P2I-R2: the rates of every conversion, for current values (balances) converted with the latest verified rate. */
+    book,
     /** Unconverted amounts by currency, for the incomplete-conversion notices. */
     gaps: gapsOf(cash, traded.unconverted),
     assignments: { ...defaultAssignments(accounts, fixtureTrades), ...state.assignments },

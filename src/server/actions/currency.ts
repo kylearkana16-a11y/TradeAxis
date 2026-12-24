@@ -4,6 +4,7 @@ import { manilaToday } from "@/lib/dates";
 import { PERSONAL } from "@/lib/mode";
 import { RecordError } from "@/server/dal/core";
 import * as dal from "@/server/dal/currency";
+import { forgetPageCheck, refreshRates } from "@/server/dal/fx-auto";
 import { requireUser } from "@/server/session";
 import { describeFailure, type Result } from "./results";
 
@@ -29,6 +30,16 @@ const knownId = (id: unknown): string => {
 function textFields<K extends string>(raw: unknown, keys: readonly K[]): Record<K, string> {
   const source = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   return Object.fromEntries(keys.map((key) => [key, typeof source[key] === "string" ? (source[key] as string).trim() : ""])) as Record<K, string>;
+}
+
+/** P2I-R2: fetches the missing rates for the saved reporting currency and returns every rate with the refresh status. */
+export async function refreshRatesAction() {
+  return run("refresh exchange rates", async (viewer) => {
+    forgetPageCheck(viewer);
+    const { status, rates: transientRates } = await refreshRates(viewer, manilaToday());
+    const { rates } = await dal.listRates(viewer);
+    return { rates, fx: status, transientRates };
+  });
 }
 
 export async function setReportingCurrencyAction(currency: unknown) {

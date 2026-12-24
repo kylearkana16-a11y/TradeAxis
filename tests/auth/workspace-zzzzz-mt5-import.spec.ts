@@ -95,6 +95,11 @@ const stillOpen: Deal = { Time: `${mt5Day(20)} 01:00:00`, Deal: "9103", Order: "
 // Net per position = profit - 7.00 commission - 0.25 fee - 1.10 swap. 275 -> 266.65; -120 -> -128.35. Real month total 138.30.
 const MAIN = csv([balance, ...closed(9101, 3, "275.00"), ...closed(9102, 9, "-120.00", "sell"), stillOpen]);
 const file = (name: string, text: string) => ({ name, mimeType: "text/csv", buffer: Buffer.from(text, "utf8") });
+/** P2I-R2: the account is detected from the file. A CSV names it in an MT5 "Account:" line above its table. */
+const LOGINS: Record<string, string> = { [REAL]: "90000031", [DEMO]: "90000032" };
+const named = (label: string, text: string) => `Account:,"${LOGINS[label] ?? label} (USD, Import-Server, real, Hedge)"\r\n${text}`;
+/** The row-by-row review is folded unless a decision is needed. */
+const openReview = () => page.locator("details.import-details").evaluate((d) => ((d as HTMLDetailsElement).open = true));
 
 async function addAccount(label: string, login: string, demo: boolean) {
   await open(page, "/accounts/connections");
@@ -112,22 +117,18 @@ async function addAccount(label: string, login: string, demo: boolean) {
   await expect(page.getByRole("status").filter({ hasText: "manual / not connected" })).toBeVisible();
 }
 
-async function choose(select: Locator, text: string) {
-  const option = await select.locator("option", { hasText: text }).first().getAttribute("value");
-  if (option === null) throw new Error(`No option ${text}`);
-  await select.selectOption(option);
-}
 
-/** Opens Imports, chooses the account and the file, sets UTC and previews. */
+/** Opens Imports, uploads the file (which names its account), checks the detected account, sets UTC and previews. */
 async function preview(label: string, name: string, text: string) {
   await open(page, "/imports");
-  await choose(page.getByLabel("Destination account"), label);
-  await page.getByLabel("CSV file").setInputFiles(file(name, text));
+  await page.getByLabel("CSV file").setInputFiles(file(name, named(label, text)));
+  await expect(page.locator(".detail-pair").filter({ hasText: "Detected account" }).first()).toContainText(label);
   await page.getByLabel("Broker server time zone").selectOption("UTC");
   await timed(`preview ${name}`, async () => {
     await page.getByRole("button", { name: "Preview import" }).click();
     await expect(page.getByRole("heading", { name: "Preview and review" })).toBeVisible();
   });
+  await openReview();
 }
 /** The review filter is a group of pressed-state buttons (Tabs primitive), not ARIA tabs. */
 const tab = (name: RegExp) => page.getByRole("group", { name: "Review filter" }).getByRole("button", { name });
@@ -142,8 +143,8 @@ async function confirmImport(trades: number) {
 /* ---------- tests ---------- */
 
 test("setup: one real and one demo account, nothing imported yet", async () => {
-  await addAccount(REAL, "90000031", false);
-  await addAccount(DEMO, "90000032", true);
+  await addAccount(REAL, LOGINS[REAL], false);
+  await addAccount(DEMO, LOGINS[DEMO], true);
   await open(page, "/imports");
   await expect(page.getByText("No imports yet.")).toBeVisible();
   // Y: there is still no way to create a trade by hand.
@@ -268,15 +269,22 @@ test("T: a demo import stays out of real results", async () => {
 
 test("N/L: wrong type, oversized file, bad values and missing settings are refused with a reason", async () => {
   await open(page, "/imports");
-  await choose(page.getByLabel("Destination account"), REAL);
+  // P2I-R2: a CSV that names no account, or an account this workspace does not have, is refused before any preview.
+  await page.getByLabel("CSV file").setInputFiles(file("ReportHistory-90000031.csv", MAIN));
+  await expect(page.getByRole("alert").filter({ hasText: "does not name its MT5 account" })).toBeVisible();
+  await page.getByLabel("CSV file").setInputFiles(file("unknown.csv", named("12345", MAIN)));
+  await expect(page.getByRole("alert").filter({ hasText: "No account in your workspace matches MT5 login 12345" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Create account" })).toHaveAttribute("href", "/accounts");
+  await expect(page.getByRole("button", { name: "Preview import" })).toHaveCount(0);
   await page.getByLabel("CSV file").setInputFiles({ name: "deals.txt", mimeType: "text/plain", buffer: Buffer.from(MAIN) });
   await expect(page.getByRole("alert").filter({ hasText: "Choose an MT5 report (.html, .htm, .xlsx, .xml) or a .csv file." })).toBeVisible(); // Next.js adds its own (empty) route announcer alert
   await page.getByLabel("CSV file").setInputFiles(file("huge.csv", MAIN + "\r\n" + "x".repeat(1024 * 1024)));
   await expect(page.getByRole("alert").filter({ hasText: "up to 1 MB" })).toBeVisible();
-  await page.getByLabel("CSV file").setInputFiles(file("bad.csv", csv([{ ...closed(9301, 4, "1.00")[0], Volume: "abc" }, { ...closed(9302, 4, "1.00")[0], Time: "31.12.2026 01:00" }])));
-  await expect(page.getByRole("button", { name: "Preview import" })).toBeDisabled(); // no time zone chosen yet
-  await page.getByLabel("Broker server time zone").selectOption("UTC");
+  await page.getByLabel("CSV file").setInputFiles(file("bad.csv", named(REAL, csv([{ ...closed(9301, 4, "1.00")[0], Volume: "abc" }, { ...closed(9302, 4, "1.00")[0], Time: "31.12.2026 01:00" }]))));
+  // P2I-R2: the zone of the account's last import is offered again.
+  await expect(page.getByLabel("Broker server time zone")).toHaveValue("UTC");
   await page.getByRole("button", { name: "Preview import" }).click();
+  await openReview();
   await expect(page.getByText('Volume is not a number: "abc".')).toBeVisible();
   await expect(page.getByText('Time "31.12.2026 01:00" does not match the chosen date order.')).toBeVisible();
   await expect(page.getByRole("button", { name: "Import 0 trades" })).toBeDisabled();

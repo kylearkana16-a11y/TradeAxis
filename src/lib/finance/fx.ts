@@ -63,7 +63,22 @@ export function convert(book: RateBook, amount: number, from: string, to: string
     source: rate.source,
     ...(rate.reference && { reference: rate.reference }),
     ...(locked && { locked }),
+    ...(rate.status && { rateStatus: rate.status }),
   };
+}
+
+/**
+ * P2I-R2: a current value (a balance or equity snapshot) in the reporting currency, with the newest verified rate of the pair on or
+ * before `asOf`, in either direction. Historical records never use this: they convert on their own day with `convert`.
+ */
+export function convertCurrent(book: RateBook, amount: number, from: string, to: string, asOf: string): Conversion {
+  if (from === to) return { status: "same", from, to, date: asOf, originalAmount: amount, amount, rate: "1" };
+  let newest: ExchangeRate | null = null;
+  for (const rate of book.active.values()) {
+    const pair = (rate.base === from && rate.quote === to) || (rate.base === to && rate.quote === from);
+    if (pair && rate.date <= asOf && (!newest || rate.date > newest.date)) newest = rate;
+  }
+  return newest ? convert(book, amount, from, to, newest.date) : { status: "missing", from, to, date: asOf, originalAmount: amount, amount: null };
 }
 
 const recordCurrency = (r: CashRecord) => r.currency ?? "USD";

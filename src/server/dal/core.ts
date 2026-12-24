@@ -1,5 +1,5 @@
 import "server-only";
-import type { AccountRecord } from "@/lib/accounts/account-input";
+import type { AccountRecord, AccountSnapshotRecord } from "@/lib/accounts/account-input";
 import type { AccountConnectionState, AccountEnvironment, AccountStage, AccountStatus, AccountType } from "@/lib/domain/types";
 import type { Prisma } from "@/generated/prisma/client";
 import { type VerifiedClaims, withUser } from "@/server/db";
@@ -38,7 +38,7 @@ export const ACCOUNT = {
   currency: true,
   connection: { select: { method: true, status: true, lastSuccessAt: true } },
   // Only the newest snapshot: the pages show the latest recorded balance and never a history that was not recorded.
-  snapshots: { orderBy: [{ observedAt: "desc" }, { createdAt: "desc" }], take: 1, select: { observedAt: true, balance: true, equity: true } },
+  snapshots: { orderBy: [{ observedAt: "desc" }, { createdAt: "desc" }], take: 1, select: { observedAt: true, balance: true, equity: true, margin: true, freeMargin: true, source: true } },
 } as const satisfies Prisma.AccountSelect;
 
 export type AccountRow = Prisma.AccountGetPayload<{ select: typeof ACCOUNT }>;
@@ -78,6 +78,9 @@ export function toRecord(row: AccountRow): AccountRecord {
         observedAt: row.snapshots[0].observedAt.toISOString(),
         balance: row.snapshots[0].balance.toFixed(2),
         equity: row.snapshots[0].equity?.toFixed(2) ?? null,
+        margin: row.snapshots[0].margin?.toFixed(2) ?? null,
+        freeMargin: row.snapshots[0].freeMargin?.toFixed(2) ?? null,
+        source: row.snapshots[0].source as AccountSnapshotRecord["source"],
       },
     }),
   };

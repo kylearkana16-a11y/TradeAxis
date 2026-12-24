@@ -70,10 +70,15 @@ function position(n: number, o: { day?: string; profit?: string; symbol?: string
     { ...base, Time: `${day} 10:30:00`, Deal: String(1001 + 2 * n), Order: String(5001 + 2 * n), Type: side === "buy" ? "sell" : "buy", Direction: "out", Volume: "0.50", Price: "2655.62", Fee: "-0.25", Swap: "-1.10", Profit: o.profit ?? "275.00" },
   ];
 }
-const input = (accountId: string, text: string, fileName = "deals.csv"): ImportInput => ({ accountId, fileName, format: "csv", text, bytes: null, mapping, options });
-/** P2I-R: a native report as the action passes it on (the file's bytes; only the time zone is chosen). */
-const reportInput = (accountId: string, format: "html" | "xlsx" | "xml", file: Buffer): ImportInput => ({
-  accountId, fileName: `ReportHistory.${format}`, format, text: "", bytes: new Uint8Array(file), mapping, options: { ...options, headerLine: 1 },
+type Named = { login: string; server: string; currency?: string | null };
+/** P2I-R2: a CSV names its account in an MT5 "Account:" line above the table; nothing else selects the account. */
+const accountLine = (a: Named) => `Account:,"${a.login} (${a.currency ?? "USD"}, ${a.server}, real, Hedge)"`;
+const input = (account: Named, text: string, fileName = "deals.csv"): ImportInput => ({
+  fileName, format: "csv", text: `${accountLine(account)}\r\n${text}`, bytes: null, mapping, options: { ...options, headerLine: 2 },
+});
+/** P2I-R: a native report as the action passes it on (the file's bytes; only the time zone is chosen). It names its own account. */
+const reportInput = (format: "html" | "xlsx" | "xml", file: Buffer): ImportInput => ({
+  fileName: `ReportHistory.${format}`, format, text: "", bytes: new Uint8Array(file), mapping, options: { ...options, headerLine: 1 },
 });
 
 /** Preview then confirm, the way the page does it. */
@@ -96,7 +101,7 @@ describe("P2I import persistence", () => {
   test("A/G: a valid file saves one trade per closed position with its deals, rows, batch and audit; costs counted once", async () => {
     const { viewer, workspace } = await newUser();
     const account = await addAccount(viewer);
-    const { preview, result } = await importFile(viewer, input(account.id, csv([...position(1), ...position(2, { profit: "-120.00" })])));
+    const { preview, result } = await importFile(viewer, input(account, csv([...position(1), ...position(2, { profit: "-120.00" })])));
     expect(preview.review.counts).toMatchObject({ rows: 4, new: 2 });
     expect(result.counts).toMatchObject({ imported: 2, duplicate: 0, deals: 4 });
 
@@ -122,10 +127,10 @@ describe("P2I import persistence", () => {
   test("B/C: the same file twice and an overlapping period add nothing twice", async () => {
     const { viewer, workspace } = await newUser();
     const account = await addAccount(viewer);
-    await importFile(viewer, input(account.id, csv([...position(1), ...position(2)])));
-    const again = await importFile(viewer, input(account.id, csv([...position(1), ...position(2)])));
+    await importFile(viewer, input(account, csv([...position(1), ...position(2)])));
+    const again = await importFile(viewer, input(account, csv([...position(1), ...position(2)])));
     expect(again.result.counts).toMatchObject({ imported: 0, duplicate: 2 });
-    const overlap = await importFile(viewer, input(account.id, csv([...position(2), ...position(3)])));
+    const overlap = await importFile(viewer, input(account, csv([...position(2), ...position(3)])));
     expect(overlap.result.counts).toMatchObject({ imported: 1, duplicate: 1 });
     expect(await count("trades", workspace)).toBe(3);
     expect(await count("trade_deals", workspace)).toBe(6);
@@ -135,7 +140,7 @@ describe("P2I import persistence", () => {
   test("D: simultaneous confirmations of one preview save each position once", async () => {
     const { viewer, workspace } = await newUser();
     const account = await addAccount(viewer);
-    const data = input(account.id, csv([...position(1), ...position(2), ...position(3)]));
+    const data = input(account, csv([...position(1), ...position(2), ...position(3)]));
     const preview = await imports.previewImport(viewer, data);
     const results = await Promise.allSettled([1, 2, 3].map(() => imports.confirmImport(viewer, data, preview.digest, {})));
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
@@ -148,8 +153,8 @@ describe("P2I import persistence", () => {
     const { viewer, workspace } = await newUser();
     const first = await addAccount(viewer);
     const second = await addAccount(viewer, { server: "Other-Server" });
-    await importFile(viewer, input(first.id, csv(position(1))));
-    const { result } = await importFile(viewer, input(second.id, csv(position(1))));
+    await importFile(viewer, input(first, csv(position(1))));
+    const { result } = await importFile(viewer, input(second, csv(position(1))));
     expect(result.counts.imported).toBe(1);
     const rows = (await admin.query("SELECT account_id FROM app.trades WHERE workspace_id = $1 AND external_key = 'POSITION:9001'", [workspace])).rows;
     expect(rows.map((r) => r.account_id).sort()).toEqual([first.id, second.id].sort());
@@ -158,7 +163,7 @@ describe("P2I import persistence", () => {
   test("H/I/J: a EUR account keeps EUR amounts; missing initial risk is N/A and leaves aggregate R", async () => {
     const { viewer } = await newUser();
     const account = await addAccount(viewer, { currency: "EUR" });
-    await importFile(viewer, input(account.id, csv(position(1))));
+    await importFile(viewer, input(account, csv(position(1))));
     const { trades } = await listTrading(viewer);
     expect(trades[0]).toMatchObject({ net: 266.65, initialRisk: null, source: "CSV" });
     expect(realizedR(trades[0])).toBeNull();
@@ -171,11 +176,13 @@ describe("P2I import persistence", () => {
     const owner = await newUser();
     const stranger = await newUser();
     const account = await addAccount(owner.viewer);
-    const data = input(account.id, csv(position(1)));
-    await expect(imports.previewImport(stranger.viewer, data)).rejects.toThrow(/does not exist in your workspace/);
+    const data = input(account, csv(position(1)));
+    // P2I-R2: detection searches the signed-in workspace only, so another user's account is simply not found.
+    await expect(imports.previewImport(stranger.viewer, data)).rejects.toThrow(/No account in your workspace matches/);
     const preview = await imports.previewImport(owner.viewer, data);
-    await expect(imports.confirmImport(stranger.viewer, data, preview.digest, {})).rejects.toThrow(/does not exist in your workspace/);
-    await expect(imports.previewImport(owner.viewer, input(randomUUID(), csv(position(1))))).rejects.toThrow(/does not exist/);
+    expect(preview.account.id).toBe(account.id);
+    await expect(imports.confirmImport(stranger.viewer, data, preview.digest, {})).rejects.toThrow(/No account in your workspace matches/);
+    await expect(imports.previewImport(owner.viewer, input({ login: "4242424242", server: "Synthetic-Live" }, csv(position(1))))).rejects.toThrow(/No account/);
     await admin.query("UPDATE app.accounts SET archived_at = now() WHERE id = $1", [account.id]);
     await expect(imports.previewImport(owner.viewer, data)).rejects.toThrow(/archived/);
     expect(await count("trades", owner.workspace)).toBe(0);
@@ -185,14 +192,14 @@ describe("P2I import persistence", () => {
   test("P: a preview or a cancellation writes nothing; a tampered digest is refused", async () => {
     const { viewer, workspace } = await newUser();
     const account = await addAccount(viewer);
-    const data = input(account.id, csv(position(1)));
+    const data = input(account, csv(position(1)));
     await imports.previewImport(viewer, data);
     for (const table of ["trades", "trade_deals", "import_batches", "import_rows", "audit_events"]) {
       expect(await count(table, workspace), table).toBe(table === "audit_events" ? Number((await admin.query("SELECT count(*) FROM app.audit_events WHERE workspace_id = $1", [workspace])).rows[0].count) : 0);
     }
     await expect(imports.confirmImport(viewer, data, "0".repeat(64), {})).rejects.toThrow(/changed since the preview/);
     const preview = await imports.previewImport(viewer, data);
-    const edited = input(account.id, csv(position(1, { profit: "999.00" })));
+    const edited = input(account, csv(position(1, { profit: "999.00" })));
     await expect(imports.confirmImport(viewer, edited, preview.digest, {})).rejects.toThrow(/changed since the preview/);
     expect(await count("trades", workspace)).toBe(0);
   });
@@ -203,7 +210,7 @@ describe("P2I import persistence", () => {
     const fn = `fail_${workspace.replace(/-/g, "")}`;
     await admin.query(`CREATE FUNCTION public.${fn}() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'injected failure'; END$$`);
     await admin.query(`CREATE TRIGGER ${fn} BEFORE INSERT ON app.import_rows FOR EACH ROW WHEN (NEW.workspace_id = '${workspace}') EXECUTE FUNCTION public.${fn}()`);
-    const data = input(account.id, csv([...position(1), ...position(2)]));
+    const data = input(account, csv([...position(1), ...position(2)]));
     try {
       await expect(importFile(viewer, data)).rejects.toThrow();
       for (const table of ["trades", "trade_deals", "import_batches", "import_rows"]) expect(await count(table, workspace), table).toBe(0);
@@ -227,7 +234,7 @@ describe("P2I import persistence", () => {
     });
     const before = (await admin.query("SELECT t.*, j.notes, j.lesson, j.improvements FROM app.trades t JOIN app.journal_entries j ON j.trade_id = t.id WHERE t.id = $1", [manualId])).rows[0];
 
-    const data = input(account.id, csv(position(1)));
+    const data = input(account, csv(position(1)));
     const preview = await imports.previewImport(viewer, data);
     expect(preview.review.positions[0]).toMatchObject({ status: "ambiguous", candidates: [manualId] });
     await expect(imports.confirmImport(viewer, data, preview.digest, {})).rejects.toThrow(/every possible match/);
@@ -241,7 +248,7 @@ describe("P2I import persistence", () => {
     expect(await count("trades", workspace)).toBe(1);
 
     // A second position on the same day, imported separately by choice: a new trade, the manual one still unchanged.
-    const other = input(account.id, csv(position(2)));
+    const other = input(account, csv(position(2)));
     const p2 = await imports.previewImport(viewer, other);
     await imports.confirmImport(viewer, other, p2.digest, { "POSITION:9002": "import" });
     expect(await count("trades", workspace)).toBe(2);
@@ -256,11 +263,11 @@ describe("P2I import persistence", () => {
       { Time: "2026.12.01 08:00:00", Deal: "1", Type: "balance", Profit: "5000.00", Commission: "0", Swap: "0", Fee: "0" },
       ...position(1),
     ]);
-    const { result } = await importFile(viewer, input(real.id, withBalance));
+    const { result } = await importFile(viewer, input(real, withBalance));
     expect(result.counts).toMatchObject({ imported: 1, balance: 1 });
-    await importFile(viewer, input(demo.id, csv(position(2, { profit: "1000.00" }))));
+    await importFile(viewer, input(demo, csv(position(2, { profit: "1000.00" }))));
     expect(await count("ledger_entries", workspace)).toBe(0);
-    const skipped = (await admin.query("SELECT outcome, message FROM app.import_rows WHERE workspace_id = $1 AND line = 2", [workspace])).rows[0];
+    const skipped = (await admin.query("SELECT outcome, message FROM app.import_rows WHERE workspace_id = $1 AND line = 3", [workspace])).rows[0]; // line 1 names the account (P2I-R2)
     expect(skipped.outcome).toBe("skipped");
     expect(skipped.message).toMatch(/^balance: /);
 
@@ -277,8 +284,8 @@ describe("P2I account deletion", () => {
     const { viewer, workspace } = await newUser();
     const gone = await addAccount(viewer);
     const kept = await addAccount(viewer, { server: "Kept-Server" });
-    await importFile(viewer, input(gone.id, csv([...position(1), ...position(2)])));
-    await importFile(viewer, input(kept.id, csv(position(1))));
+    await importFile(viewer, input(gone, csv([...position(1), ...position(2)])));
+    await importFile(viewer, input(kept, csv(position(1))));
     const { phrase, counts } = await accounts.accountDeletionPreview(viewer, gone.id);
     expect(counts.trades).toBe(2);
     await accounts.deleteAccount(viewer, gone.id, phrase, counts);
@@ -302,7 +309,7 @@ describe("P2I-R native MT5 reports", () => {
   test("an HTML report saves its closed positions; XLSX, XML and CSV of the same deals then add nothing", async () => {
     const { viewer, workspace } = await newUser();
     const account = await addAccount(viewer, { login: "7001234", server: "Synthetic-Live" });
-    const { preview, result } = await importFile(viewer, reportInput(account.id, "html", FILES.html));
+    const { preview, result } = await importFile(viewer, reportInput("html", FILES.html));
     expect(preview.report).toMatchObject({ login: "7001234", server: "Synthetic-Live", currency: "USD", mode: "Hedge" });
     expect(result.counts).toMatchObject({ imported: 4, duplicate: 0, open: 1, balance: 1, deals: 7 });
     expect(await keys(workspace)).toEqual([
@@ -320,10 +327,10 @@ describe("P2I-R native MT5 reports", () => {
     expect(JSON.stringify(batch.mapping)).not.toContain("Synthetic Trader");
 
     for (const format of ["xlsx", "xml"] as const) {
-      const again = await importFile(viewer, reportInput(account.id, format, FILES[format]));
+      const again = await importFile(viewer, reportInput(format, FILES[format]));
       expect(again.result.counts, format).toMatchObject({ imported: 0, duplicate: 4 });
     }
-    const csvAgain = await importFile(viewer, input(account.id, reportCsv(REPORT)));
+    const csvAgain = await importFile(viewer, input(account, reportCsv(REPORT)));
     expect(csvAgain.result.counts).toMatchObject({ imported: 0, duplicate: 4 });
     expect(await count("trades", workspace)).toBe(4);
     expect(await count("trade_deals", workspace)).toBe(7);
@@ -333,22 +340,62 @@ describe("P2I-R native MT5 reports", () => {
   test("CSV first, then the reports: every position is already recorded", async () => {
     const { viewer, workspace } = await newUser();
     const account = await addAccount(viewer, { login: "7001234", server: "Synthetic-Live" });
-    expect((await importFile(viewer, input(account.id, reportCsv(REPORT)))).result.counts).toMatchObject({ imported: 4, deals: 9 });
+    expect((await importFile(viewer, input(account, reportCsv(REPORT)))).result.counts).toMatchObject({ imported: 4, deals: 9 });
     for (const format of ["html", "xlsx", "xml"] as const) {
-      const again = await importFile(viewer, reportInput(account.id, format, FILES[format]));
+      const again = await importFile(viewer, reportInput(format, FILES[format]));
       expect(again.preview.review.counts, format).toMatchObject({ new: 0, duplicate: 4 });
     }
     expect(await count("trades", workspace)).toBe(4);
   });
 
-  test("a report of another MT5 login, server or currency is refused and nothing is written", async () => {
+  test("P2I-R2: a report is matched to its account by login and server; other identities are refused and nothing is written", async () => {
     const { viewer, workspace } = await newUser();
-    const other = await addAccount(viewer, { login: "7009999", server: "Synthetic-Live" });
-    await expect(imports.previewImport(viewer, reportInput(other.id, "html", FILES.html))).rejects.toThrow(/login 7001234/);
-    const server = await addAccount(viewer, { login: "7001234", server: "Another-Server" });
-    await expect(imports.previewImport(viewer, reportInput(server.id, "xlsx", FILES.xlsx))).rejects.toThrow(/server Synthetic-Live/);
+    await addAccount(viewer, { login: "7009999", server: "Synthetic-Live" });
+    await expect(imports.previewImport(viewer, reportInput("html", FILES.html))).rejects.toThrow(/No account in your workspace matches MT5 login 7001234/);
+    await addAccount(viewer, { login: "7001234", server: "Another-Server" });
+    await expect(imports.previewImport(viewer, reportInput("xlsx", FILES.xlsx))).rejects.toThrow(/on server Another-Server, not Synthetic-Live/);
     expect(await count("import_batches", workspace)).toBe(0);
     expect(await count("trades", workspace)).toBe(0);
+  });
+
+  test("P2I-R2: two accounts with the report's login and server, or another currency, block the import", async () => {
+    const { viewer, workspace } = await newUser();
+    const eur = await addAccount(viewer, { login: "7001234", server: "Synthetic-Live", currency: "EUR" });
+    await expect(imports.previewImport(viewer, reportInput("html", FILES.html))).rejects.toThrow(/amounts are in USD/);
+    await admin.query("UPDATE app.accounts SET currency = 'USD' WHERE id = $1", [eur.id]);
+    await addAccount(viewer, { login: "7001234", server: "synthetic live" });
+    await expect(imports.previewImport(viewer, reportInput("html", FILES.html))).rejects.toThrow(/2 accounts in your workspace use MT5 login 7001234/);
+    expect(await count("import_batches", workspace)).toBe(0);
+  });
+
+  test("P2I-R2: a CSV that names no account is refused; the file name is never used", async () => {
+    const { viewer, workspace } = await newUser();
+    const account = await addAccount(viewer, { login: "7001234", server: "Synthetic-Live" });
+    const bare: ImportInput = { fileName: `ReportHistory-${account.login}.csv`, format: "csv", text: csv(position(1)), bytes: null, mapping, options };
+    await expect(imports.previewImport(viewer, bare)).rejects.toThrow(/does not name its MT5 account/);
+    expect(await count("trades", workspace)).toBe(0);
+  });
+
+  test("P2I-R2: the report's broker account state is saved once as an import snapshot", async () => {
+    const { viewer, workspace } = await newUser();
+    await addAccount(viewer, { login: "7001234", server: "Synthetic-Live" });
+    const html = FILES.html
+      .toString("utf16le")
+      .replace("2026.12.24 13:55", "2026.12.20 13:55")
+      .replace(
+        '<td colspan="3">Free Margin:</td><td colspan="2">10 000.00</td></tr>',
+        '<td colspan="3">Free Margin:</td><td colspan="2">9 800.00</td></tr><tr align="right"><td colspan="3">Margin:</td><td colspan="2">200.00</td><td></td><td colspan="3">Floating P/L:</td><td colspan="2">-150.00</td></tr><tr align="right"><td colspan="3">Equity:</td><td colspan="2">9 850.00</td></tr>',
+      );
+    const file = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(html.replace(/^\ufeff/, ""), "utf16le")]);
+    const { preview, result } = await importFile(viewer, reportInput("html", file));
+    expect(preview.snapshot).toMatchObject({ balance: "10000.00", equity: "9850.00", margin: "200.00", floating: "-150.00", observedAt: "2026-12-20T13:55:00.000Z" });
+    expect(result.counts).toMatchObject({ snapshots: 1 });
+    const again = await importFile(viewer, reportInput("html", file));
+    expect(again.result.counts).toMatchObject({ imported: 0, snapshots: 0 });
+    const rows = (await admin.query("SELECT balance::text, equity::text, margin::text, source FROM app.account_snapshots WHERE workspace_id = $1", [workspace])).rows;
+    expect(rows).toEqual([{ balance: "10000.00", equity: "9850.00", margin: "200.00", source: "import" }]);
+    const account = result.saved.accounts[0];
+    expect(account.snapshot).toMatchObject({ balance: "10000.00", equity: "9850.00", margin: "200.00", source: "import" });
   });
 
   test("a damaged workbook is refused on the server even if the browser accepted it", async () => {
@@ -356,7 +403,7 @@ describe("P2I-R native MT5 reports", () => {
     const account = await addAccount(viewer, { login: "7001234", server: "Synthetic-Live" });
     const broken = Buffer.from(FILES.xlsx);
     broken.fill(0, 200, 400);
-    await expect(imports.previewImport(viewer, reportInput(account.id, "xlsx", broken))).rejects.toThrow(/damaged|missing/);
-    await expect(imports.previewImport(viewer, reportInput(account.id, "html", FILES.xlsx))).rejects.toThrow(/packed workbook/);
+    await expect(imports.previewImport(viewer, reportInput("xlsx", broken))).rejects.toThrow(/damaged|missing/);
+    await expect(imports.previewImport(viewer, reportInput("html", FILES.xlsx))).rejects.toThrow(/packed workbook/);
   });
 });

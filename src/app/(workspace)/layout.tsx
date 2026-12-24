@@ -4,6 +4,7 @@ import { manilaToday } from "@/lib/dates";
 import { PERSONAL } from "@/lib/mode";
 import { describeFailure } from "@/server/actions/results";
 import { loadWorkspaceRecords } from "@/server/dal/analytics";
+import { refreshRatesForPage } from "@/server/dal/fx-auto";
 import { openWorkspace } from "@/server/dal/workspace";
 import { requireUser } from "@/server/session";
 import type { AccountStart } from "@/state/workspace-store";
@@ -15,8 +16,15 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
   // A failed read is shown as a failure. It never becomes an empty workspace or falls back to sample records.
   // Accounts, the financial ledger and the trading records are read in one transaction (P2G), so every page computes from one consistent
   // set; any part failing shows the whole workspace as not loaded.
+  // P2I-R2: missing exchange rates are fetched first (server-side, cached as saved rates; checked at most once a minute per user, and
+  // not at all with the provider off). A provider failure never blocks the page:
+  // the records then convert with what is saved, disclosed as partial or stale.
+  const fx = await refreshRatesForPage(viewer, manilaToday()).catch((error: unknown) => {
+    describeFailure("refresh exchange rates", error);
+    return null;
+  });
   const accounts: AccountStart = await loadWorkspaceRecords(viewer).then(
-    (records) => ({ status: "ready" as const, ...records }),
+    (records) => ({ status: "ready" as const, ...records, fx: fx?.status ?? null, transientRates: fx?.rates ?? [] }),
     (error: unknown) => {
       const failure = describeFailure("load workspace", error);
       return { status: !failure.ok && failure.code === "denied" ? "denied" : "error" };

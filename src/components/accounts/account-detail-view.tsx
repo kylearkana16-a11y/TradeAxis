@@ -18,9 +18,10 @@ import { TradeActivity } from "@/components/common/trade-explorer";
 import { TradeTable } from "@/components/common/trade-table";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { isProp, type Account, type Trade } from "@/lib/domain/types";
-import { connectionLabel } from "@/lib/accounts/environment";
+import { connectionLabel, isDemo } from "@/lib/accounts/environment";
 import { PERSONAL } from "@/lib/mode";
 import { accountData, type AccountData } from "@/lib/finance/account";
+import { currentValueText } from "@/lib/finance/current-value";
 import { byDateDesc, monthsDesc, tradeStats } from "@/lib/finance/trading";
 import { formatPercent, formatRatio, formatUsd, toneOf } from "@/lib/format";
 import { useUi } from "@/state/ui-store";
@@ -44,7 +45,7 @@ const TAB_IDS = TABS.map(([id]) => id);
 
 export function AccountDetailView({ accountId }: { accountId: string }) {
   const { period } = useUi("period");
-  const { accounts, trades, cash, hydrated, accountsStatus } = useWorkspace();
+  const { accounts, trades, cash, hydrated, accountsStatus, book, reportingCurrency } = useWorkspace();
   const [params, update] = useQueryState();
   const account = accounts.find((a) => a.id === accountId);
 
@@ -64,6 +65,9 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
   const tab = oneOf(params.get("tab"), TAB_IDS, "overview");
   const setTab = (next: Tab) => update({ tab: next === "overview" ? null : next });
   const actions = <FinancialActions account={account} onShowFinances={() => setTab("cash")} />;
+  // P2I-R2: an imported MT5 report is a dated broker snapshot, never a live value.
+  const current = (value: number | null | undefined, signed = false) => currentValueText(value, account, book, reportingCurrency, signed);
+  const snapshotContext = account.observedAt ? `Snapshot ${account.observedAt.slice(0, 16).replace("T", " ")} UTC` : "No broker snapshot";
 
   return (
     <>
@@ -93,7 +97,9 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
           <b>{connectionLabel(account).label}</b>{" "}
           {connectionLabel(account).synced
             ? "Balance and equity come from the broker's latest snapshot."
-            : "Nothing is synchronized from the broker. Balance and equity stay unavailable until a real synchronization."}
+            : account.observedAt
+              ? "Balance, equity and margin come from the latest imported MT5 report, not a live connection."
+              : "Nothing is synchronized from the broker. Balance and equity stay unavailable until a real synchronization or a report import."}
         </Notice>
       ) : (
         <Notice>
@@ -103,9 +109,20 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
       )}
       {tab !== "cash" && actions}
       <MetricGrid className="account-summary">
-        <Metric label="Balance" value={formatUsd(account.balance)} hint="Latest account balance" context={account.observedAt ? "Latest snapshot" : "No broker snapshot"} />
-        <Metric label="Equity" value={formatUsd(account.equity)} hint="Latest account equity" context={account.observedAt ? "Latest snapshot" : "No broker snapshot"} />
-        <Metric label="Floating P&L" value={formatUsd(data.floating, true)} hint="Equity minus balance" context="Equity minus balance" tone={toneOf(data.floating)} />
+        <Metric label="Balance" value={current(account.balance)} hint="Latest account balance" context={snapshotContext} />
+        <Metric
+          label="Equity"
+          value={current(account.equity)}
+          hint="Latest account equity"
+          context={account.margin != null ? `Margin ${current(account.margin)}` : snapshotContext}
+        />
+        <Metric
+          label="Floating P&L"
+          value={current(data.floating, true)}
+          hint="Open positions' profit as the broker reported it"
+          context={data.floating === null ? "Not reported by the broker" : "Reported by the broker"}
+          tone={toneOf(data.floating)}
+        />
         <Metric label="Realized net P&L" value={formatUsd(data.stats.net, true)} hint="Selected period · net costs" context="Selected period, after costs" tone={toneOf(data.stats.net)} />
       </MetricGrid>
       <Tabs label="Account sections" variant="underline" items={TABS} value={tab} onChange={setTab} />
@@ -150,9 +167,9 @@ function OverviewTab({ data, onShowHistory }: { data: AccountData; onShowHistory
       <AccountStrategies data={data} />
       <Card className="panel page-panel">
         <PanelHead title="Account calendar" description="Only this account’s recorded trades and cash activity. Select any date for its daily overview.">
-          <CalendarModeButtons />
+          {!isDemo(data.account) && <CalendarModeButtons />}
         </PanelHead>
-        <ActivityCalendar scope={data.account.id} />
+        <ActivityCalendar scope={data.account.id} tradingOnly={isDemo(data.account)} />
       </Card>
       <Card className="panel page-panel">
         <PanelHead title="Recent closed trades" description="Click a trade to inspect its recorded result.">

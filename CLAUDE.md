@@ -106,14 +106,22 @@ V13 stays in docs/design for phases not yet modernized.
 - Funded allocation is not personal cash.
 - Broker deposits are not trading profit.
 - Never silently combine different currencies.
-- Multi-currency (P2G-R): keep the original amount and currency of every
-  record; convert to the workspace reporting currency (default USD) only
-  in `src/lib/finance/fx.ts`, once per record, with the owner's manual
-  rate of the record's own date (1 original = rate reporting; inverse
-  only from the same day's rate; no cross rates, no rate API, no
-  floats). A missing rate leaves the record unconverted and disclosed,
-  never zero. Rates are immutable; corrections are audited revisions;
-  a saved record keeps its locked rate. Realized R stays native net ÷
+- Multi-currency (P2G-R, automated in P2I-R2): keep the original amount
+  and currency of every record; convert to the workspace reporting
+  currency (default USD, the global display currency) only in
+  `src/lib/finance/fx.ts`, once per record, with the saved rate of the
+  record's own date (1 original = rate reporting; inverse only from the
+  same day's rate; no floats). Rates are fetched automatically on the
+  server only (`src/server/fx/provider.ts`: Frankfurter, ECB reference
+  rates, free, no key; requests carry currency codes and dates only)
+  and saved as ordinary rates, which are the cache. Days without a
+  publication use the previous publication, named in the reference;
+  today's rate stays provisional and unsaved; on provider failure a
+  saved provider rate of the last 7 days is shown as stale. Manual
+  rates and corrections remain an audited fallback. A missing rate
+  leaves the record unconverted and disclosed, never zero, never 1:1.
+  Rates are immutable; a saved record keeps its locked rate. Current
+  balances use the latest saved rate. Realized R stays native net ÷
   native risk; returns stay in the account's currency.
 - Preserve failed challenge costs and history.
 - Strategy assignment does not automatically attribute
@@ -207,6 +215,9 @@ Design: docs/backend/. These rules are permanent.
     per-file column map, no layout claimed as verified; preview writes nothing; confirmation re-parses on the server and must match the
     reviewed digest (docs/backend/mt5-integration.md "P2I"). P2I-R: native MT5 HTML/XLSX reports read as saved (layout checked
     exactly, deals matched to positions only when unique, report only into its own login/server); real samples are never committed.
+    P2I-R2: no destination choice; the server detects the one registered account of the file's login, server and currency inside
+    the signed-in workspace, on preview and again on confirmation; missing, ambiguous or mismatched identities block the import
+    (never the file name). A report's broker summary is kept as an `import` snapshot only when consistent.
 11. Keep an audit history of corrections, imports and deletions.
 12. Files stay private (P2H, hardened in P2H-R; docs/backend/security.md "Private file storage"): one private bucket `workspace-files`,
     random server-generated keys `{workspace}/{purpose}/{uuid}` never sent to the browser, Storage policies through

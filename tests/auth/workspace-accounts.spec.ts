@@ -96,11 +96,18 @@ test("a demo Free Trial account is saved with its firm, takes no fee or deposit,
   await expect(page.getByText("Simulated results")).toHaveCount(0);
   await page.getByLabel("Overview environment").selectOption("demo");
   await expect(page.getByLabel("Overview account").locator("option", { hasText: `${LABEL} · Demo` })).toHaveCount(1);
-  await expect(page.getByText("Simulated results", { exact: true })).toBeVisible();
-  // With no real account in this workspace, All holds only the demo account, so it is not a mix.
+  // P2I-R2: a demo Overview shows exactly the four trading cards: no finance section, entry button, banner or cash modes.
+  await expect(page.locator(".axis-overview-clean .metric")).toHaveCount(4);
+  await expect(page.locator(".axis-overview-clean .metric-label")).toHaveText(["Net P&L", "Win rate", "Profit factor", "Closed trades"]);
+  await expect(page.getByLabel("Finance type")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add financial entry" })).toHaveCount(0);
+  await expect(page.getByText("Simulated results")).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Calendar mode" })).toHaveCount(0);
+  // With no real account in this workspace, All holds only the demo account, so it is not a mix; real cash stays visible.
   await page.getByLabel("Overview environment").selectOption("all");
   await expect(page.getByLabel("Overview account").locator("option", { hasText: `${LABEL} · Demo` })).toHaveCount(1);
-  await expect(page.getByText("Simulated results", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Finance type")).toHaveCount(1);
+  await expect(page.getByText("Simulated results")).toHaveCount(0);
   await expect(page.getByText("Real and simulated results")).toHaveCount(0);
   await page.getByLabel("Overview environment").selectOption("real");
 
@@ -109,11 +116,16 @@ test("a demo Free Trial account is saved with its firm, takes no fee or deposit,
     ["/journal", "Account filter"],
     ["/analytics", "Account filter"],
     ["/prop-firms", "Account filter"],
-    ["/imports", "Destination account"],
   ];
   for (const [path, label] of selectors) {
     await open(page, path);
+    // The calendar lists the accounts of its chosen environment only.
+    if (path === "/calendar") {
+      await expect(page.getByLabel(label, { exact: true }).locator("option", { hasText: `${LABEL} · Demo` }), path).toHaveCount(0);
+      await page.getByLabel("Calendar environment").selectOption("demo");
+    }
     await expect(page.getByLabel(label, { exact: true }).locator("option", { hasText: `${LABEL} · Demo` }), path).toHaveCount(1);
+    if (path === "/calendar") await page.getByLabel("Calendar environment").selectOption("real");
   }
   // Finances hold actual money only: the demo account is not a filter there.
   await open(page, "/finances");

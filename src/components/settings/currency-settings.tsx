@@ -15,31 +15,34 @@ import { formatMoney } from "@/lib/format";
 import { formatRate, isCurrency, parseRate, SUPPORTED_CURRENCIES } from "@/lib/finance/currency";
 import { isValidIsoDate } from "@/lib/dates";
 import { PERSONAL } from "@/lib/mode";
-import { correctExchangeRateAction, createExchangeRateAction, setReportingCurrencyAction } from "@/server/actions/currency";
+import { correctExchangeRateAction, createExchangeRateAction, refreshRatesAction, setReportingCurrencyAction } from "@/server/actions/currency";
 import { callServer } from "@/state/saved-records";
-import { getWorkspace, putReportingCurrency, putSavedRates, useWorkspace } from "@/state/workspace-store";
+import { getWorkspace, putRefreshedRates, putReportingCurrency, putSavedRates, useWorkspace } from "@/state/workspace-store";
+import { fxSummary } from "@/components/layout/currency-select";
 
 const CODES = toOptions(SUPPORTED_CURRENCIES);
 const pairOf = (r: ExchangeRate) => `1 ${r.base} = ${formatRate(r.rate)} ${r.quote}`;
 
 /**
- * P2G-R: the reporting currency and the manual exchange-rate catalog. Rates are entered by hand with their source, never fetched; a
- * correction is a new revision that keeps the old rate as evidence. Records locked to a corrected rate keep it unless the owner moves them.
+ * P2G-R: the reporting currency and the exchange-rate catalog. P2I-R2: rates are fetched automatically on the server (Frankfurter, ECB
+ * reference rates) and saved like any other rate. Manual entry and corrections stay as an advanced fallback with their audit history: a
+ * correction is a new revision that keeps the old rate as evidence, and records locked to a corrected rate keep it unless moved.
  */
 export function CurrencySettings() {
-  const { reportingCurrency, rates, cash, trades } = useWorkspace();
+  const { reportingCurrency, rates, cash, trades, fx } = useWorkspace();
   return (
     <>
       <ReportingCurrency current={reportingCurrency} />
       <Card className="panel info-card">
         <h2>Exchange rates</h2>
-        <p>
-          1 unit of the original currency = rate × units of the quote currency, for one day. Each record converts with the rate of its own
-          date; no rate is fetched or guessed, and a missing one leaves the record unconverted, never zero.
-        </p>
+        <p>{fxSummary(fx)}</p>
+        <p>Each record converts with the rate of its own date. A day without a rate leaves the record unconverted, never zero.</p>
         {!PERSONAL && <p>Demo: rates and the reporting currency are kept for this visit only.</p>}
-        <RateForm key={reportingCurrency} />
-        <RateHistory rates={rates} lockedCounts={lockedCounts(cash)} cash={cash} trades={trades} />
+        <details className="import-details" open={!fx?.enabled}>
+          <summary>Manual rates and corrections (advanced)</summary>
+          <RateForm key={reportingCurrency} />
+          <RateHistory rates={rates} lockedCounts={lockedCounts(cash)} cash={cash} trades={trades} />
+        </details>
       </Card>
     </>
   );
@@ -66,6 +69,9 @@ function ReportingCurrency({ current }: { current: string }) {
     putReportingCurrency(answer.data.reportingCurrency);
     setChosen(null);
     setStatus(`Saved. Totals are now shown in ${answer.data.reportingCurrency}.`);
+    // P2I-R2: rates for the new currency are fetched on the server; a failure leaves the totals partial and disclosed.
+    const refreshed = await callServer(() => refreshRatesAction());
+    if (refreshed.ok) putRefreshedRates(refreshed.data.rates, refreshed.data.fx, refreshed.data.transientRates);
   }
   return (
     <Card className="panel info-card">

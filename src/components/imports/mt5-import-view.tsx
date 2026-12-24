@@ -1,15 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { accountOptions } from "@/components/common/filters";
 import { DataTable, type Column } from "@/components/common/data-table";
-import { Badge, DetailPair, Notice, PageFooter, PageHeader, PanelHead, Tabs } from "@/components/common/primitives";
+import { Badge, DetailPair, PageFooter, PageHeader, PanelHead, Tabs } from "@/components/common/primitives";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { Checkbox, Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { isActive } from "@/lib/domain/types";
 import { formatMoney, plural, toneOf } from "@/lib/format";
 import {
   DEAL_FIELDS,
@@ -28,7 +26,9 @@ import {
   suggestHeaderLine,
 } from "@/lib/mt5-import";
 import {
-  accountMismatch,
+  CSV_WITHOUT_ACCOUNT,
+  csvAccount,
+  detectAccount,
   FILE_TYPES,
   formatOfName,
   MAX_REPORT_BYTES,
@@ -41,7 +41,7 @@ import {
 import { centsText, signedCents } from "@/lib/trades/manual-trade";
 import { confirmImportAction, listImportsAction, previewImportAction } from "@/server/actions/imports";
 import { callServer } from "@/state/saved-records";
-import { putSavedTrades, useWorkspace } from "@/state/workspace-store";
+import { putSaved, putSavedTrades, useWorkspace } from "@/state/workspace-store";
 
 type Position = SerializedReview["positions"][number];
 type Line = SerializedReview["lines"][number];
@@ -98,8 +98,7 @@ const costsOf = (p: Position) => {
 
 export function Mt5ImportView() {
   const { accounts } = useWorkspace();
-  const [accountId, setAccountId] = useState("");
-  const [timeZone, setTimeZone] = useState("");
+  const [zoneChoice, setTimeZone] = useState("");
   const [dateOrder, setDateOrder] = useState<DateOrder>("ymd");
   const [staged, setStaged] = useState<Staged | null>(null);
   const [busy, setBusy] = useState<"" | "reading" | "checking" | "importing">("");
@@ -111,13 +110,19 @@ export function Mt5ImportView() {
   const [filter, setFilter] = useState<Filter>("all");
   const [history, setHistory] = useState<History | null>(null);
 
-  const account = accounts.find((a) => a.id === accountId);
   const csv = staged?.kind === "csv" ? staged : null;
   const report = staged?.kind === "report" ? staged : null;
   const table = useMemo(() => (csv ? readTable(csv.text, csv.headerLine) : null), [csv]);
   const headers = table && !("error" in table) ? table.headers : [];
   const mappingProblem = csv && headers.length ? dealMappingError(csv.mapping, headers.length) : null;
-  const mismatch = report && account ? accountMismatch(report.report.account, account) : null;
+  // P2I-R2: the file names its account; it is found among this workspace's accounts here for display and again on the server.
+  const named = report ? report.report.account : csv ? csvAccount(csv.text, csv.headerLine) : null;
+  const detection = named ? detectAccount(named, accounts.map((a) => ({ ...a, archived: Boolean(a.archivedAt) }))) : null;
+  const account = detection?.kind === "found" ? detection.account : undefined;
+  const identityProblem = staged && !named ? CSV_WITHOUT_ACCOUNT : detection && detection.kind !== "found" ? detection.message : "";
+  // The server time zone is asked once per account: the zone of the account's last import is used again until changed.
+  const lastZone = account ? history?.find((h) => h.accountId === account.id && h.sourceTimezone)?.sourceTimezone : undefined;
+  const timeZone = zoneChoice || lastZone || "";
 
   async function refreshHistory() {
     const answer = await callServer(() => listImportsAction());
@@ -189,9 +194,8 @@ export function Mt5ImportView() {
 
   const request = () =>
     report
-      ? { accountId, fileName: report.name, format: report.format, data: report.data, options: { timeZone } }
+      ? { fileName: report.name, format: report.format, data: report.data, options: { timeZone } }
       : csv && {
-          accountId,
           fileName: csv.name,
           format: "csv",
           text: csv.text,
@@ -224,6 +228,7 @@ export function Mt5ImportView() {
       return;
     }
     putSavedTrades(answer.data.trades);
+    putSaved(answer.data.saved);
     const c = answer.data.counts;
     setResult(
       [
@@ -251,6 +256,10 @@ export function Mt5ImportView() {
   const ambiguous = positions.filter((p) => p.status === "ambiguous");
   const undecided = ambiguous.filter((p) => !decisions[p.key]).length;
   const toImport = count("new") + ambiguous.filter((p) => decisions[p.key] === "import").length;
+  // The minimal preview (P2I-R2): closed trades in the file, whether new or already recorded, their period and net result.
+  const closed = positions.filter((p) => p.trade && ["new", "duplicate", "ambiguous"].includes(p.status));
+  const days = closed.map((p) => p.trade!.tradingDay).sort();
+  const netCents = closed.reduce((total, p) => total + (signedCents(p.trade!.recordedNet) ?? 0), 0);
   const currency = preview?.account.currency ?? account?.currency ?? "USD";
   const money = (text: string | null | undefined) => (text ? formatMoney(Number(text), currency, true) : "N/A");
 
@@ -310,7 +319,7 @@ export function Mt5ImportView() {
     { header: "Balance rows", numeric: true, cell: (h) => h.counts.balance ?? 0 },
   ];
 
-  const canCheck = Boolean(account && timeZone && !busy && (report ? !mismatch : csv && headers.length && !mappingProblem));
+  const canCheck = Boolean(account && timeZone && !busy && (report || (csv && headers.length && !mappingProblem)));
   const zoneField = (
     <Field label="Broker server time zone" htmlFor="map-zone" help={report ? "MT5 reports show the broker's server time; the report does not name its zone." : undefined}>
       <NativeSelect
@@ -341,7 +350,8 @@ export function Mt5ImportView() {
       Discard file
     </Button>
   );
-  const previewButton = (
+  // An unidentified file cannot be previewed: the reason and its fix are shown instead.
+  const previewButton = identityProblem ? null : (
     <div className="report-actions full">
       <Button variant="primary" disabled={!canCheck} onClick={check}>
         {busy === "checking" ? "Checking…" : "Preview import"}
@@ -351,47 +361,17 @@ export function Mt5ImportView() {
 
   return (
     <>
-      <PageHeader title="Imports" description="MT5 trade history, reviewed before anything is saved." />
-      <Card className="panel info-card">
-        <h2>MT5 trade history import</h2>
-        <p>
-          Upload the Trade History Report exactly as MT5 saves it, or a CSV of deals. TradeAxis groups deals by position and saves each closed
-          position as one trade, with its deals.
-        </p>
-        <DetailPair label="1. Upload" value="MT5 report (.html, .xlsx) or CSV" />
-        <DetailPair label="2. Check" value="Server time zone; columns for a CSV only" />
-        <DetailPair label="3. Review" value="New, duplicate, invalid, possible matches" />
-        <DetailPair label="4. Import" value="Only after your confirmation" />
-        <Notice className="import-notice">
-          In MT5, open the History tab, right-click, choose Report and save it as HTML or Open XML (.xlsx), with MT5 in English. Upload the
-          file as it is: nothing needs converting. A report is imported only into the account with its login and server. Initial risk, equity
-          and screenshots are not in a deal history: realized R stays N/A until you enter the risk in the Journal.
-        </Notice>
-      </Card>
+      <PageHeader title="Imports" description="MT5 trade history, matched to its account and reviewed before anything is saved." />
       <Card className="panel page-panel">
         <PanelHead title="Choose file" />
         <div className="cert-form-grid">
-          <Field label="Destination account" htmlFor="importAccount">
-            <NativeSelect
-              id="importAccount"
-              value={accountId}
-              options={[{ value: "", label: "Select an account" }, ...accountOptions(accounts.filter(isActive))]}
-              onValueChange={(v) => {
-                setAccountId(v);
-                reset();
-              }}
-            />
-          </Field>
           <Field
             label="MT5 report or CSV file"
             htmlFor="importFile"
-            help={`.html, .htm, .xlsx, .xml up to ${MAX_REPORT_MB} MB · .csv up to ${MAX_MT5_MB} MB · up to ${MAX_MT5_ROWS.toLocaleString("en-US")} deals.`}
+            help={`In MT5: History tab, right-click, Report, save as HTML or Open XML (.xlsx). Up to ${MAX_REPORT_MB} MB · CSV up to ${MAX_MT5_MB} MB · up to ${MAX_MT5_ROWS.toLocaleString("en-US")} deals.`}
           >
             <Input id="importFile" type="file" accept={FILE_TYPES} disabled={Boolean(busy)} onChange={(e) => choose(e.currentTarget)} />
           </Field>
-          {account && (
-            <span className="report-status full">{`${account.label} · login ${account.login} · ${account.server} · amounts read in ${account.currency ?? "USD"}`}</span>
-          )}
           {busy && (
             <span className="report-status full" role="status" aria-live="polite">
               {busy === "reading" ? "Reading the file…" : busy === "checking" ? "Checking every row on the server…" : "Importing in one transaction…"}
@@ -412,35 +392,32 @@ export function Mt5ImportView() {
           )}
         </div>
       </Card>
-      {report && (
+      {staged && (
         <Card className="panel page-panel">
-          <PanelHead title="MT5 report" description={`${report.name} · ${FORMAT_LABEL[report.format]}`}>
+          <PanelHead title={report ? "MT5 report" : "CSV file"} description={report ? `${report.name} · ${FORMAT_LABEL[report.format]}` : csv?.name}>
             {discard}
           </PanelHead>
           <div className="portfolio-report-options">
-            <DetailPair
-              label="MT5 account"
-              value={[report.report.account.login, report.report.account.server, report.report.account.currency, report.report.account.environment, "Hedge"]
-                .filter(Boolean)
-                .join(" · ")}
-            />
-            <DetailPair label="Positions table" value={plural(report.report.positionRows.length, "row")} />
-            <DetailPair label="Deals table" value={plural(report.report.dealRows.length, "row")} />
-            {zoneField}
-            {mismatch && (
-              <span className="profile-status full" role="alert">
-                {mismatch}
-              </span>
+            {named && <DetailPair label="File account" value={[named.login, named.server, named.currency, named.environment].filter(Boolean).join(" · ")} />}
+            {account && <DetailPair label="Detected account" value={`${account.label} · login ${account.login} · ${account.server}`} />}
+            {identityProblem && (
+              <div className="full import-result" role="alert">
+                <span>{identityProblem}</span>
+                {detection?.kind === "none" && (
+                  <ButtonLink size="small" href="/accounts">
+                    Create account
+                  </ButtonLink>
+                )}
+              </div>
             )}
-            {previewButton}
+            {account && zoneField}
+            {report && previewButton}
           </div>
         </Card>
       )}
-      {csv && (
+      {csv && account && (
         <Card className="panel page-panel">
-          <PanelHead title="Map columns" description={`${csv.name}${headers.length ? ` · ${plural(table && !("error" in table) ? table.rows.length : 0, "row")}` : ""}`}>
-            {discard}
-          </PanelHead>
+          <PanelHead title="Map columns" description={headers.length ? plural(table && !("error" in table) ? table.rows.length : 0, "row") : undefined} />
           <div className="portfolio-report-options">
             <Field label="Column names on line" htmlFor="map-header">
               <Input
@@ -456,7 +433,6 @@ export function Mt5ImportView() {
                 }}
               />
             </Field>
-            {zoneField}
             <Field label="Date order" htmlFor="map-dates">
               <NativeSelect
                 id="map-dates"
@@ -515,8 +491,17 @@ export function Mt5ImportView() {
         <Card className="panel page-panel">
           <PanelHead
             title="Preview and review"
-            description={`${preview.account.label} · ${plural(preview.review.counts.rows, "row")}. Nothing is saved until you confirm. Recorded trades are never changed.`}
+            description="Nothing is saved until you confirm. Recorded trades are never changed."
           />
+          <div className="portfolio-report-options">
+            <DetailPair label="Detected account" value={`${preview.account.label} · login ${preview.account.login}`} />
+            <DetailPair label="Trading period" value={days.length ? `${days[0]} – ${days.at(-1)}` : "No closed trades"} />
+            <DetailPair label="Closed trades" value={String(closed.length)} />
+            <DetailPair label="Net P&L" value={closed.length ? formatMoney(netCents / 100, currency, true) : "N/A"} />
+            <DetailPair label="New / duplicate" value={`${count("new")} new · ${count("duplicate")} duplicate${ambiguous.length ? ` · ${ambiguous.length} to decide` : ""}`} />
+          </div>
+          <details className="import-details" open={ambiguous.length > 0}>
+            <summary>Review rows</summary>
           <div className="import-tabs">
             <Tabs
               label="Review filter"
@@ -539,6 +524,7 @@ export function Mt5ImportView() {
               <DataTable columns={lineColumns} rows={lineIssues.slice(0, VISIBLE)} rowKey={(l) => String(l.line)} empty="" />
             </>
           )}
+          </details>
           <div className="import-confirm">
             {undecided > 0 && <p className="muted">{`Choose a decision for ${`${undecided} possible match${undecided === 1 ? "" : "es"}`}.`}</p>}
             <label className="switch">

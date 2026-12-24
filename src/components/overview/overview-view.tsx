@@ -16,6 +16,8 @@ import { NativeSelect, type SelectOption } from "@/components/ui/native-select";
 import { breakdown, BREAKDOWNS, type BreakdownKind } from "@/lib/analytics/breakdown";
 import { UNASSIGNED } from "@/lib/analytics/query";
 import type { ChartMetric } from "@/lib/analytics/series";
+import { isDemo } from "@/lib/accounts/environment";
+import { TRADING_MONTHLY } from "@/lib/analytics/monthly";
 import { isActive } from "@/lib/domain/types";
 import { overviewData, type FinanceType, type OverviewData } from "@/lib/finance/overview";
 import { setFinanceType, setUi, useUi } from "@/state/ui-store";
@@ -29,11 +31,13 @@ const FINANCE_TYPES: SelectOption[] = [
 ];
 const CHART_TITLES: Record<FinanceType, string> = { all: "Performance", prop: "Prop firm performance", live: "Live trading performance" };
 const CHART_METRICS: ChartMetric[] = ["growth", "balance", "profit", "profitRetention", "pnl", "cash"];
+/** Demo money is virtual (P2I-R2): a demo scope shows trading figures only, never cash flow or financial results. */
+const DEMO_CHART_METRICS = CHART_METRICS.filter((m) => m !== "cash");
 
 const selectAccount = (id: string) => setUi({ overviewAccount: id, accountFilter: "all" });
 
 export function OverviewView() {
-  const { period, overviewType: type, overviewAccount, overviewStrategy, overviewChart, environment } = useUi(
+  const { period, overviewType: chosenType, overviewAccount, overviewStrategy, overviewChart, environment } = useUi(
     "period",
     "overviewType",
     "overviewAccount",
@@ -43,11 +47,15 @@ export function OverviewView() {
   );
   const { accounts, trades, cash, strategies } = useWorkspace();
   const open = useOpen();
+  // A demo environment has no finance types: the finance selector is hidden, so its accounts are never narrowed by one.
+  const type: FinanceType = environment === "demo" ? "all" : chosenType;
   const strategyId = overviewStrategy === UNASSIGNED || strategies.some((s) => s.id === overviewStrategy) ? overviewStrategy : "all";
   const data = useMemo(
     () => overviewData({ accounts, trades, cash, period, type, accountId: overviewAccount, strategyId, environment }),
     [accounts, trades, cash, period, type, overviewAccount, strategyId, environment],
   );
+  const demo = environment === "demo" || (data.selected !== "all" && data.accounts.length > 0 && data.accounts.every(isDemo));
+  const chart = demo && overviewChart === "cash" ? DEMO_CHART_METRICS[0] : overviewChart;
 
   return (
     <div className="axis-overview-clean">
@@ -81,6 +89,8 @@ export function OverviewView() {
           </div>
         }
       />
+      {!demo && (
+        <>
       <div className="mb-3 flex items-center justify-between gap-3">
         <h2>
           <NativeSelect
@@ -109,26 +119,33 @@ export function OverviewView() {
       ) : (
         <Card className="p-4 text-muted-foreground">No accounts connected.</Card>
       )}
-      <h2 className="mt-5 mb-3">Trading performance</h2>
-      <SimulatedNotice simulated={data.simulated} mixed={data.mixed} />
+        </>
+      )}
+      <h2 className={demo ? "mb-3" : "mt-5 mb-3"}>Trading performance</h2>
+      <SimulatedNotice simulated={data.mixed} mixed={data.mixed} />
       <TradingMetrics stats={data.stats} netLabel="Net P&L" />
       <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-4 min-[1101px]:grid-cols-[minmax(0,7fr)_minmax(0,3fr)]">
         <PerformanceChart
           title={CHART_TITLES[type]}
           label="Performance"
-          metrics={CHART_METRICS}
-          series={data.chart(overviewChart)}
+          metrics={demo ? DEMO_CHART_METRICS : CHART_METRICS}
+          series={data.chart(chart)}
           onMetricChange={(metric) => setUi({ overviewChart: metric })}
         />
-        <BreakdownCard data={data} whole={type === "all" && data.selected === "all"} />
+        <BreakdownCard data={data} whole={type === "all" && data.selected === "all"} demo={demo} />
       </div>
       <Card className="mt-4">
-        <PanelHead title="Trading calendar">
-          <CalendarModeButtons />
-        </PanelHead>
-        <ActivityCalendar scope={data.scope} type={type} strategyId={strategyId} />
+        <PanelHead title="Trading calendar">{!demo && <CalendarModeButtons />}</PanelHead>
+        <ActivityCalendar scope={data.scope} type={type} strategyId={strategyId} tradingOnly={demo} />
       </Card>
-      <MonthlyChart title="Monthly Analytics" scope={data.scope} type={type} strategyId={strategyId} />
+      <MonthlyChart
+        key={demo ? "demo" : "real"}
+        title="Monthly Analytics"
+        scope={data.scope}
+        type={type}
+        strategyId={strategyId}
+        {...(demo && { metrics: TRADING_MONTHLY })}
+      />
       <PageFooter>
         TradeAxis · Interactive design preview. All figures, account records and transactions are synthetic; no broker or Supabase connection.
       </PageFooter>
@@ -136,11 +153,13 @@ export function OverviewView() {
   );
 }
 
-const BreakdownCard = memo(function BreakdownCard({ data, whole }: { data: OverviewData; whole: boolean }) {
-  const { overviewBreakdown: kind } = useUi("overviewBreakdown");
+const BreakdownCard = memo(function BreakdownCard({ data, whole, demo }: { data: OverviewData; whole: boolean; demo: boolean }) {
+  const { overviewBreakdown } = useUi("overviewBreakdown");
+  const kinds = demo ? BREAKDOWNS.filter(([id]) => id !== "expenses") : BREAKDOWNS;
+  const kind = kinds.some(([id]) => id === overviewBreakdown) ? overviewBreakdown : kinds[0][0];
   const { strategies } = useWorkspace();
   const { accounts, trades, cash } = data;
-  const [, name] = BREAKDOWNS.find(([id]) => id === kind)!;
+  const [, name] = kinds.find(([id]) => id === kind)!;
   return (
     <Card className="flex flex-col">
       <PanelHead title="Performance Breakdown">
@@ -148,7 +167,7 @@ const BreakdownCard = memo(function BreakdownCard({ data, whole }: { data: Overv
           aria-label="Breakdown"
           className="h-8 text-xs"
           value={kind}
-          options={BREAKDOWNS.map(([value, label]) => ({ value, label }))}
+          options={kinds.map(([value, label]) => ({ value, label }))}
           onValueChange={(v) => setUi({ overviewBreakdown: v as BreakdownKind })}
         />
       </PanelHead>

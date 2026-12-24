@@ -128,6 +128,15 @@ signed-in tests). No migration.
 **Limits.** Netting accounts; reports in another language; positions opened before the report period are "Incomplete" (P2I rule); a
 partial close of a position still open at the end of the report is listed as still open.
 
+### P2I-R2: automatic account detection (2026-12-24)
+
+The destination dropdown is gone: a file is matched to the one registered account of its MT5 login and broker server (server compared
+without spaces, case or punctuation), and its currency must equal the account's. The browser shows the account it found; the server
+detects it again, from the file, on preview and on confirmation, inside the signed-in workspace only. No match offers "Create account";
+two matches, an archived account, another server or another currency block the import with what is missing. The file name is never
+used. A CSV names its account only through an MT5 `Account:` line above its table. A native report's account summary is saved as an
+`import` snapshot (balance, equity, margin, free margin, margin level) only when equity = balance + floating P/L and credit is 0.
+
 ## Stage B: automated synchronization
 
 | Method | Assessment |

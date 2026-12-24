@@ -23,6 +23,9 @@ defaults:
 
 env:
   NEXT_TELEMETRY_DISABLED: "1"
+  # P2I-R2: no exchange rate provider in CI. The specs enter rates by hand and check missing-rate disclosures; provider code is tested
+  # with injected answers. Nothing leaves the runner.
+  TRADEAXIS_FX_PROVIDER: "off"
 
 jobs:
   static:

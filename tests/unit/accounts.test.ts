@@ -24,6 +24,18 @@ test("account figures use only that account's records", () => {
   expect(d.analysis.returns?.gain).toBeCloseTo((868.68 / 50220) * 100, 6);
 });
 
+test("a demo account's own page shows its own trades and returns (P2I-R2 root cause)", () => {
+  // The owner's reference video: an imported demo account showed $0.00 and no trades on its own page while Overview counted them.
+  const acg = accounts.find((a) => a.id === "acg")!;
+  const demo = { ...acg, environment: "demo" as const };
+  const real = accountData(acg, { trades, cash, period: "month" });
+  const own = accountData(demo, { trades, cash, period: "month" });
+  expect(own.stats).toEqual(real.stats);
+  expect(own.trades).toHaveLength(real.trades.length);
+  expect(own.analysis.returns?.gain).toBeCloseTo(real.analysis.returns!.gain!, 9);
+  expect(own.chart("profit").values.at(-1)).toBeCloseTo(own.stats.net, 2);
+});
+
 test("missing values stay missing", () => {
   expect(dataFor("old")).toMatchObject({ floating: null, highest: null, analysis: { returns: { gain: null, drawdown: null } }, stats: { best: null, expectancy: null } });
   // Only broker snapshots can fill these, so they never show a generated path.
