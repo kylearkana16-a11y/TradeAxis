@@ -129,7 +129,8 @@ async function preview(label: string, name: string, text: string) {
     await expect(page.getByRole("heading", { name: "Preview and review" })).toBeVisible();
   });
 }
-const tab = (name: RegExp) => page.getByRole("tab", { name });
+/** The review filter is a group of pressed-state buttons (Tabs primitive), not ARIA tabs. */
+const tab = (name: RegExp) => page.getByRole("group", { name: "Review filter" }).getByRole("button", { name });
 async function confirmImport(trades: number) {
   await page.getByRole("checkbox", { name: /I reviewed this preview/ }).check();
   await timed(`confirm ${trades} trades`, async () => {
