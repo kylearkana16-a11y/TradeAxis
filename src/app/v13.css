@@ -3077,6 +3077,9 @@ td strong {
   .chart-summary {
     padding: 0 14px 5px;
   }
+  .connect-target {
+    padding: 0 14px;
+  }
   .legend {
     padding: 0 14px 13px;
   }
