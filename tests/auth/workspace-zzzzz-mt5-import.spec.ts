@@ -297,7 +297,7 @@ test("performance: 1,000 closed positions (2,000 deals) preview and import with 
   expect(await count("SELECT count(*) AS n FROM app.trades WHERE external_key LIKE 'POSITION:1%' AND length(external_key) = 15")).toBe(1000);
   await timed("journal navigation after 1000 imported trades", async () => {
     await open(page, "/journal");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Journal");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Trade journal");
   });
 });
 
