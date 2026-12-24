@@ -71,6 +71,31 @@ const transient = (kind: "provisional" | "stale", currency: string, reporting: s
  * beside the currency selector. The plan is read in one transaction, the provider is called outside any transaction, and only new
  * exchange rates and one audit line are written in a second one, under RLS. A concurrent refresh that saved a day first wins.
  */
+const PAGE_CHECK_MS = 60_000;
+const pageChecks = new Map<string, { at: number; today: string; result: Awaited<ReturnType<typeof refreshRates>> }>();
+
+/**
+ * The page-load form of refreshRates. With the provider off (CI, or TRADEAXIS_FX_PROVIDER=off) it touches no table at all;
+ * with it on, one check per user per minute, so moving between pages does not repeat the workspace scan. A record saved in
+ * the meantime locks its own rate (fetchDayRate), and saved rates are always read with the records.
+ */
+export async function refreshRatesForPage(viewer: VerifiedClaims, today: string) {
+  if (!providerEnabled()) {
+    const status: FxStatus = { provider: FX_PROVIDER.source, enabled: false, lastFetchedAt: null, fetched: 0, failed: false, missing: 0 };
+    return { status, rates: [] as ExchangeRate[] };
+  }
+  const cached = pageChecks.get(viewer.sub);
+  if (cached && cached.today === today && Date.now() - cached.at < PAGE_CHECK_MS) return cached.result;
+  const result = await refreshRates(viewer, today);
+  pageChecks.set(viewer.sub, { at: Date.now(), today, result });
+  return result;
+}
+
+/** Forgets the page-load check of one user, after a change that needs new rates (the reporting currency). */
+export function forgetPageCheck(viewer: VerifiedClaims) {
+  pageChecks.delete(viewer.sub);
+}
+
 export async function refreshRates(viewer: VerifiedClaims, today: string, fetcher?: Fetcher) {
   const plan = await inWorkspace(viewer, async (db, workspaceId) => {
     const reporting = await reportingCurrencyOf(db, workspaceId);
