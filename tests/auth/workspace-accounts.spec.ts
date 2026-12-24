@@ -119,7 +119,13 @@ test("a demo Free Trial account is saved with its firm, takes no fee or deposit,
   ];
   for (const [path, label] of selectors) {
     await open(page, path);
+    // The calendar lists the accounts of its chosen environment only.
+    if (path === "/calendar") {
+      await expect(page.getByLabel(label, { exact: true }).locator("option", { hasText: `${LABEL} · Demo` }), path).toHaveCount(0);
+      await page.getByLabel("Calendar environment").selectOption("demo");
+    }
     await expect(page.getByLabel(label, { exact: true }).locator("option", { hasText: `${LABEL} · Demo` }), path).toHaveCount(1);
+    if (path === "/calendar") await page.getByLabel("Calendar environment").selectOption("real");
   }
   // Finances hold actual money only: the demo account is not a filter there.
   await open(page, "/finances");

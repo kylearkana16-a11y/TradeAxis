@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { DataTable, type Column } from "@/components/common/data-table";
-import { Badge, DetailPair, Notice, PageFooter, PageHeader, PanelHead, Tabs } from "@/components/common/primitives";
+import { Badge, DetailPair, PageFooter, PageHeader, PanelHead, Tabs } from "@/components/common/primitives";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
@@ -350,7 +350,8 @@ export function Mt5ImportView() {
       Discard file
     </Button>
   );
-  const previewButton = (
+  // An unidentified file cannot be previewed: the reason and its fix are shown instead.
+  const previewButton = identityProblem ? null : (
     <div className="report-actions full">
       <Button variant="primary" disabled={!canCheck} onClick={check}>
         {busy === "checking" ? "Checking…" : "Preview import"}
