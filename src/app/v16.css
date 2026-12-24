@@ -628,3 +628,129 @@ body[data-scroll-locked] .auto-scrollbar:not([data-in-dialog=true]) {
     animation: none;
   }
 }
+/* P2J-R: Live MT5 data. Compact margin figures, tabs, and tables that scroll inside their own frame, never the page. */
+.live-broker .panel-head {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+.live-state {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.live-body {
+  padding: 4px 20px 18px;
+  min-width: 0;
+}
+.live-notice {
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.live-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.live-figure {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--canvas);
+}
+.live-figure-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+.live-figure-value {
+  margin-top: 2px;
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.live-caption {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.live-tabs {
+  margin-top: 16px;
+}
+.live-panel {
+  margin-top: 10px;
+  min-height: 132px;
+  min-width: 0;
+}
+.live-table {
+  max-height: 420px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.live-table th,
+.live-table td {
+  padding: 0 12px;
+  height: 38px;
+  vertical-align: middle;
+}
+.live-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 34px;
+}
+.live-table td.num,
+.live-table th.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.live-table tfoot td {
+  position: sticky;
+  bottom: 0;
+  height: 36px;
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
+  background: var(--canvas);
+  font-weight: 600;
+}
+.live-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.live-side {
+  min-width: 34px;
+  justify-content: center;
+}
+.live-side.buy {
+  color: #1d4ed8;
+  background: #dbeafe;
+}
+[data-theme=dark] .live-side.buy {
+  color: #93c5fd;
+  background: rgb(59 130 246 / 0.16);
+}
+.live-empty {
+  display: grid;
+  place-items: center;
+  min-height: 132px;
+  margin: 0;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.live-table-skeleton {
+  height: 132px;
+}
+@media (max-width: 850px) {
+  .live-body {
+    padding: 2px 14px 14px;
+  }
+  .live-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .live-table {
+    max-height: 360px;
+  }
+}

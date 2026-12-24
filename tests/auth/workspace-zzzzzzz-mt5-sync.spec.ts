@@ -169,7 +169,7 @@ test("the synchronized trade reaches Journal; Account Details shows Connected, M
   await expect(card).toContainText("Connected");
   await card.getByRole("button", { name: "Overview" }).click();
   await expect(page.getByTestId("live-broker")).toContainText("71009");
-  await expect(page.getByTestId("live-broker")).toContainText("Synchronized");
+  await expect(page.getByTestId("live-broker")).toContainText("Last synchronized");
   await expect(page.locator(".metric").filter({ hasText: "Floating P&L" })).toContainText("15.00");
   // The demo account's synchronized trade, in the Journal's demo scope only: 303.00 − 3.00 − 3.00 = +297.00; MT5 risk 100.00 → 2.97R.
   await open(page, "/journal");
@@ -182,6 +182,234 @@ test("the synchronized trade reaches Journal; Account Details shows Connected, M
   await rows.first().click();
   await expect(page.getByText("Initial risk (MT5 at entry)")).toBeVisible();
   await expect(page.getByText("2.97R").first()).toBeVisible();
+});
+
+/*
+ * P2J-R live MT5 data UI: a richer connector picture (several symbols with their own price precision, a profit, a loss and a flat
+ * position, pending orders and broker balance operations), sent as two messages a few seconds apart. The second changes only prices, so
+ * the account snapshot is not rewritten (floating-only changes are stored at most every 30 s) while the position rows are: the account's
+ * floating P&L and the positions' total then legitimately differ, each with its own time.
+ */
+const LIVE_SHOTS = "artifacts/acceptance/p2j-r-live-mt5";
+const livePosition = (o: Record<string, unknown>): Record<string, unknown> => ({ sl: null, tp: null, swap: "0.00", ...o });
+const livePositions = (moved: boolean) => [
+  livePosition({ ticket: "71009", symbol: "NZDCAD", type: "sell", volume: "0.50", priceOpen: "0.80500", time: "2026.12.20 08:00:00", priceCurrent: moved ? "0.80433" : "0.80471", sl: "0.80700", profit: moved ? "25.00" : "15.00" }),
+  livePosition({ ticket: "71010", symbol: "XAUUSD", type: "buy", volume: "0.10", priceOpen: "2650.50", time: "2026.12.20 08:05:00", priceCurrent: moved ? "2648.20" : "2649.10", sl: "2640.00", tp: "2680.00", profit: moved ? "-23.00" : "-14.00", swap: "-1.20" }),
+  livePosition({ ticket: "71011", symbol: "USDJPY", type: "sell", volume: "1.25", priceOpen: "156.420", time: "2026.12.20 08:10:00", priceCurrent: "156.420", profit: "0.00" }),
+  livePosition({ ticket: "71012", symbol: "EURUSD", type: "buy", volume: "2.00", priceOpen: "1.04210", time: "2026.12.20 08:15:00", priceCurrent: moved ? "1.04105" : "1.04150", sl: "1.04000", profit: moved ? "-210.00" : "-120.00" }),
+];
+const liveOrders = [
+  { ticket: "81001", symbol: "XAUUSD", type: "buy_limit", volume: "0.20", price: "2635.00", stopLimit: null, sl: "2625.00", tp: "2670.00", state: "placed", time: "2026.12.20 08:20:00", expiration: null },
+  { ticket: "81002", symbol: "EURUSD", type: "sell_stop", volume: "1.00", price: "1.03900", stopLimit: null, sl: null, tp: null, state: "placed", time: "2026.12.20 08:25:00", expiration: "2026.12.31 23:00:00" },
+];
+const balanceDeal = (o: Record<string, unknown>) => ({
+  order: null, position: null, entry: null, symbol: null, volume: "0.00", price: "0.00", commission: "0.00", swap: "0.00", fee: "0.00", sl: null, tp: null,
+  reason: null, riskMoney: null, rewardMoney: null, ...o,
+});
+const liveDeals = [
+  ...deals,
+  balanceDeal({ ticket: "60001", time: "2026.12.01 08:00:00", type: "balance", profit: "50000.00" }),
+  balanceDeal({ ticket: "60002", time: "2026.12.15 08:00:00", type: "credit", profit: "100.00" }),
+];
+// Account floating P&L as MT5 reports it with the first picture: 15.00 − 14.00 + 0.00 − 120.00 = −119.00. The credit (a broker credit
+// operation of 100.00) differs from the earlier messages, so this first picture is always stored as a new account snapshot.
+const liveAccount = { balance: "50297.00", equity: "50178.00", profit: "-119.00", margin: "1520.40", freeMargin: "48657.60", marginLevel: "3300.31", credit: "100.00" };
+const liveAccountMoved = { ...liveAccount, equity: "50089.00", profit: "-208.00", freeMargin: "48568.60", marginLevel: "3294.46" };
+
+async function liveSection(theme: "dark" | "light", width: number, height: number) {
+  await page.setViewportSize({ width, height });
+  await page.evaluate((m) => {
+    if (m === "light") localStorage.setItem("tradeaxis.theme", "light");
+    else localStorage.removeItem("tradeaxis.theme");
+  }, theme);
+  await page.reload();
+  const section = page.getByTestId("live-broker");
+  await expect(section).toBeVisible({ timeout: 20_000 });
+  await section.scrollIntoViewIfNeeded();
+  return section;
+}
+
+async function liveShots(phase: string) {
+  mkdirSync(LIVE_SHOTS, { recursive: true });
+  for (const [name, width, height] of [["desktop", 1440, 900], ["tablet", 820, 1180], ["mobile", 390, 844]] as const) {
+    for (const theme of ["dark", "light"] as const) {
+      const section = await liveSection(theme, width, height);
+      await section.screenshot({ path: `${LIVE_SHOTS}/${phase}-${name}-${theme}.png`, animations: "disabled" });
+    }
+  }
+  await page.evaluate(() => localStorage.removeItem("tradeaxis.theme"));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.reload();
+  await expect(page.getByTestId("live-broker")).toBeVisible({ timeout: 20_000 });
+}
+
+async function exec(text: string, values: unknown[] = []) {
+  const url = process.env.LOCAL_URL;
+  if (!url || !/@(127\.0\.0\.1|localhost):54322\//.test(url)) throw new Error("Synthetic fixtures need the disposable local stack (LOCAL_URL).");
+  const db = new Client(url);
+  await db.connect();
+  try {
+    await db.query(text, values);
+  } finally {
+    await db.end();
+  }
+}
+
+const noPageOverflow = () => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+const MINUS = "\u2212";
+
+test("P2J-R live MT5 data: below the calendar, margin cards, tabs with counts, precise positions table with totals", async () => {
+  expect((await sync({ account: liveAccount, positions: livePositions(false), orders: liveOrders, deals: liveDeals })).status()).toBe(200);
+  expect((await sync({ account: liveAccountMoved, positions: livePositions(true), orders: liveOrders, deals: liveDeals })).status()).toBe(200);
+  await open(page, "/accounts/connections");
+  await page.locator(".connection-card").filter({ hasText: LABEL }).getByRole("button", { name: "Overview" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(LABEL);
+  const live = page.getByTestId("live-broker");
+  await expect(live).toBeVisible();
+
+  // Position: directly after the account calendar; every other Overview section is still there.
+  const calendar = page.locator(".panel").filter({ has: page.getByText("Account calendar", { exact: true }) });
+  await expect(calendar).toBeVisible();
+  expect(await calendar.evaluate((el, id) => el.nextElementSibling?.getAttribute("data-testid") === id, "live-broker")).toBe(true);
+  await expect(page.getByText("Recent closed trades", { exact: true })).toBeVisible();
+  await expect(page.getByText("Monthly performance", { exact: true }).first()).toBeVisible();
+
+  // Header: real state and the last successful synchronization, to the second.
+  await expect(live.getByTestId("live-state")).toHaveText("Connected");
+  await expect(live).toContainText(/Last synchronized [A-Z][a-z]{2} \d{1,2}, \d{2}:\d{2}:\d{2} \(Manila\)/);
+
+  // Margin: four neutral cards from the account snapshot. The second message moved prices only, so the snapshot is the first one.
+  const margin = live.getByRole("group", { name: "Margin" });
+  await expect(margin.getByRole("group")).toHaveCount(4);
+  await expect(margin.getByRole("group", { name: "Used margin: $1,520.40" })).toBeVisible();
+  await expect(margin.getByRole("group", { name: "Free margin: $48,657.60" })).toBeVisible();
+  await expect(margin.getByRole("group", { name: "Margin level: 3,300.31%" })).toBeVisible();
+  await expect(margin.getByRole("group", { name: "Credit: $100.00" })).toBeVisible();
+  expect(await margin.locator(".positive, .negative").count()).toBe(0);
+
+  // Tabs with accurate counts; one table at a time.
+  const tabs = live.getByRole("group", { name: "Live MT5 data" });
+  await expect(tabs.getByRole("button")).toHaveText(["Open positions (4)", "Pending orders (2)", "Broker balance operations (2)"]);
+  await expect(live.locator("table")).toHaveCount(1);
+
+  const rows = live.locator("tbody tr");
+  await expect(rows).toHaveCount(4);
+  await expect(live.locator("thead th")).toHaveText(["Ticket", "Symbol", "Side", "Volume", "Entry price", "Current price", "Stop loss", "Take profit", "Floating P&L"]);
+  const row = (ticket: string) => rows.filter({ hasText: ticket });
+  await expect(row("71012").locator("td")).toHaveText(["71012", "EURUSD", "Buy", "2.00", "1.04210", "1.04105", "1.04000", "—", `${MINUS}$210.00`]);
+  await expect(row("71010").locator("td")).toHaveText(["71010", "XAUUSD", "Buy", "0.10", "2,650.50", "2,648.20", "2,640.00", "2,680.00", `${MINUS}$23.00`]);
+  await expect(row("71009").locator("td")).toHaveText(["71009", "NZDCAD", "Sell", "0.50", "0.80500", "0.80433", "0.80700", "—", "+$25.00"]);
+  await expect(row("71009").locator("td").last()).toHaveClass(/positive/);
+  await expect(row("71012").locator("td").last()).toHaveClass(/negative/);
+  await expect(row("71011").locator("td").last()).toHaveText("$0.00");
+  await expect(row("71011").locator("td").last()).not.toHaveClass(/positive|negative/);
+  // Numbers right-aligned and tabular; one row height.
+  expect(await row("71012").locator("td").nth(4).evaluate((el) => [getComputedStyle(el).textAlign, getComputedStyle(el).fontVariantNumeric])).toEqual(["right", "tabular-nums"]);
+  const heights = await rows.evaluateAll((trs) => trs.map((tr) => Math.round(tr.getBoundingClientRect().height)));
+  expect(new Set(heights).size).toBe(1);
+
+  // Footer: total volume and the positions' reported floating P&L (25.00 − 23.00 + 0.00 − 210.00 = −208.00).
+  await expect(live.locator("tfoot td").first()).toHaveText("Total · 4 positions");
+  await expect(live.locator("tfoot td").nth(1)).toHaveText("3.85");
+  await expect(live.getByTestId("positions-total")).toHaveText(`${MINUS}$208.00`);
+  // The account's own figure (−119.00, first message) is shown with its own time, never forced to match.
+  await expect(live.getByTestId("account-floating-note")).toContainText(`Account floating P&L ${MINUS}$119.00 as of`);
+  await expect(live.getByTestId("account-floating-note")).toContainText("reported in an earlier message");
+
+  await tabs.getByRole("button", { name: "Pending orders (2)" }).click();
+  await expect(live.locator("tbody tr")).toHaveCount(2);
+  await expect(live.locator("tbody tr").filter({ hasText: "81001" }).locator("td").nth(2)).toHaveText("Buy limit");
+  await expect(live.locator("tbody tr").filter({ hasText: "81001" })).toContainText("Good till cancelled");
+  await expect(live.locator("tbody tr").filter({ hasText: "81002" }).locator("td").nth(4)).toHaveText("1.03900");
+  await tabs.getByRole("button", { name: "Broker balance operations (2)" }).click();
+  await expect(live.locator("tbody tr").filter({ hasText: "60001" })).toContainText("+$50,000.00");
+  await expect(live).toContainText("never added to Finances");
+  expect(await count("SELECT count(*) AS n FROM app.ledger_entries")).toBe(0);
+  // Keyboard: the tabs are reachable buttons.
+  await tabs.getByRole("button", { name: "Open positions (4)" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(live.locator("tbody tr")).toHaveCount(4);
+
+  // Responsive: no page-level horizontal overflow, the table scrolls inside its own frame, all tabs reachable.
+  for (const [width, height] of [[1440, 900], [820, 1180], [390, 844]] as const) {
+    for (const theme of ["dark", "light"] as const) {
+      const section = await liveSection(theme, width, height);
+      expect(await noPageOverflow(), `${width} ${theme}`).toBe(true);
+      for (const name of ["Open positions (4)", "Pending orders (2)", "Broker balance operations (2)"]) await expect(section.getByRole("button", { name })).toBeVisible();
+    }
+  }
+  const frame = live.locator("[data-slot=table-container]");
+  expect(await frame.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  await liveShots("after");
+  await live.getByRole("button", { name: "Pending orders (2)" }).click();
+  await live.screenshot({ path: `${LIVE_SHOTS}/after-desktop-dark-pending-orders.png`, animations: "disabled" });
+  await live.getByRole("button", { name: "Broker balance operations (2)" }).click();
+  await live.screenshot({ path: `${LIVE_SHOTS}/after-desktop-dark-balance-operations.png`, animations: "disabled" });
+});
+
+test("P2J-R live MT5 data: a new synchronization refreshes the open page without moving the layout", async () => {
+  const live = await liveSection("dark", 1440, 900);
+  await expect(live.getByTestId("positions-total")).toHaveText(`${MINUS}$208.00`);
+  await page.evaluate(() => {
+    (window as unknown as { shift: number }).shift = 0;
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries() as unknown as { value: number; hadRecentInput: boolean }[]) if (!e.hadRecentInput) (window as unknown as { shift: number }).shift += e.value;
+    }).observe({ type: "layout-shift", buffered: false });
+  });
+  const top = await live.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+  const moved = livePositions(true).map((p) => (p.ticket === "71009" ? { ...p, priceCurrent: "0.80417", profit: "30.00" } : p));
+  expect((await sync({ account: liveAccountMoved, positions: moved, orders: liveOrders, deals: liveDeals })).status()).toBe(200);
+  // No reload: the page's own timer picks up the new synchronization.
+  await expect(live.getByTestId("positions-total")).toHaveText(`${MINUS}$203.00`, { timeout: 45_000 });
+  await expect(live.locator("tbody tr").filter({ hasText: "71009" }).locator("td").last()).toHaveText("+$30.00");
+  expect(await live.evaluate((el) => el.getBoundingClientRect().top + window.scrollY)).toBe(top);
+  expect(await page.evaluate(() => (window as unknown as { shift: number }).shift)).toBeLessThan(0.01);
+});
+
+test("P2J-R live MT5 data: empty, loading, stale and offline states", async () => {
+  // Empty: the connector reports no positions and no orders.
+  expect((await sync({ account: { ...liveAccount, profit: "0.00", equity: "50297.00", margin: "0.00", freeMargin: "50297.00", marginLevel: null }, positions: [], orders: [], deals: liveDeals })).status()).toBe(200);
+  let live = await liveSection("dark", 1440, 900);
+  const tabs = live.getByRole("group", { name: "Live MT5 data" });
+  await expect(tabs.getByRole("button")).toHaveText(["Open positions (0)", "Pending orders (0)", "Broker balance operations (2)"]);
+  await expect(live.locator("table")).toHaveCount(0);
+  await expect(live).toContainText("No open positions.");
+  await tabs.getByRole("button", { name: "Pending orders (0)" }).click();
+  await expect(live).toContainText("No pending orders.");
+  await live.screenshot({ path: `${LIVE_SHOTS}/state-empty.png`, animations: "disabled" });
+
+  // Loading: the section keeps its frame while the live picture is on its way.
+  await page.route("**/accounts/**", async (route) => {
+    if (route.request().method() === "POST") await new Promise((r) => setTimeout(r, 2500));
+    await route.fallback().catch(() => undefined);
+  });
+  await page.reload();
+  const busy = page.locator("[data-testid=live-broker][aria-busy=true]");
+  await expect(busy).toBeVisible({ timeout: 20_000 });
+  await busy.scrollIntoViewIfNeeded();
+  await busy.screenshot({ path: `${LIVE_SHOTS}/state-loading.png`, animations: "disabled" });
+  // Wait for delayed requests still in the handler, so none is answered after the route is gone.
+  await page.unrouteAll({ behavior: "wait" });
+  await expect(page.locator("[data-testid=live-broker]:not([aria-busy])")).toBeVisible({ timeout: 20_000 });
+
+  // Stale: MT5 itself reports no broker connection; figures are labelled with their time.
+  expect((await sync({ terminal: { ...terminal, connected: false }, positions: livePositions(true), orders: liveOrders, deals: liveDeals })).status()).toBe(200);
+  live = await liveSection("dark", 1440, 900);
+  await expect(live.getByTestId("live-state")).toHaveText("Stale");
+  await expect(live).toContainText("MT5 reports no connection to the broker.");
+  await expect(live).toContainText("not current");
+  await live.screenshot({ path: `${LIVE_SHOTS}/state-stale.png`, animations: "disabled" });
+
+  // Offline: no message for longer than the threshold (the device's last contact moved back on the disposable stack).
+  await exec("UPDATE app.connector_devices d SET last_seen_at = now() - interval '10 minutes' FROM app.accounts a WHERE a.id = d.account_id AND a.login = $1 AND d.status = 'active'", [LOGIN]);
+  live = await liveSection("light", 1440, 900);
+  await expect(live.getByTestId("live-state")).toHaveText("Offline");
+  await expect(live).toContainText("The connector has not reported recently.");
+  await live.screenshot({ path: `${LIVE_SHOTS}/state-offline-light.png`, animations: "disabled" });
+  await page.evaluate(() => localStorage.removeItem("tradeaxis.theme"));
+
+  // Back to the picture the later tests expect.
+  expect((await sync()).status()).toBe(200);
 });
 
 test("account switching and replay are refused; Disconnect revokes the token and keeps the data", async () => {
