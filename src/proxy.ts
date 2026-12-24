@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { isConnectorPath, isPublicPath } from "@/lib/auth";
+import { isConnectorPath, isPublicPath, safeReturn } from "@/lib/auth";
 import { PERSONAL } from "@/lib/mode";
 import { authClient } from "@/server/auth-client";
 import { verifiedViewer } from "@/server/session";
@@ -24,6 +24,8 @@ export async function proxy(request: NextRequest) {
   const login = request.nextUrl.clone();
   login.pathname = "/login";
   login.search = "";
+  const back = safeReturn(request.nextUrl.pathname + request.nextUrl.search);
+  if (back) login.searchParams.set("next", back);
   const refused = NextResponse.redirect(login);
   for (const cookie of response.cookies.getAll()) refused.cookies.set(cookie);
   refused.headers.set("Cache-Control", "private, no-store");

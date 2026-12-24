@@ -87,3 +87,10 @@ Checked against the npm registry on 2026-12-21. Installed today: Next 16.5.3, Re
 - `engines.node` must rise from `>=20.9` to `^22.12 || >=24`, to satisfy both.
 - Not needed: a validation library (validators exist), a state library, an ORM extension for RLS, a separate decimal library (Prisma includes one).
 - Zustand is not used. The store is the local `src/state/create-store.ts`.
+
+## Desktop connector (P2J-R)
+
+Windows app in `connector-desktop/` (Python, packaged): UI process with a supervisor and one worker process per MT5 terminal. Workers read
+the terminal through the official MetaTrader5 Python package behind a read-only allow-list and post P2J sync messages over HTTP(S) to
+TradeAxis. Server side: `/connector/authorize` (owner approval), `/api/connector/v1/desktop/claim`, `/sync`, `/revoke`, all through
+`src/server/dal/connector.ts` under RLS (`withConnector`). No new table. See `desktop-connector.md`.

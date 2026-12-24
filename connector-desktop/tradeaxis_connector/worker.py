@@ -1,0 +1,496 @@
+"""One worker process per MT5 terminal.
+
+The MetaTrader5 package connects a process to one terminal at a time, so every terminal gets its own process: one terminal failing, freezing
+or closing never stops another, and no MT5 session is shared. A worker serves the TradeAxis accounts authorized for its terminal; only the
+account the terminal is signed in to right now is read, and its identity (login + server) is checked before and after every read, so an
+account switch in the terminal can never send one account's data as another's.
+
+Per account it keeps its own device token, message sequence, history cursor, backoff and status (store.AccountState). The terminal's own
+history is the durable queue: after any failure, restart or reconnect the worker resends from its cursor, and the server ignores what it
+already has (insert-only deals, sequence numbers, batch ids).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import queue
+import random
+import time
+from datetime import datetime, timezone
+from typing import Any, Callable
+
+from . import payload
+from .api import Answer, Client
+from .detect import running_paths
+from .readonly import ReadOnlyMT5
+from .log import setup as log_setup
+from .store import AccountState, Settings, account_key, load_account, mask
+
+log = logging.getLogger("tradeaxis")  # configured per process in its entry point (log_setup)
+
+HEARTBEAT = 60  # seconds without any message
+DEALS_CHECK = 5  # seconds between cheap "new deals?" checks
+DEALS_FORCE = 300  # an incremental history pass at least every 5 minutes
+ORDERS_EVERY = 60
+OFFSET_EVERY = 600
+LATER = 2 * 86_400  # history queries end two days after "now", whatever the broker zone
+
+
+def same_path(path: str) -> str:
+    return os.path.normcase(os.path.abspath(path))
+
+
+def utc(seconds: float) -> datetime:
+    return datetime.fromtimestamp(max(0, int(seconds)), timezone.utc)
+
+
+def fingerprint(value: Any) -> str:
+    return hashlib.sha1(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+class Reader:
+    """Reads one terminal. Every call goes through ReadOnlyMT5."""
+
+    def __init__(self, mt5: ReadOnlyMT5, path: str):
+        self.mt5, self.path = mt5, path
+        self.attached = False
+        self._digits: dict[str, int] = {}
+        self._profit_ccy: dict[str, str] = {}
+        self._offset: int | None = None
+        self._offset_at = 0.0
+        self._watch: list[str] = []
+        self._watch_at = 0.0
+
+    def attach(self) -> bool:
+        self.attached = self.mt5.attach(self.path)
+        return self.attached
+
+    def detach(self) -> None:
+        if self.attached:
+            try:
+                self.mt5.shutdown()
+            finally:
+                self.attached = False
+
+    def account(self):
+        info = self.mt5.account_info()
+        return info if info is not None and int(info.login) > 0 else None
+
+    def terminal(self):
+        return self.mt5.terminal_info()
+
+    def digits(self, symbol: str) -> int:
+        if symbol not in self._digits:
+            info = self.mt5.symbol_info(symbol) if symbol else None
+            self._digits[symbol] = int(info.digits) if info is not None else 5
+            self._profit_ccy[symbol] = str(info.currency_profit) if info is not None else ""
+        return self._digits[symbol]
+
+    def profit_currency(self, symbol: str) -> str:
+        self.digits(symbol)
+        return self._profit_ccy.get(symbol, "")
+
+    def offset(self, symbols: list[str], now: float) -> int | None:
+        """Server time minus UTC in minutes, from the freshest tick of a few symbols; None when no tick is fresh (market closed)."""
+        if now - self._offset_at < OFFSET_EVERY:
+            return self._offset
+        if now - self._watch_at > 3600:
+            listed = self.mt5.symbols_get() or ()
+            self._watch = [s.name for s in listed if getattr(s, "select", False)][:10]
+            self._watch_at = now
+        newest = None
+        for symbol in list(dict.fromkeys([*symbols, *self._watch]))[:12]:
+            tick = self.mt5.symbol_info_tick(symbol)
+            if tick is not None and tick.time and (newest is None or tick.time > newest):
+                newest = int(tick.time)
+        offset = None
+        if newest is not None:
+            diff = newest - now
+            rounded = round(diff / 900) * 900
+            if abs(diff - rounded) <= 120 and abs(rounded) <= 14 * 3600:
+                offset = int(rounded // 60)
+        self._offset, self._offset_at = offset, now
+        return offset
+
+    def positions(self) -> list[dict]:
+        return [payload.position(p, self.digits(p.symbol)) for p in (self.mt5.positions_get() or ())]
+
+    def orders(self) -> list[dict]:
+        out = []
+        for o in self.mt5.orders_get() or ():
+            item = payload.order(o, self.digits(o.symbol))
+            if item:
+                out.append(item)
+        return out
+
+    def deals_total(self, start: int, end: int) -> int:
+        total = self.mt5.history_deals_total(utc(start), utc(end))
+        return int(total) if total is not None else -1
+
+    def deals(self, start: int, end: int, currency: str, server_now: int | None) -> tuple[list[dict], int]:
+        """History deals in [start, end] as protocol records, oldest first, and the newest deal time. Entry deals carry their opening
+        order's stop and target (the levels at entry: modifying a position later does not change its opening order) and the planned money."""
+        raw = sorted(self.mt5.history_deals_get(utc(start), utc(end)) or (), key=lambda d: (int(d.time), int(d.ticket)))
+        orders = {int(o.ticket): o for o in (self.mt5.history_orders_get(utc(max(0, start - 86_400)), utc(end)) or ())}
+        out, newest = [], 0
+        for d in raw:
+            newest = max(newest, int(d.time))
+            kind = int(d.type)
+            sl = tp = None
+            risk = reward = None
+            symbol = d.symbol or ""
+            if kind in (0, 1) and int(d.entry) == 0:
+                opening = orders.get(int(d.order))
+                if opening is not None:
+                    sl, tp = opening.sl or None, opening.tp or None
+                same = self.profit_currency(symbol) == currency
+                risk = payload.planned_money(self.mt5, symbol, kind, d.volume, d.price, sl, int(d.time), same, server_now)
+                reward = payload.planned_money(self.mt5, symbol, kind, d.volume, d.price, tp, int(d.time), same, server_now)
+            item = payload.deal(d, self.digits(symbol) if symbol else 5, sl, tp, risk, reward)
+            if item:
+                out.append(item)
+        return out, newest
+
+
+class AccountRun:
+    """Scheduling state of one account inside a worker (in memory; durable state lives in AccountState)."""
+
+    def __init__(self, state: AccountState):
+        self.state = state
+        self.full = True  # start: resend from cursor - 7 days
+        self.failures = 0
+        self.next_try = 0.0
+        self.last_sent = 0.0
+        self.next_positions = 0.0
+        self.next_account = 0.0
+        self.next_deals_check = 0.0
+        self.next_deals = 0.0
+        self.next_orders = 0.0
+        self.deals_seen = -1
+        self.check_start = 0
+        self.positions_fp = ""
+        self.orders_fp = ""
+        self.account_fp = ""
+        self.last_success = 0.0
+        self.status = "waiting"
+        self.detail = "Starting."
+        self.snapshot: dict = {}
+
+
+class TerminalWorker:
+    def __init__(self, path: str, keys: list[str], settings: Settings, mt5: ReadOnlyMT5 | None = None, client: Client | None = None,
+                 report: Callable[[dict], None] | None = None, clock: Callable[[], float] = time.time):
+        self.path = path
+        self.settings = settings
+        self.reader = Reader(mt5 or ReadOnlyMT5(), path)
+        self.client = client or Client(settings.server_url)
+        self.report = report or (lambda _status: None)
+        self.clock = clock
+        self.runs: dict[str, AccountRun] = {}
+        for key in keys:
+            self.add(key)
+        self.next_attach = 0.0
+        self.attach_failures = 0
+        self.stopped = False
+        self.signed_in = ""
+
+
+    # ---------- commands from the supervisor ----------
+
+    def add(self, key: str) -> None:
+        state = load_account(key)
+        if state is not None and state.device_token():
+            self.runs[key] = AccountRun(state)
+
+    def command(self, name: str, key: str | None = None, value: Any = None) -> None:
+        run = self.runs.get(key or "")
+        if name == "stop":
+            self.stopped = True
+        elif name == "settings" and isinstance(value, Settings):
+            self.settings = value
+        elif name == "add" and key:
+            self.add(key)
+        elif name == "remove" and key:
+            self.runs.pop(key, None)
+        elif run and name in ("pause", "resume"):
+            run.state.paused = name == "pause"
+            run.state.save()
+            run.status, run.detail = ("paused", "Paused. TradeAxis shows this account as offline until you resume.") if run.state.paused else ("waiting", "Resuming.")
+            run.next_try = 0
+            run.full = True
+            self.emit(run)
+        elif run and name in ("sync", "reconnect"):
+            run.full, run.next_try, run.failures = True, 0, 0
+            if name == "reconnect":
+                self.reader.detach()
+                self.next_attach = 0
+
+    # ---------- the loop ----------
+
+    def emit(self, run: AccountRun) -> None:
+        s = run.state
+        self.report({
+            "key": s.key, "terminal": self.path, "status": run.status, "detail": run.detail, "lastSuccess": run.last_success,
+            "paused": s.paused, "label": s.label, "login": s.login, "server": s.server, "company": s.company, "environment": s.environment,
+            "currency": s.currency, **run.snapshot,
+        })
+
+    def set(self, run: AccountRun, status: str, detail: str) -> None:
+        if (run.status, run.detail) != (status, detail):
+            log.info("account %s: %s (%s)", mask(run.state.login), status, detail)
+            run.status, run.detail = status, detail
+            self.emit(run)
+
+    def step(self) -> None:
+        """One pass: attach if needed, then serve the signed-in account if it is one of ours."""
+        now = self.clock()
+        if not self.runs:
+            return
+        if not self.reader.attached:
+            if now < self.next_attach:
+                return
+            log.info("attaching to %s", self.path)
+            # Only attach to a running terminal: initialize() would otherwise start MT5, signed in to whatever account it saved.
+            ok = self.is_running() and self.reader.attach()
+            if not ok:
+                self.attach_failures = min(self.attach_failures + 1, 6)
+                self.next_attach = now + (min(20, 5 * 2 ** self.attach_failures) if self.settings.auto_reconnect else 3600)
+                for run in self.runs.values():
+                    if not run.state.paused:
+                        self.set(run, "offline", "MT5 is closed or not responding. Open it; the connector reconnects by itself.")
+                return
+            self.attach_failures = 0
+            for run in self.runs.values():
+                run.full = True
+        try:
+            info = self.reader.account()
+        except Exception as error:  # the terminal froze or closed mid-call: detach, retry, and say so on every account it serves
+            log.warning("terminal %s stopped answering: %s", self.path, type(error).__name__)
+            self.reader.detach()
+            self.next_attach = now + 5
+            for run in self.runs.values():
+                if not run.state.paused:
+                    self.fail(run, now, f"MT5 stopped answering ({type(error).__name__}). Retrying.")
+            return
+        if info is None:
+            self.signed_in = ""
+            self.reader.detach()
+            self.next_attach = now + 5
+            return
+        key = account_key(str(int(info.login)), str(info.server))
+        if key != self.signed_in:
+            self.signed_in = key
+            self.report({"terminalPath": self.path, "signedIn": payload.identity(info), "offsetMinutes": self.reader._offset,
+                         "terminal": payload.terminal_state(self.reader.terminal(), self.reader._offset)})
+        for other, run in self.runs.items():
+            if other != key and not run.state.paused:
+                self.set(run, "other_account", f"This terminal is signed in to another account (login {int(info.login)}). "
+                         "Sign in to this account in MT5 to synchronize it; the connector never switches accounts.")
+        run = self.runs.get(key)
+        if run is None:
+            return
+        if run.state.paused:
+            self.set(run, "paused", "Paused. TradeAxis shows this account as offline until you resume.")
+            return
+        if info.currency != run.state.currency:
+            self.set(run, "failed", "MT5 reports another account currency than the authorized one. Nothing is sent.")
+            return
+        if now < run.next_try:
+            return
+        try:
+            self.serve(run, info, now)
+        except Exception as error:  # a read failure: detach and retry; nothing half-built is sent
+            log.exception("reading MT5 for %s failed", mask(run.state.login))
+            self.reader.detach()
+            self.next_attach = now + 5
+            self.fail(run, now, f"Reading MT5 failed ({type(error).__name__}). Retrying.")
+
+    def is_running(self) -> bool:
+        return same_path(self.path) in {same_path(p) for p in running_paths()}
+
+    def serve(self, run: AccountRun, info: Any, now: float) -> None:
+        state = run.state
+        p_every, a_every = self.settings.cadence
+        term = self.reader.terminal()
+        positions = self.reader.positions()
+        symbols = [p["symbol"] for p in positions]
+        # What a position is (not its moving price) decides an immediate send; prices and floating P&L follow the cadence.
+        shape = fingerprint([[p["ticket"], p["volume"], p["sl"], p["tp"]] for p in positions])
+        offset = self.reader.offset(symbols, now)
+        server_now = int(now) + offset * 60 if offset is not None else None
+        account = payload.account_state(info)
+        acc_fp = fingerprint(account)
+
+        deals_due = run.full or not state.backfill_done or now >= run.next_deals
+        if not deals_due and now >= run.next_deals_check:
+            run.next_deals_check = now + DEALS_CHECK
+            deals_due = self.reader.deals_total(run.check_start, (server_now or int(now)) + LATER) != run.deals_seen
+        orders = self.reader.orders() if (deals_due or now >= run.next_orders) else None
+        orders_changed = orders is not None and fingerprint(orders) != run.orders_fp
+        positions_due = shape != run.positions_fp or (bool(positions) and now >= run.next_positions)
+        account_due = (acc_fp != run.account_fp and now >= run.next_account) or now - run.last_sent >= HEARTBEAT
+
+        if not (deals_due or positions_due or orders_changed or account_due):
+            return
+        ident = payload.identity(info)
+        terminal = payload.terminal_state(term, offset)
+
+        def confirmed() -> bool:
+            """The terminal must still be signed in to the same account after reading: otherwise nothing read now is sent."""
+            after = self.reader.account()
+            return after is not None and int(after.login) == int(info.login) and str(after.server) == str(info.server)
+
+        if deals_due:
+            ok = self.sync_history(run, ident, terminal, account, positions, orders if orders is not None else self.reader.orders(), server_now, confirmed)
+        else:
+            if not confirmed():
+                return
+            answer = self.send(run, payload.batch(0, now, ident, terminal, account, positions if positions_due else None,
+                                                  orders if orders_changed else None))
+            ok = answer is not None and self.accept(run, answer, now)
+        if ok:
+            run.positions_fp, run.account_fp = shape, acc_fp
+            if orders is not None:
+                run.orders_fp = fingerprint(orders)
+                run.next_orders = now + ORDERS_EVERY
+            run.next_positions = now + p_every
+            run.next_account = now + a_every
+            floating = account["profit"]
+            run.snapshot = {"positions": len(positions), "floating": floating, "balance": account["balance"], "equity": account["equity"]}
+            self.set(run, "connected" if state.backfill_done else "synchronizing",
+                     "Synchronizing." if state.backfill_done else "Loading the account history.")
+            self.emit(run)
+
+    def sync_history(self, run: AccountRun, ident: dict, terminal: dict, account: dict, positions: list, orders: list,
+                     server_now: int | None, confirmed: Callable[[], bool]) -> bool:
+        state = run.state
+        now = self.clock()
+        start = 0 if not state.backfill_done else max(0, state.cursor - (7 * 86_400 if run.full else 3600))
+        # The "new deals?" count is taken before reading, over a window that stays fixed until the next pass, so a deal that arrives while
+        # this pass runs changes the count and triggers the next pass.
+        run.check_start = max(0, state.cursor - 3600)
+        run.deals_seen = self.reader.deals_total(run.check_start, (server_now or int(now)) + LATER)
+        deals, newest = self.reader.deals(start, (server_now or int(now)) + LATER, state.currency, server_now)
+        if not confirmed():
+            return False
+        pages = [deals[i:i + payload.PAGE] for i in range(0, len(deals), payload.PAGE)] or [[]]
+        end = max(server_now or 0, newest, start)
+        for index, page in enumerate(pages):
+            complete = index == len(pages) - 1
+            last = max((int(datetime.strptime(d["time"], "%Y.%m.%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp()) for d in page), default=start)
+            history = {"from": payload.wall(start), "to": payload.wall(end if complete else last), "complete": complete}
+            answer = self.send(run, payload.batch(0, now, ident, terminal, account, positions, orders, page, history))
+            if answer is None or not self.accept(run, answer, now):
+                return False
+            if complete:
+                state.backfill_done = True
+                state.cursor = max(state.cursor, end)
+                state.save()
+        run.full = False
+        run.next_deals = now + DEALS_FORCE
+        return True
+
+    def send(self, run: AccountRun, message: dict) -> Answer | None:
+        state = run.state
+        token = state.device_token()
+        if not token:
+            self.set(run, "revoked", "This account's authorization is missing. Connect it again.")
+            return None
+        state.seq += 1
+        state.save()  # saved before sending, so a restart never reuses a sequence number
+        message["seq"] = state.seq
+        return self.client.sync(token, message)
+
+    def accept(self, run: AccountRun, answer: Answer, now: float) -> bool:
+        state = run.state
+        if not answer.ok:
+            log.warning("account %s: TradeAxis answered %s %s", mask(state.login), answer.status, answer.body.get("code", ""))
+        if answer.ok:
+            run.failures, run.last_sent, run.last_success = 0, now, now
+            if answer.body.get("syncRequested"):
+                run.full = True
+            return True
+        if answer.status == 401:
+            state.token = ""
+            state.save()
+            run.status, run.detail = "revoked", f"Disconnected in TradeAxis ({answer.error}) Connect the account again to resume."
+            self.emit(run)
+            self.runs.pop(state.key, None)
+            return False
+        if answer.status == 409 and answer.body.get("code") == "sequence":
+            state.seq += 1000  # a restored older state file: move past the server's last accepted number
+            state.save()
+        self.fail(run, now, answer.error if answer.status else "TradeAxis is unreachable. Retrying.")
+        return False
+
+    def fail(self, run: AccountRun, now: float, detail: str) -> None:
+        run.failures = min(run.failures + 1, 6)
+        run.next_try = now + min(600, 15 * 2 ** run.failures) + random.uniform(0, 15)  # exponential backoff with jitter, at most 10 min
+        run.full = True
+        self.set(run, "failed" if run.failures > 1 else "retrying", detail)
+
+    def run_forever(self, commands: "queue.Queue | Any") -> None:
+        import multiprocessing
+        parent = multiprocessing.parent_process()
+        while not self.stopped:
+            if parent is not None and not parent.is_alive():
+                break  # the app was closed or killed: never keep reading MT5 without it
+            try:
+                while True:
+                    item = commands.get_nowait()
+                    self.command(*item)
+            except queue.Empty:
+                pass
+            except (EOFError, OSError):
+                break
+            self.step()
+            time.sleep(1)
+        self.reader.detach()
+
+
+def run_terminal(path: str, keys: list[str], settings: Settings, commands: Any, statuses: Any) -> None:
+    """Process entry point (multiprocessing)."""
+    log_setup()
+    log.info("worker for %s starting with %d account(s)", path, len(keys))
+    try:
+        worker = TerminalWorker(path, keys, settings, report=statuses.put)
+        log.info("worker for %s serves %d authorized account(s)", path, len(worker.runs))
+        worker.run_forever(commands)
+    except Exception:
+        log.exception("worker for %s stopped", path)
+        raise
+    log.info("worker for %s stopped", path)
+
+
+def probe(path: str, results: Any) -> None:
+    """Process entry point: which account the running terminal at `path` is signed in to. Read-only; detaches afterwards."""
+    log_setup()
+    out: dict = {"path": path}
+    try:
+        if same_path(path) not in {same_path(p) for p in running_paths()}:
+            out["error"] = "MT5 is not running."
+        else:
+            reader = Reader(ReadOnlyMT5(), path)
+            if not reader.attach():
+                out["error"] = "MT5 did not answer. Make sure it finished starting."
+            else:
+                try:
+                    info, term = reader.account(), reader.terminal()
+                    if info is None:
+                        out["error"] = "MT5 is not signed in to an account."
+                    else:
+                        out["identity"] = payload.identity(info)
+                        out["offsetMinutes"] = reader.offset([p["symbol"] for p in reader.positions()], time.time())
+                        out["terminal"] = payload.terminal_state(term, out["offsetMinutes"])
+                        out["name"] = str(getattr(term, "name", "") or "")
+                        out["pythonTradingDisabled"] = bool(getattr(term, "tradeapi_disabled", False))
+                        out["brokerConnected"] = bool(term.connected)
+                        out["accountName"] = str(getattr(info, "name", "") or "")
+                finally:
+                    reader.detach()
+    except Exception as error:  # the MetaTrader5 package missing or failing: reported, never raised into the app
+        out["error"] = f"Could not read MT5 ({type(error).__name__})."
+    results.put(out)

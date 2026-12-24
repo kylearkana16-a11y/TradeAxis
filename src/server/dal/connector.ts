@@ -1,10 +1,13 @@
 import "server-only";
-import { CADENCE, PAIRING, brokerInstant, serverKeyOf, suggestZone, toTradeDealRow, type PairRequest, type SyncBatch, type SyncDeal } from "@/lib/connector/protocol";
+import {
+  CADENCE, CHALLENGE, DESKTOP, PAIRING, brokerInstant, serverKeyOf, suggestZone, toTradeDealRow, type DesktopClaim, type DetectedAccount, type PairRequest,
+  type SyncBatch, type SyncDeal,
+} from "@/lib/connector/protocol";
 import { accountSync, OFFLINE_AFTER_MS, type AccountSync, type DeviceState } from "@/lib/connector/state";
 import { isSupportedZone, parseDecimal, reviewDeals, type ExistingRecords, type PositionItem, type TradeDealRow } from "@/lib/mt5-import";
 import { detectAccount } from "@/lib/mt5-report";
 import { Prisma } from "@/generated/prisma/client";
-import { newDeviceToken, newPairingCode, sha256 } from "@/server/connector-auth";
+import { challengeOf, desktopClaimHash, newDeviceToken, newPairingCode, sha256 } from "@/server/connector-auth";
 import { type ConnectorOwner, type VerifiedClaims, withConnector } from "@/server/db";
 import { audit, type Db, inWorkspace, RecordError } from "./core";
 
@@ -19,6 +22,12 @@ import { audit, type Db, inWorkspace, RecordError } from "./core";
  */
 
 const STALE_SNAPSHOT_MS = 15 * 60_000;
+/**
+ * P2J-R: with open positions equity and floating P&L change on every price, and the desktop connector reports every few seconds. A change
+ * of those figures alone adds a snapshot row at most every 30 seconds (about 2,900 rows a day per account with positions open all day,
+ * none while flat beyond the 15-minute series); a balance or credit change is always stored at once. Prices are never stored per tick.
+ */
+const FLOATING_SNAPSHOT_MS = 30_000;
 const MAX_PENDING_CODES = 3;
 const BALANCE_TYPES = new Set(["balance", "credit", "charge", "correction", "bonus", "commission", "commission_daily", "commission_monthly",
   "agent_commission_daily", "agent_commission_monthly", "interest", "dividend", "dividend_franked", "tax"]);
@@ -109,7 +118,7 @@ export const listConnectorData = (viewer: VerifiedClaims) => inWorkspace(viewer,
 export function createPairing(viewer: VerifiedClaims) {
   return inWorkspace(viewer, async (db, workspaceId) => {
     await db.connectorDevice.deleteMany({ where: { workspaceId, status: "pairing", pairingExpiresAt: { lte: now() } } });
-    const open = await db.connectorDevice.count({ where: { workspaceId, status: "pairing" } });
+    const open = await db.connectorDevice.count({ where: { workspaceId, status: "pairing", accountId: null } });
     if (open >= MAX_PENDING_CODES) throw new RecordError("invalid", `At most ${MAX_PENDING_CODES} pairing codes can wait at once. Use or cancel one first.`);
     const code = newPairingCode();
     const expiresAt = new Date(Date.now() + PAIRING.minutes * 60_000);
@@ -487,6 +496,13 @@ export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error:
     if (!device) return refuse(401, "revoked", "This connector was revoked. Pair it again in TradeAxis.");
     const d = await db.connectorDevice.findUniqueOrThrow({ where: { id: owner.deviceId } });
     const at = now();
+    // P2J-R: a token unused for DESKTOP.idleDays stops working; every accepted message renews it (last_seen_at).
+    if (d.lastSeenAt && at.getTime() - d.lastSeenAt.getTime() > DESKTOP.idleDays * 86_400_000) {
+      await db.connectorDevice.update({ where: { id: d.id }, data: { status: "revoked", tokenHash: null, revokedAt: at } });
+      if (d.accountId) await markDisconnected(db, owner.workspaceId, d.accountId);
+      await systemAudit(db, owner, "connector.expired", "connector_device", d.id, { idleDays: DESKTOP.idleDays });
+      return refuse(401, "expired", "This connector was not used for 90 days and its authorization expired. Authorize it again.");
+    }
     const fail = async (status: 409 | 422, code: string, error: string) => {
       await db.connectorDevice.update({ where: { id: d.id }, data: { lastError: error, lastSeenAt: at } });
       if (d.accountId) await failRun(db, owner, d.accountId, code, at);
@@ -542,7 +558,9 @@ export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error:
       const same = last && last.balance.toFixed(2) === money2(a.balance) && last.equity?.toFixed(2) === money2(a.equity) && last.floatingPl?.toFixed(2) === money2(a.profit)
         && last.margin?.toFixed(2) === money2(a.margin) && last.freeMargin?.toFixed(2) === money2(a.freeMargin) && last.credit?.toFixed(2) === money2(a.credit)
         && (last.marginLevel?.toFixed(2) ?? null) === (a.marginLevel === null ? null : money2(a.marginLevel));
-      if (!same || at.getTime() - last.observedAt.getTime() > STALE_SNAPSHOT_MS) {
+      const age = last ? at.getTime() - last.observedAt.getTime() : Infinity;
+      const floatingOnly = last && last.balance.toFixed(2) === money2(a.balance) && last.credit?.toFixed(2) === money2(a.credit);
+      if ((!same && !(floatingOnly && age < FLOATING_SNAPSHOT_MS)) || age > STALE_SNAPSHOT_MS) {
         counts.snapshot = (await db.accountSnapshot.createMany({
           data: [{ ...where, observedAt: at, balance: a.balance, equity: a.equity, floatingPl: a.profit, margin: a.margin, freeMargin: a.freeMargin, marginLevel: a.marginLevel, credit: a.credit, source: "sync" }],
           skipDuplicates: true,
@@ -665,7 +683,8 @@ export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error:
     } else {
       await db.connectorDevice.update({ where: { id: d.id }, data: { lastSeq: batch.seq, lastBatchId: batch.batchId } });
     }
-    if (data) {
+    // P2J-R: a run is recorded for history (deals or a history window), not for every few-second refresh of prices and figures.
+    if (batch.deals.length > 0 || batch.history !== null) {
       await db.syncRun.create({ data: { workspaceId: owner.workspaceId, connectionId: connection.id, startedAt: at, finishedAt: now(), status: "succeeded", counts: counts as unknown as Prisma.InputJsonValue } });
     }
     return {
@@ -692,4 +711,173 @@ async function failRun(db: Db, owner: ConnectorOwner, accountId: string, code: s
   if (!connection) return;
   await db.accountConnection.update({ where: { id: connection.id }, data: { status: "error" } });
   await db.syncRun.create({ data: { workspaceId: owner.workspaceId, connectionId: connection.id, startedAt: at, finishedAt: at, status: "failed", errorCode: code } });
+}
+
+/* ---------------- P2J-R: TradeAxis Connector (desktop) authorization ---------------- */
+
+export interface DesktopReviewItem {
+  /** login|server key: how the browser refers to a detected account. */
+  key: string;
+  detected: DetectedAccount;
+  /** The saved account this MT5 account is, or why none can be connected (with `create` when it simply does not exist yet). */
+  match: { accountId: string; label: string; environment: string; type: string } | { problem: string; create: boolean };
+  /** The account's confirmed broker zone, else the zone suggested by the observed server time, else none. */
+  zone: string | null;
+  zoneConfirmed: boolean;
+  /** The account already reports through another connector, which this authorization replaces once claimed. */
+  replaces: boolean;
+  /** MT5 reports Real while TradeAxis says Demo, or the reverse. Shown; the saved classification is never changed. */
+  modeMismatch: boolean;
+}
+
+export const desktopKey = (identity: { login: string; server: string }) => `${identity.login}|${serverKeyOf(identity.server)}`;
+
+/** What the authorization page shows for the accounts the connector detected: matches are found here, never taken from the link. */
+export function reviewDesktop(viewer: VerifiedClaims, detected: readonly DetectedAccount[]): Promise<DesktopReviewItem[]> {
+  return inWorkspace(viewer, async (db, workspaceId) => {
+    const accounts = await matchAccounts(db, workspaceId);
+    const types = new Map((await db.account.findMany({ where: { workspaceId }, select: { id: true, type: true } })).map((a) => [a.id, a.type]));
+    const [connections, devices] = await Promise.all([
+      db.accountConnection.findMany({ where: { workspaceId }, select: { accountId: true, brokerTimezone: true } }),
+      db.connectorDevice.findMany({ where: { workspaceId, status: { in: ["pending", "active"] } }, select: { accountId: true } }),
+    ]);
+    const zones = new Map(connections.map((c) => [c.accountId, c.brokerTimezone]));
+    return detected.map((item) => {
+      const { identity } = item;
+      const found = detectAccount({ login: identity.login, server: identity.server, currency: identity.currency, environment: identity.tradeMode }, accounts);
+      const id = `MT5 login ${identity.login} on ${identity.server} (${identity.currency})`;
+      let match: DesktopReviewItem["match"];
+      if (found.kind === "found") match = { accountId: found.account.id, label: found.account.label, environment: found.account.environment, type: types.get(found.account.id) ?? "" };
+      else if (found.kind === "none") match = { problem: `No saved account is ${id}. Add it under Accounts (choosing Real or Demo and its type), then check again.`, create: true };
+      else if (found.kind === "ambiguous") match = { problem: `More than one saved account uses ${id}. Keep one in Accounts, then check again.`, create: false };
+      else match = { problem: found.message.replace(/ Nothing was imported\.$/, "").replace("before importing into it", "before connecting it"), create: false };
+      const accountId = "accountId" in match ? match.accountId : null;
+      const confirmed = accountId ? zones.get(accountId) ?? null : null;
+      return {
+        key: desktopKey(identity), detected: item, match, zone: confirmed ?? suggestZone(item.offsetMinutes), zoneConfirmed: confirmed !== null,
+        replaces: accountId !== null && devices.some((d) => d.accountId === accountId),
+        modeMismatch: accountId !== null && (identity.tradeMode === "real") !== ("environment" in match && match.environment === "real"),
+      };
+    });
+  });
+}
+
+export interface DesktopPick { key: string; accountId: string; zone: string }
+
+/**
+ * The owner approves detected MT5 accounts for one connector request. For each: the saved account is matched again here (the browser's id
+ * only confirms which one the owner saw), the broker zone is confirmed, and a one-time claim is stored as a `pairing` device bound to that
+ * account and exact identity, valid DESKTOP.claimMinutes. Only the hash of challenge + identity is kept. No data is accepted until the
+ * connector claims it, and no account is created or reclassified here.
+ */
+export function authorizeDesktop(viewer: VerifiedClaims, challenge: string, detected: readonly DetectedAccount[], picks: readonly DesktopPick[]) {
+  return inWorkspace(viewer, async (db, workspaceId) => {
+    if (!CHALLENGE.test(challenge)) throw new RecordError("invalid", "This authorization link is damaged. Start again in TradeAxis Connector.");
+    if (!picks.length) throw new RecordError("invalid", "Choose at least one account to connect.");
+    if (new Set(picks.map((p) => p.key)).size !== picks.length) throw new RecordError("invalid", "An account is chosen twice.");
+    const accounts = await matchAccounts(db, workspaceId);
+    const at = now();
+    const expiresAt = new Date(at.getTime() + DESKTOP.claimMinutes * 60_000);
+    await db.connectorDevice.deleteMany({ where: { workspaceId, status: "pairing", pairingExpiresAt: { lte: at } } });
+    const approved: { accountId: string; label: string }[] = [];
+    for (const pick of picks) {
+      const item = detected.find((d) => desktopKey(d.identity) === pick.key);
+      if (!item) throw new RecordError("invalid", "An account was not in the connector's request. Start again in TradeAxis Connector.");
+      if (!isSupportedZone(pick.zone)) throw new RecordError("invalid", `Choose the broker server time zone for MT5 login ${item.identity.login}.`);
+      const { identity } = item;
+      const found = detectAccount({ login: identity.login, server: identity.server, currency: identity.currency, environment: identity.tradeMode }, accounts);
+      if (found.kind !== "found" || found.account.id !== pick.accountId) {
+        throw new RecordError("changed", `The saved account for MT5 login ${identity.login} changed. Reload this page and check again.`);
+      }
+      const accountId = found.account.id;
+      // An earlier approval for this account that was never claimed is replaced by this one.
+      await db.connectorDevice.deleteMany({ where: { workspaceId, accountId, status: "pairing" } });
+      const device = await db.connectorDevice.create({
+        data: {
+          workspaceId, accountId, status: "pairing", pairingCodeHash: desktopClaimHash(challenge, identity.login, serverKeyOf(identity.server), identity.currency),
+          pairingExpiresAt: expiresAt, mt5Login: identity.login, mt5Server: identity.server, mt5ServerKey: serverKeyOf(identity.server),
+          mt5Company: identity.company || null, mt5Currency: identity.currency, mt5TradeMode: identity.tradeMode, mt5MarginMode: identity.marginMode,
+          serverOffsetMinutes: item.offsetMinutes, approvedAt: at,
+        },
+        select: { id: true },
+      });
+      await db.accountConnection.upsert({
+        where: { workspaceId_accountId: { workspaceId, accountId } },
+        create: { workspaceId, accountId, method: "manual", status: "never", brokerTimezone: pick.zone },
+        update: { brokerTimezone: pick.zone },
+      });
+      await audit(db, viewer, workspaceId, "connector.desktop_approved", "connector_device", device.id, { accountId, zone: pick.zone });
+      approved.push({ accountId, label: found.account.label });
+    }
+    return { approved, expiresAt: expiresAt.toISOString() };
+  });
+}
+
+export type DesktopClaimResult =
+  | { login: string; server: string; status: "active"; token: string; account: { id: string; label: string; environment: string } }
+  | { login: string; server: string; status: "waiting" }
+  | { login: string; server: string; status: "refused"; error: string };
+
+/**
+ * The connector claims its approved accounts with the verifier. Each terminal is claimed in its own transaction, as the workspace owner under
+ * row level security: the stored identity must equal what the terminal reports now, the saved account must still match, and the approval
+ * becomes an active device with a fresh token (returned once, stored as a hash). Any other connector of that account is revoked.
+ */
+export async function claimDesktop(request: DesktopClaim): Promise<DesktopClaimResult[]> {
+  const challenge = challengeOf(request.verifier);
+  const results: DesktopClaimResult[] = [];
+  for (const { identity, terminal } of request.terminals) {
+    const base = { login: identity.login, server: identity.server };
+    const token = newDeviceToken();
+    const hash = desktopClaimHash(challenge, identity.login, serverKeyOf(identity.server), identity.currency);
+    const outcome = await withConnector("pairing", hash, async (db, owner): Promise<DesktopClaimResult> => {
+      const d = await db.connectorDevice.findUniqueOrThrow({ where: { id: owner.deviceId } });
+      if (!d.accountId || d.mt5Login !== identity.login || d.mt5ServerKey !== serverKeyOf(identity.server) || d.mt5Currency !== identity.currency) {
+        return { ...base, status: "waiting" };
+      }
+      const refuse = async (error: string): Promise<DesktopClaimResult> => {
+        await db.connectorDevice.delete({ where: { id: d.id } });
+        await systemAudit(db, owner, "connector.desktop_refused", "account", d.accountId!, { reason: error.slice(0, 120) });
+        return { ...base, status: "refused", error };
+      };
+      if (d.mt5TradeMode !== identity.tradeMode) return refuse("MT5 now reports a different account type (Real/Demo) than the one approved. Authorize it again.");
+      const account = await db.account.findFirst({ where: { id: d.accountId, workspaceId: owner.workspaceId }, select: { id: true, label: true, login: true, server: true, currency: true, environment: true, archivedAt: true } });
+      if (!account || account.archivedAt || account.login.trim() !== identity.login || serverKeyOf(account.server) !== serverKeyOf(identity.server) || account.currency !== identity.currency) {
+        return refuse("The saved TradeAxis account no longer matches this MT5 account. Check it under Accounts, then authorize again.");
+      }
+      const at = now();
+      const others = await db.connectorDevice.updateMany({
+        where: { workspaceId: owner.workspaceId, accountId: account.id, status: { in: ["pending", "active"] }, id: { not: d.id } },
+        data: { status: "revoked", tokenHash: null, revokedAt: at },
+      });
+      await db.connectorDevice.update({
+        where: { id: d.id },
+        data: {
+          status: "active", pairingCodeHash: null, pairingExpiresAt: null, tokenHash: sha256(token), mt5Server: identity.server, mt5Company: identity.company || null,
+          mt5MarginMode: identity.marginMode, serverOffsetMinutes: terminal.offsetMinutes ?? d.serverOffsetMinutes, terminalBuild: terminal.build,
+          terminalConnected: terminal.connected, pairedAt: at, lastSeenAt: at, lastError: null,
+        },
+      });
+      await db.accountConnection.update({
+        where: { workspaceId_accountId: { workspaceId: owner.workspaceId, accountId: account.id } },
+        data: { method: "agent", status: "never" },
+      });
+      await systemAudit(db, owner, "connector.desktop_claimed", "connector_device", d.id, { accountId: account.id, replaced: others.count });
+      return { ...base, status: "active", token, account: { id: account.id, label: account.label, environment: account.environment } };
+    });
+    results.push(outcome ?? { ...base, status: "waiting" });
+  }
+  return results;
+}
+
+/** The connector disconnects itself ("Disconnect" in the app): its token stops working at once; every synchronized record stays. */
+export async function revokeSelf(tokenHash: string): Promise<boolean> {
+  const done = await withConnector("device", tokenHash, async (db, owner) => {
+    const d = await db.connectorDevice.findUniqueOrThrow({ where: { id: owner.deviceId }, select: { id: true, accountId: true } });
+    await db.connectorDevice.update({ where: { id: d.id }, data: { status: "revoked", tokenHash: null, pairingCodeHash: null, revokedAt: now() } });
+    if (d.accountId) await markDisconnected(db, owner.workspaceId, d.accountId);
+    await systemAudit(db, owner, "connector.revoked_by_device", "connector_device", d.id, {});
+    return true;
+  });
+  return done === true;
 }

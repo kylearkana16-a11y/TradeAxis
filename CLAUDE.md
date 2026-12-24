@@ -268,6 +268,12 @@ docs/backend/mt5-connector-guide.md). Contract: docs/backend/mt5-integration.md 
    status; show the real last sync time and offline, stale and failed states.
 7. Connector (P2J): never a service-role key in the connector; device tokens hashed and revocable; owner approval before any sync; the
    source audit in tests/unit/connector.test.ts (no trade function, one WebRequest) must never be weakened.
+8. Desktop connector (P2J-R, 2026-12-24, primary method; EA = fallback): `connector-desktop/` (Python, PyInstaller + Inno Setup,
+   unsigned, per-user install). The MT5 Python API exposes trade functions: `readonly.py` neutralizes them and allow-lists reads, and
+   tests/test_connector.py scans for trade calls; never weaken either, never call `login`, never launch or switch a terminal, one worker
+   process per terminal, identity checked before and after every read. Authorization = browser approval + single-use PKCE-style claim
+   (`/connector/authorize`, `/api/connector/v1/desktop/claim`); tokens DPAPI-protected on the PC. The built installer in
+   `public/connector/` is git-ignored. Screenshots stay off until P2J-R1 is approved. Guide: docs/backend/desktop-connector.md.
 
 ## Personal Authentication Rules
 

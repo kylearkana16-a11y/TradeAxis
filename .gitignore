@@ -162,3 +162,12 @@ test-results/
 playwright-report/
 artifacts/
 src/generated/
+
+# P2J-R TradeAxis Connector build outputs (the installer is built locally, never committed)
+connector-desktop/.venv/
+connector-desktop/dist/
+connector-desktop/build/work/
+connector-desktop/**/__pycache__/
+connector-desktop/.pytest_cache/
+public/connector/TradeAxisConnectorSetup.exe
+public/connector/TradeAxisConnectorSetup.exe.sha256

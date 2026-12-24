@@ -1,5 +1,9 @@
 # TradeAxis MT5 connector: install, pair, update, remove, troubleshoot
 
+> **Fallback since P2J-R (2026-12-24).** The recommended method is the TradeAxis Connector for Windows (`desktop-connector.md`): no EA,
+> no WebRequest setting, no pairing code. Use this Expert Advisor only when the desktop app cannot run (for example MT5 on another PC).
+> In TradeAxis it is under **Connect MT5 → Fallback: MT5 Expert Advisor (manual pairing)**.
+
 The connector is a small Expert Advisor (`TradeAxisConnector.mq5`) that runs in your own MetaTrader 5 terminal and reports to your own
 TradeAxis. It is **read-only**: it contains no function that places, changes, cancels or closes an order, and CI checks its source for them.
 TradeAxis never asks for your trading password, investor password or any withdrawal credential. No paid API, VPS or cloud bridge is used.

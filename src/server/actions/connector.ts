@@ -1,5 +1,6 @@
 "use server";
 
+import { DESKTOP, parseDetected } from "@/lib/connector/protocol";
 import { PERSONAL } from "@/lib/mode";
 import { RecordError } from "@/server/dal/core";
 import * as dal from "@/server/dal/connector";
@@ -60,5 +61,19 @@ export async function resolveCandidateAction(accountId: string, position: string
     if (typeof position !== "string" || !/^\d{1,20}$/.test(position)) throw new RecordError("invalid", "This match no longer exists.");
     if (decision !== "separate" && decision !== "same") throw new RecordError("invalid", "Choose what to do with this match.");
     return dal.resolveCandidate(viewer, id(accountId), position, decision, decision === "same" ? id(manualTradeId) : undefined);
+  });
+}
+
+/** P2J-R: the owner approves accounts a TradeAxis Connector detected. The link's accounts are parsed again; matches are found on the server. */
+export async function authorizeDesktopAction(challenge: string, encoded: string, picks: unknown) {
+  return run("authorize connector", (viewer) => {
+    const detected = parseDetected(typeof encoded === "string" ? encoded : "");
+    if ("error" in detected) throw new RecordError("invalid", detected.error);
+    if (!Array.isArray(picks)) throw new RecordError("invalid", "Choose at least one account to connect.");
+    const list = picks.slice(0, DESKTOP.maxAccounts).map((p: unknown) => {
+      const pick = (typeof p === "object" && p !== null ? p : {}) as Record<string, unknown>;
+      return { key: String(pick.key ?? "").slice(0, 160), accountId: id(pick.accountId), zone: String(pick.zone ?? "").slice(0, 64) };
+    });
+    return dal.authorizeDesktop(viewer, typeof challenge === "string" ? challenge : "", detected, list);
   });
 }

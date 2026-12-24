@@ -1,0 +1,168 @@
+# TradeAxis Connector for Windows (P2J-R)
+
+The primary way to connect MetaTrader 5 since P2J-R (2026-12-24, owner-approved). It is a normal Windows app. It reads the MT5 terminals
+that are already open and signed in, and reports them to TradeAxis through the existing P2J sync API. The MQL5 Expert Advisor
+(`mt5-connector-guide.md`) and the native report import (P2I) stay available as fallbacks.
+
+Contents: install, connect, multiple accounts, settings, troubleshooting, architecture, security, resources, building the installer,
+limitations.
+
+## Install
+
+1. In TradeAxis open **Accounts → Connections → Connect MT5** and click **Download TradeAxis Connector**
+   (`/connector/TradeAxisConnectorSetup.exe`, about 21 MB).
+2. Run the installer. It installs for the current Windows user only (`%LOCALAPPDATA%\Programs\TradeAxis Connector`) and needs no
+   administrator rights, no Python, no command line, no Docker and no MT5 setting change.
+   Options: **Create a desktop shortcut** (ticked), **Start TradeAxis Connector when I sign in to Windows** (NOT ticked: you choose it),
+   **Launch TradeAxis Connector** at the end.
+3. **The installer is not code-signed yet** (a certificate costs money and needs owner approval). Windows SmartScreen may say
+   "Windows protected your PC": click **More info → Run anyway** only for a file you downloaded from your own TradeAxis. Compare it with the
+   SHA-256 in `TradeAxisConnectorSetup.exe.sha256` next to it if you want to be sure.
+
+Once installed, TradeAxis shows **Open TradeAxis Connector** instead of the download link (remembered in this browser after the first
+authorization; the link opens the app through the `tradeaxis-connector://` protocol it registers).
+
+Uninstall: Windows **Settings → Apps → TradeAxis Connector → Uninstall**. It removes the app, its shortcut, the protocol entry, the
+start-with-Windows entry and its data folder (`%LOCALAPPDATA%\TradeAxis Connector`, including the saved device tokens). Revoke the devices
+in TradeAxis as well if the PC is gone (see Disconnect).
+
+## Connect (first time)
+
+1. Open MT5 and sign in to the account as you always do. TradeAxis never asks for, reads or stores a broker password.
+2. In the connector click **Add MT5 account**. It lists every running terminal and the account it is signed in to (login is masked:
+   `••••5096`). Tick the accounts to connect (**Select all eligible** ticks every signed-in one) and click **Connect selected**; the connector shows a match code and opens your browser.
+3. Your browser opens **Authorize TradeAxis Connector** in TradeAxis (sign in first if asked; you come back to the same page). Check:
+   - the **match code** is the same as in the connector window;
+   - each account matches the right TradeAxis account (login + exact server + currency). Real/Demo and the account type are kept as saved;
+     a Real/Demo disagreement with MT5 is shown and the connection is refused;
+   - the broker server time zone (suggested from the terminal; confirm or pick).
+4. Click **Authorize**. The connector receives a device token per account within a few seconds and starts: history backfill first
+   (Synchronizing), then live updates (Connected, with the real last sync time).
+
+No match? Add the account in TradeAxis first (**Accounts → Add Account**, same login, server and currency), then authorize again.
+TradeAxis never creates an account or changes a classification on its own. The browser approval is valid for 10 minutes and only for that
+connector window (the connector proves it with a secret that never leaves the PC).
+
+Returning: nothing to repeat. The connector starts with the saved tokens. You authorize again only after a revoke, a new PC, a new account,
+or 90 days without any sync (idle expiry).
+
+## Several accounts at the same time
+
+One MT5 terminal is signed in to one account at a time. To keep several accounts live together, run one terminal per account.
+
+- **Connect existing terminals:** sign each terminal in to its account, then **Add MT5 account → Select all eligible → Authorize**.
+- **Set up another MT5 terminal** (button in **Add MT5 account**): install MT5 again from your broker's official installer and choose a
+  **new installation folder** (for example `C:\Program Files\MetaTrader 5 - FTMO`). Each folder is a separate terminal with its own data.
+  Start it, sign in through MT5's own login window, then come back and click **Scan again**. The connector never copies, moves or reads
+  login files, never edits the registry and never changes an existing installation.
+- Each authorized account has its own worker process, its own sequence, cursor, heartbeat, retry and status. If one terminal closes or
+  crashes, only that account goes Offline; the others keep syncing, and it catches up when the terminal is back.
+- If you switch a terminal to another account, the connector stops reporting the old one (Offline / account switched) and never sends the
+  new account's data under the old token. Authorize the new account separately if you want it.
+- Supported maximum: **8 terminals per connector** (`MAX_TERMINALS`). Measured with 4 at the same time (see Resources); more need more RAM
+  for MT5 itself, not for the connector.
+
+Per account: **Sync now**, **Pause / Resume**, **Reconnect**, **Disconnect**. Device level: **Settings → Disconnect this PC…** revokes
+every token of this connector and clears them locally. Tray icon: Open, status, Pause all / Resume all, Settings, Exit.
+
+## Settings
+
+TradeAxis address (default `http://localhost:3000`; plain `http` only for this PC, `https` for any other host), positions interval (2–10 s, default 3),
+account interval (5–30 s, default 10), low-resource mode (10 s / 30 s), automatic reconnect, start with Windows (writes or removes the
+`HKCU\...\Run` entry only when you change it), chart screenshots (shown, **always off**: see Limitations). Saved in
+`%LOCALAPPDATA%\TradeAxis Connector\settings.json`.
+
+## Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| No account in **Add MT5 account** | MT5 must be running and signed in (bottom-right shows the ping, not "No connection"). Click **Scan again**. |
+| "No match" in the browser | Add the account in TradeAxis with the same login, exact server and currency, or fix a typo there. |
+| Browser says the request expired | Choose **Add MT5 account** again; requests last 10 minutes. |
+| Connector stays "Waiting for approval" | Finish the browser page; check the match code is the same; check Server URL in Settings. |
+| Offline | The terminal is closed or not signed in. Open it; the connector reconnects on its own (backoff at most 20 s). |
+| Stale | No successful sync for a while (server down, network). It retries with backoff; the last good data stays shown. |
+| "Authorization expired or revoked" | Authorize the account again. |
+| Different account than expected | The terminal was switched. Switch it back, or authorize the new account. |
+| Windows blocks the installer | Unsigned app, see Install step 3. |
+| Logs | `%LOCALAPPDATA%\TradeAxis Connector\logs` (secrets are redacted). |
+
+## Architecture
+
+- **App:** Python 3.12 packaged with PyInstaller (one folder, all dependencies inside) and an Inno Setup 6 installer. UI in tkinter, tray
+  via pystray, MT5 data via the official `MetaTrader5` Python package (5.0.6231), which talks to a running terminal over its local IPC.
+- **One process per terminal** (`multiprocessing`, spawn). The MT5 package keeps one terminal connection per process, so separate
+  processes are the only way to read several terminals at once without one overwriting another. The supervisor in the UI process starts,
+  watches and restarts them (backoff), at most 8, and at most 4 probes at once during detection.
+- **Worker loop** (`worker.py`): attach to the terminal by path (`initialize(path, timeout)`, no login arguments, never launches MT5);
+  check identity (login + server + trade mode) before and after every read; positions and orders every 2–10 s (sent immediately on a
+  structural change, prices on the cadence), account every 5–30 s, deals every 5 s with a 7-day resend window, heartbeat 60 s,
+  backfill from the start on first connect.
+- **Server** (no new tables, the P2J schema is reused):
+  - `/connector/authorize` (page) → `authorizeDesktopAction` → one `connector_devices` row per account in state `pairing`, bound to
+    the account, the MT5 login/server/currency and `sha256("desktop:v1:" + challenge + ":" + login + ":" + server + ":" + currency)`,
+    10 minutes.
+  - `POST /api/connector/v1/desktop/claim` (verifier + terminal identities) → the server recomputes the hash per identity, checks login,
+    server, currency, trade mode and that the account is still active, then activates the device and returns a token once
+    (single-use). Other devices of that account are revoked.
+  - `POST /api/connector/v1/sync` (unchanged P2J ingestion), `POST /api/connector/v1/revoke` (the connector revokes its own token).
+  - Floating-only changes are stored as a snapshot at most every 30 s; balance changes at once; the 15-minute series is unchanged.
+  - Tokens idle for 90 days are revoked at their next use.
+- **Pages:** synced trades go through the same engine as before, so Overview, Accounts, Account Details, Prop Firms, Calendar, Journal,
+  Analytics, Strategies, Monthly Analytics, Reports and charts need no change. Portfolio totals keep Real/Demo apart and disclose stale
+  accounts as in P2J.
+
+## Security and privacy
+
+- **The MT5 Python API can trade** (`order_send`, `order_check`, positions close helpers, `login`). The connector neutralizes these at start
+  and wraps the module in an allow-list (`readonly.py`) that refuses any other call; a test scans the source for any trade call.
+  TradeAxis never places, changes, cancels or closes an order and never switches an account.
+- No broker password is asked for, read, stored or sent. No MT5 file is read for credentials. No Supabase key of any kind is in the app.
+- Device authorization: the verifier (32 random bytes) stays on the PC; the browser only sees its SHA-256; the signed-in owner approves
+  each account; the claim is single-use and expires after 10 minutes; claims are rate limited; the server re-checks the account identity.
+- Tokens: shown once, stored on the PC with Windows DPAPI (current user), stored as SHA-256 on the server, revocable per account (web or
+  connector) and per device (connector), idle-expiry 90 days. Revoked or expired → 401 → the connector deletes the token.
+- Sequence numbers are saved before sending (replay and duplicate protection; the server refuses an older sequence).
+- The app opens no listening port. It talks only to the configured TradeAxis URL; HTTPS is required for any non-local host.
+- Sign-in return path: only `/connector/authorize?…` is accepted as `next` (no open redirect).
+- Logs redact tokens and verifiers.
+- Residual risks: the installer is unsigned and has no automatic updater (a new version is installed over the old one with the same
+  installer; settings and tokens are kept). Anyone with the Windows user session can read the account data the connector shows and
+  use its tokens, as with any signed-in desktop app; revoke from TradeAxis if the PC is lost.
+
+## Resources (measured 2026-12-24, owner's PC, 7.7 GB RAM)
+
+| Measure | Result |
+|---|---|
+| Installer | 20.6 MB; installed 72.2 MB (999 files); build 82 s; silent install 9.3 s |
+| App start | window in 466 ms; terminal probe 762 ms; detection 78 ms |
+| Memory | UI 33–38 MB working set; each worker 23 MB working set (122 MB private) |
+| CPU, 1 real terminal | 2.84 s over 120 s = 2.4 % of one core (0.6 % of the 4-core PC); MT5 itself 3.58 s |
+| Backfill, real ACG demo | 76 deals / 37 closed positions in 1.37 s |
+| Latency, real ACG demo, 180 s | p50 63 ms, p95 266 ms, max 1.3 s; 58 messages (57 position updates) |
+| 4 terminals at once (synthetic terminals, real HTTP + DB, 120 s) | 19.5 messages/min/account; p50 88 ms, p95 475 ms (dev server); worker CPU 0.21–0.26 % each; ~2 snapshots/min/account with open floating P&L; 1 sync run per history pass |
+
+Offline detection after closing MT5: 47 s; reconnect after reopening: within the 20 s backoff cap. Network: a few KB per message.
+Recommendation: 1–4 accounts on an 8 GB PC (MT5 terminals use far more memory than the connector); more on 16 GB. No VPS is needed;
+the PC must be on for live sync. Cost: none beyond the existing Supabase/Vercel plans; server load grows with accounts × open positions
+(about 20 requests and 2 snapshot rows per minute per account with open trades, 1 per minute when idle).
+
+## Building the installer (maintainers)
+
+`powershell -ExecutionPolicy Bypass -File connector-desktop\build\build.ps1` creates a venv, installs pinned dependencies
+(`requirements.txt`, `requirements-dev.txt`), runs the tests, runs PyInstaller and Inno Setup 6 (`winget install JRSoftware.InnoSetup`),
+and copies `TradeAxisConnectorSetup.exe` plus its `.sha256` to `public/connector/` (both git-ignored; not committed). Tests only:
+`connector-desktop\.venv\Scripts\python -m pytest connector-desktop\tests`.
+
+## Limitations and pending
+
+- Real multi-terminal acceptance is pending: only one real terminal (ACG Free Trial 50K demo) was available; 2–4 terminals were tested
+  with synthetic terminals only.
+- Automatic chart screenshots are not built (P2J-R1, needs a separate design approval for upload credentials). The setting is shown and
+  locked off. Manual journal images are unchanged.
+- Original SL/TP comes from the opening order. Trades whose stop was set after entry have no original risk: Realized R = N/A (true for
+  all 38 trades of the ACG test account).
+- Pause shows as Offline/Stale on the web (the server has no paused state).
+- A newly detected account needs a browser approval; there is no silent add.
+- Device grouping is local: the web revokes per account; "Disconnect this PC…" in the connector revokes all of its accounts.
+- Unsigned installer, no auto-update, Windows only.

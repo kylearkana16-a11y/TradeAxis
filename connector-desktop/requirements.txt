@@ -1,0 +1,6 @@
+# Bundled into the app by PyInstaller. Exact versions: a new version is a reviewed change (docs/backend/desktop-connector.md "Dependencies").
+MetaTrader5==5.0.6231
+numpy==2.5.5
+pystray==0.19.5
+pillow==13.0.0
+six==1.17.0

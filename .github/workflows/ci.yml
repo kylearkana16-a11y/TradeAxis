@@ -62,6 +62,21 @@ jobs:
       - run: npm ci
       - run: npm test
 
+  connector:
+    # P2J-R: the Windows desktop connector (fake MT5 terminal, no broker). Not a required check.
+    name: Desktop connector tests
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r connector-desktop/requirements.txt pytest==9.2.0
+      - run: python -m pytest -q connector-desktop/tests
+
   build:
     name: Production build
     runs-on: ubuntu-24.04

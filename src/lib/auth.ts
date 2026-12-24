@@ -27,5 +27,14 @@ export const linkProblem = (code: string | undefined) =>
 /** P2J connector endpoints: authorized by their own pairing code or device token, never by a session (docs/backend/security.md). */
 export const isConnectorPath = (path: string) => path.startsWith("/api/connector/");
 
+/**
+ * P2J-R: the only page sign-in returns to: TradeAxis Connector's authorization page on this site, with its own query. Any other value is
+ * ignored (no open redirect): sign-in then goes to the Overview as before.
+ */
+export function safeReturn(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 9000) return null;
+  return /^\/connector\/authorize\?[A-Za-z0-9_\-=&%.]*$/.test(value) ? value : null;
+}
+
 export const isPublicPath = (path: string) =>
   ["/login", "/login/code", "/forgot-password", "/auth/callback", "/auth/recovery"].includes(path);

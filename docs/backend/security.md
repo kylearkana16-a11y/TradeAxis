@@ -182,6 +182,23 @@ Only the Supabase URL and publishable key may use `NEXT_PUBLIC_`. The secret key
 - Tested (`tests/db/connector.test.ts`, `tests/auth/workspace-zzzzzzz-mt5-sync.spec.ts`): missing, malformed, expired, used and revoked
   credentials; replayed and older messages; account switch; foreign workspace via RLS; function privileges and grants.
 
+## Desktop connector (P2J-R)
+
+- The MT5 Python API exposes trading (`order_send`, `order_check`, close helpers, `login`). `connector-desktop/tradeaxis_connector/readonly.py`
+  replaces them with refusals and allow-lists the read functions; `tests/test_connector.py` scans the package for any trade or login call.
+  It attaches to a running terminal by path only, never launches, logs in or switches an account, and checks login + server + trade mode
+  before and after each read.
+- Authorization: the connector keeps a 32-byte verifier; the browser gets only its SHA-256 (challenge). The signed-in owner approves each
+  account on `/connector/authorize`, which stores a `pairing` row bound to account, login, server, currency and the challenge (hash,
+  10 minutes). `/api/connector/v1/desktop/claim` (rate limited 300 per 10 minutes per address) recomputes the hash from the verifier and the
+  terminal identity, re-checks trade mode and the account, and activates once; a wrong verifier only ever gets "waiting".
+- Tokens: DPAPI (current Windows user) on the PC, SHA-256 on the server, revocable per account (web, connector) and per PC (connector, via
+  `/api/connector/v1/revoke`), revoked after 90 days without use. No Supabase key, no broker password, no listening port in the app.
+- Sign-in return: `safeReturn` allows only `/connector/authorize?<safe characters>` (tests/unit/desktop-connector.test.ts).
+- Residual: unsigned installer (SmartScreen warning, no publisher identity), no authenticated auto-update yet; anyone with the Windows
+  session can use the tokens. Tested in `tests/db/desktop-connector.test.ts` (expired, replayed, wrong verifier, mismatch, cross-workspace,
+  revoke) and the signed-in spec `tests/auth/workspace-zzzzzzzz-desktop-connector.spec.ts`.
+
 ## Native MT5 report import (P2I-R)
 
 - The browser sends the report's own bytes (base64, at most 10 MB decoded; Server Action body limit 15 MB); the server checks the type from

@@ -10,7 +10,7 @@ import { PasswordField } from "./password-field";
 
 export const authLink = "text-[13px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline";
 
-export function LoginForm({ notice }: { notice?: string }) {
+export function LoginForm({ notice, next }: { notice?: string; next?: string | null }) {
   const [state, action, pending] = useActionState(signIn, {});
   // Kept here, because React clears a form's own values after its action.
   const [email, setEmail] = useState("");
@@ -18,6 +18,7 @@ export function LoginForm({ notice }: { notice?: string }) {
     <>
       <AuthHeading title="Sign in">Open your private trading workspace.</AuthHeading>
       <form action={action} className="grid gap-4">
+        {next && <input type="hidden" name="next" value={next} />}
         <TextField
           id="email"
           label="Email address"
