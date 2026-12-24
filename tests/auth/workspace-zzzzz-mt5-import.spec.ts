@@ -83,8 +83,8 @@ const HEADER = ["Time", "Deal", "Order", "Symbol", "Type", "Direction", "Volume"
 type Deal = Partial<Record<(typeof HEADER)[number], string>>;
 const csv = (deals: Deal[]) => [HEADER.join(","), ...deals.map((d) => HEADER.map((h) => d[h] ?? "").join(","))].join("\r\n");
 /** A closed position: opened at 01:00 and closed at 03:00 UTC on day `d` of the previous month (11:00 in Manila, the same trading day). */
-function closed(n: number, d: number, profit: string, side: "buy" | "sell" = "buy"): Deal[] {
-  const base = { Position: String(n), Symbol: "XAUUSD", Commission: "-3.50" };
+function closed(n: number, d: number, profit: string, side: "buy" | "sell" = "buy", symbol = "XAUUSD"): Deal[] {
+  const base = { Position: String(n), Symbol: symbol, Commission: "-3.50" };
   return [
     { ...base, Time: `${mt5Day(d)} 01:00:00`, Deal: String(n * 10), Order: String(n * 10), Type: side, Direction: "in", Volume: "0.50", Price: "2650.12", Fee: "0.00", Swap: "0.00", Profit: "0.00" },
     { ...base, Time: `${mt5Day(d)} 03:00:00`, Deal: String(n * 10 + 1), Order: String(n * 10 + 1), Type: side === "buy" ? "sell" : "buy", Direction: "out", Volume: "0.50", Price: "2655.62", Fee: "-0.25", Swap: "-1.10", Profit: profit },
@@ -284,7 +284,8 @@ test("N/L: wrong type, oversized file, bad values and missing settings are refus
 
 test("performance: 1,000 closed positions (2,000 deals) preview and import with progress, once", async () => {
   test.setTimeout(600_000);
-  const deals = Array.from({ length: 1000 }, (_, i) => closed(100_000 + i, 1 + (i % 27), i % 3 ? "12.50" : "-8.25")).flat();
+  // GBPUSD: test S left a historical manual XAUUSD Buy on day 16, which would rightly make every XAUUSD Buy that day a possible match.
+  const deals = Array.from({ length: 1000 }, (_, i) => closed(100_000 + i, 1 + (i % 27), i % 3 ? "12.50" : "-8.25", "buy", "GBPUSD")).flat();
   await preview(REAL, "large.csv", csv(deals));
   await expect(tab(/^New 1000$/)).toBeVisible();
   await page.getByRole("checkbox", { name: /I reviewed this preview/ }).check();
