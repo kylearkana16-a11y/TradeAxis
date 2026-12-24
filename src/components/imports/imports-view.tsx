@@ -23,7 +23,9 @@ import {
 } from "@/lib/imports";
 import { isActive } from "@/lib/domain/types";
 import { importTrades, useWorkspace } from "@/state/workspace-store";
+import { PERSONAL } from "@/lib/mode";
 import { ImportReview } from "./import-review";
+import { Mt5ImportView } from "./mt5-import-view";
 
 interface Staged {
   name: string;
@@ -31,7 +33,12 @@ interface Staged {
   mapping: ColumnMapping;
 }
 
+/** Personal mode imports MT5 deals into the private workspace (P2I); the demo keeps its browser-only preview of synthetic files. */
 export function ImportsView() {
+  return PERSONAL ? <Mt5ImportView /> : <DemoImportsView />;
+}
+
+function DemoImportsView() {
   const { accounts, trades, unsaved } = useWorkspace();
   const [accountId, setAccountId] = useState("");
   const [staged, setStaged] = useState<Staged | null>(null);

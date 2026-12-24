@@ -43,6 +43,45 @@ account and period, because a later synchronization would otherwise count those 
 **Corrections:** the source value stays in `recorded_net` and `import_rows.raw`. A correction or removal records old value, new value, reason and
 person in `audit_events`. A later import never overwrites it.
 
+### P2I: implemented (2026-12-24)
+
+Owner decision 2026-12-24: build on the documented MT5 deal fields with a column map per file, and verify a real file at the owner's
+acceptance. MetaQuotes' help documents saving the history report as HTML or PDF only; it documents no CSV export and its column lists
+could not be confirmed. **No layout is treated as verified.** Code: `src/lib/mt5-import.ts` (shared, pure), `src/server/dal/imports.ts`,
+`src/server/actions/imports.ts`, `src/components/imports/mt5-import-view.tsx` (personal mode; the demo keeps its browser-only preview).
+
+| Topic | As built |
+| --- | --- |
+| Supported input | One table of MT5 **deals**, one row per deal (`mt5-deals-csv-v1`): a broker CSV or a report saved as CSV from a spreadsheet. UTF-8 (with or without BOM) or UTF-16 with BOM; comma, semicolon or tab; quoted cells; up to 1 MB and 5,000 deal rows |
+| Not supported | Position-only or order-only tables (no deal tickets), HTML/PDF/XLSX files, position reversals (`in/out` deals: the position is refused whole), deal files without a Position ID, Fee or Commission/Swap column |
+| Header row | The owner picks the line with the column names (suggested: the first row naming Deal and Position). The table ends at a row with a single filled cell, as a saved report starts its next section; that line is reported |
+| Mapping | Required: Time, Deal, Position, Symbol, Type, Direction (in/out/out by), Volume, Price, Commission, Swap, Fee, Profit. Optional: Order, S / L, T / P, Comment. Only unmistakable names are suggested; a repeated name (two Time or Price columns) is left to the owner |
+| Settings chosen by the owner | Broker server time zone (an IANA zone, or `MT5/NewYork+7` = New York time + 7 h, UTC+2/UTC+3 on US dates); date order (year.month.day, day.month.year, month/day/year); decimal mark. Never guessed |
+| Numbers | Exact text to integers of 10^-8, never floats. Thousands separators only where unambiguous (spaces, apostrophes, or `1,234.56` with point decimals); `1,234` with a point decimal mark is refused as ambiguous; more than 8 decimals refused |
+| Time | Server wall time → UTC through the chosen zone; a time skipped or repeated by daylight saving is refused; a future time is refused. Trading day = Asia/Manila day of the final close (existing rule) |
+| Deal types | `buy`/`sell` are trade deals. `balance`, `credit`, `charge`, `correction`, `bonus`, commission and agent-commission types, `interest`, `dividend`, `tax` are **balance operations**: listed, kept in `import_rows`, never a trade and never a ledger record. Canceled buy/sell deals are skipped. Anything else is invalid |
+| Positions | Deals grouped by Position ID within the destination account. Imported only when closed: opened volume = closed volume, at least one out deal. Partly closed = "Still open", not imported (picked up from a later file that includes the close). Close without its opening, or more closed than opened = "Incomplete" |
+| Trade values | `external_key = POSITION:<id>` (upper case, schema check), ticket = position id; direction = first in deal; opened = first in, closed = last out; entry/exit = volume-weighted average of in/out deals, 8 decimals (each deal keeps its exact price in `trade_deals`); lots = opened volume; S/L and T/P from the first in deal when mapped and non-zero; net = Σ(profit + commission + swap + fee) over all deals; commission, swap, fees stored as costs above zero (sign changed once). Amounts with more than 2 decimals are refused, never rounded |
+| Never filled in | Initial risk, planned RR, strategy (Unassigned), balance, equity, margin, floating P&L, screenshots |
+
+**Duplicates and reconciliation.** Broker identifiers decide, scoped to the destination account (which is unique per server and login):
+a position whose key is already recorded is a duplicate (also when removed; different values keep the recorded trade and are reported);
+a deal ticket repeated with identical values is one deal, with different values the position is invalid; a deal ticket already stored
+under another trade is invalid. A historical manual trade with the same symbol, side and closing day is only a **candidate**: the owner
+chooses "Keep manual trade" (recorded as an `import_rows` row with outcome `possible`, message `POSITION:<id>`, `trade_id` = the manual
+trade when unique; that position is a duplicate in later imports) or "Import separately". Nothing merges, links or overwrites silently.
+
+**Transaction.** Preview writes nothing. Confirmation re-parses the file on the server, locks the account row (`FOR UPDATE`), recomputes
+the review against the database and compares a SHA-256 digest of everything reviewed (file, mapping, settings, every position and line
+outcome); any difference is refused with "changed since the preview". Then, in one transaction: batch (`confirmed`, counts, mapping,
+zone), trades (`INSERT … ON CONFLICT DO NOTHING RETURNING`), deals (same), one `import_rows` row per data line, one audit line with counts
+only. Outcomes use the existing check set: `imported`, `duplicate`, `invalid`, `possible` (kept manual), `skipped` with a reason prefix
+(`open:`, `incomplete:`, `balance:`, `canceled:`). No migration was needed.
+
+**Limits.** No real broker file verified yet (owner acceptance); netting accounts with reversals refused; positions straddling two files
+need the opening deal in the same file; `MT5/NewYork+7` assumes the broker follows US daylight-saving dates; import history shows the 50
+newest batches.
+
 ## Stage B: automated synchronization
 
 | Method | Assessment |

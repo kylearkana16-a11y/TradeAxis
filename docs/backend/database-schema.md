@@ -78,7 +78,7 @@ erDiagram
 | `account_connections` | account_id, method, status, broker_timezone?, last_success_at?, cursor?, ingest_token_hash? | (account) |
 | `import_batches` | account_id, file_name, file_sha256, format, mapping, source_timezone, counts, status, confirmed_at? | Lookup index on (account, file_sha256) |
 | `import_rows` | batch_id, line, raw jsonb, outcome, message?, trade_id?, ledger_entry_id? | (batch, line) |
-| `trade_deals` | account_id, deal_ticket, order_ticket?, position_ticket?, type, entry, executed_at, symbol?, volume?, price?, profit, commission, swap, fee, raw_time, trade_id? | (account, deal_ticket). Source values are never updated |
+| `trade_deals` | account_id, deal_ticket, order_ticket?, position_ticket?, type, entry, executed_at, symbol?, volume?, price?, profit, commission, swap, fee, raw_time, trade_id? | (account, deal_ticket). Source values are never updated (no UPDATE grant), so the trade link is written with the deal (P2I) |
 | `sync_runs` | connection_id, started_at, finished_at?, status, counts, error_code? | |
 | `audit_events` | actor_id?, actor_type, action, entity_type, entity_id, changes jsonb, request_id, created_at | Append-only: the app role may only insert and read |
 

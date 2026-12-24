@@ -708,7 +708,25 @@ manual tests of their own; the acceptance evidence below is the automated accept
   owner. Limitation: if CI cannot run (for example Actions billing), nothing can merge until it runs again or the owner changes the
   protection in the GitHub settings.
 
+## P2I: MT5 CSV import, 2026-12-24
+
+- **Owner decision (format):** MetaQuotes documents no CSV export of the history report (HTML and PDF only), so no verified layout exists;
+  the owner chose "build on documented fields": an MT5 deal table with a column map per file, real file verified at owner acceptance.
+  Contract, formats, methodology and limits: `mt5-integration.md` "P2I: implemented".
+- **No migration:** existing `trades` (account, external_key), `trade_deals` (account, deal_ticket), `import_batches`, `import_rows` and
+  their grants and RLS suffice; outcomes map onto the existing `import_rows` check set. Official project untouched.
+- **Built:** shared parser `src/lib/mt5-import.ts`; DAL `src/server/dal/imports.ts` (preview writes nothing; confirmation re-parses,
+  locks the account, checks the digest, saves batch, trades, deals, rows and an audit line in one transaction); actions
+  `src/server/actions/imports.ts`; personal Imports page `mt5-import-view.tsx` (account, file, header line, zone, date order, decimal mark,
+  column map, preview with New / Duplicates / Possible matches / Not imported, rows that are not trades, per-match decision, explicit
+  confirmation, cancel, result summary, import history); `putSavedTrades` refreshes every page from the server's trades. Demo mode keeps
+  its browser-only preview. Server Action body limit 3 MB.
+- **Tests:** `tests/unit/mt5-import.test.ts` (27), `tests/db/imports.test.ts` (11: A, B/C, D concurrency, E, H/I/J, M, P, Q/R rollback and
+  retry, S journal and strategy preserved, T/Z, account deletion), signed-in `tests/auth/workspace-zzzzz-mt5-import.spec.ts` (CI only:
+  import, cross-page figures, report CSV and PDF, duplicates, cancel, candidate decision, demo isolation, refusals, 1,000-position
+  timing, persistence after sign-out, 6 widths x 2 themes, cleanup through the app). Results and CI run: see the P2I pull request.
+
 ## Exact next task
 
-P2I (MT5 CSV import) on `feat/p2i-mt5-csv-import`, authorized by the owner 2026-12-24. P2J and P2K are not started; the P2K private-file items
+Owner verification of P2I with a real MT5 demo export (optional, never committed). P2J and P2K are not started; the P2K private-file items
 are listed in deployment.md.

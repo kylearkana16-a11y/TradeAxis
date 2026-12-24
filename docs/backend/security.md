@@ -143,6 +143,20 @@ Only the Supabase URL and publishable key may use `NEXT_PUBLIC_`. The secret key
 | Earlier disclosure, 2026-12-21 | Not part of this incident, recorded for an accurate risk picture: during P2B.3 setup the complete `DIRECT_URL` password, the anon key and the service role key were given in the Claude Code chat so they could be written to `.env.local`. They therefore also exist in full in that session's local transcript and were processed by the model provider. The owner declined rotation then as well (implementation plan, P2B.3) |
 | Residual risk | Accepted by the owner. Credentials that are still valid exist outside `.env.local`: the `postgres` password and the service role key in full (2026-12-21), part of the `tradeaxis_app` password (2026-12-23), in local transcripts and at the provider. The `postgres` password and the service role key both bypass RLS, so they are the larger risk. Part of a password lowers the remaining guessing effort but is not enough to sign in on its own. Mitigations still in place: the database requires TLS and a pooler user name bound to the project; `tradeaxis_app` has no BYPASSRLS and only the needed table rights; RLS on all 23 tables. The risk ends only on rotation: `npm run db:app-role` for `tradeaxis_app` (then restart the app); the `postgres` password and the secret/service role key in the Supabase dashboard, then update `.env.local`. Local transcripts holding the values can also be deleted by the owner. **Rotation is required in P2L before public access** (owner's public deployment policy, 2026-12-24). Revisit before the app gets a public address, before anyone else gets access to this computer or its transcripts, and at the security review row P2K |
 
+## MT5 CSV import (P2I)
+
+- Server actions take the user from `requireUser()`; the workspace is found on the server; the account id only selects inside it and a
+  foreign or unknown id is answered "does not exist in your workspace"; archived accounts are refused. RLS repeats the check.
+- The browser sends the file text; the server parses it again and recomputes every value. Nothing the browser computed is saved. A
+  confirmation must match the SHA-256 digest of the reviewed result.
+- Limits: 1 MB text, 5,000 rows, 500 columns per mapping index, 64-character zone, 200-character file name (path and control characters
+  removed), messages cut at 500 characters. Server Action body limit 3 MB.
+- Symbols and tickets are allow-listed (letters, digits, `._#-`; tickets digits only), so a cell starting with `=`, `+`, `-` or `@` never
+  becomes a record. Report CSV exports keep `src/lib/files.ts` formula neutralization.
+- One transaction with the account row locked; unique constraints with ON CONFLICT DO NOTHING make retries and simultaneous confirmations
+  safe. The audit line holds counts only, no amounts or tickets. Raw cells stay in `import_rows` (private, RLS), never in logs. Imported files
+  are not stored in Storage.
+
 ## Private file storage
 
 Built in P2H and hardened in P2H-R (migration `20261224100000_private_file_storage`, revised, sha256 `d70ead9e…5d92`; owner-approved and **applied to the

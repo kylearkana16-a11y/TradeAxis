@@ -182,6 +182,9 @@ export function putSavedTrade(trade: Trade) {
   store.set({ trades: trades.some((t) => t.id === trade.id) ? trades.map((t) => (t.id === trade.id ? trade : t)) : [...trades, trade] });
 }
 
+/** Personal mode (P2I): every trade as the server holds it after an import, so all pages recalculate from the saved records. */
+export const putSavedTrades = (trades: Trade[]) => store.set({ trades });
+
 /** Personal mode: a trade the server removed (voided). It leaves every view; its saved journal stays on the server. */
 export const dropSavedTrade = (id: string) => store.set({ trades: store.get().trades.filter((t) => t.id !== id) });
 
