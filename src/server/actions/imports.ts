@@ -2,6 +2,7 @@
 
 import { PERSONAL } from "@/lib/mode";
 import { DEAL_FIELDS, type DealMapping, type Decisions, MAX_MT5_BYTES, type Mt5Options } from "@/lib/mt5-import";
+import { type ImportFormat, MAX_REPORT_BYTES } from "@/lib/mt5-report";
 import { RecordError } from "@/server/dal/core";
 import * as dal from "@/server/dal/imports";
 import { requireUser } from "@/server/session";
@@ -30,10 +31,22 @@ const invalid = (error: string): never => {
 function importInput(raw: unknown): dal.ImportInput {
   const source = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const accountId = typeof source.accountId === "string" && UUID.test(source.accountId) ? source.accountId : invalid("Select a destination account.");
+  const format: ImportFormat = source.format === "html" || source.format === "xlsx" || source.format === "xml" ? source.format : "csv";
+  const fileName = typeof source.fileName === "string" ? source.fileName : "import.csv";
+  if (format !== "csv") {
+    // A native MT5 report travels as the file's own bytes and is read again here; nothing the browser read is trusted.
+    const data = typeof source.data === "string" ? source.data : invalid("Choose a report file.");
+    if (data.length > Math.ceil(MAX_REPORT_BYTES / 3) * 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) invalid("The file is too large or damaged.");
+    const bytes = new Uint8Array(Buffer.from(data, "base64"));
+    if (!bytes.length) invalid("The file is empty.");
+    const timeZone = source.options && typeof source.options === "object" ? (source.options as Record<string, unknown>).timeZone : "";
+    const options: Mt5Options = { headerLine: 1, timeZone: typeof timeZone === "string" ? timeZone.slice(0, 64) : "", dateOrder: "ymd", decimal: "." };
+    const mapping = Object.fromEntries(DEAL_FIELDS.map((f) => [f.key, null])) as DealMapping;
+    return { accountId, fileName, format, text: "", bytes, mapping, options };
+  }
   const text = typeof source.text === "string" ? source.text : invalid("Choose a CSV file.");
   if (!text.trim()) invalid("The file is empty.");
   if (text.length > MAX_MT5_BYTES) invalid("The file is too large.");
-  const fileName = typeof source.fileName === "string" ? source.fileName : "import.csv";
   const rawMapping = (source.mapping && typeof source.mapping === "object" ? source.mapping : {}) as Record<string, unknown>;
   const mapping = Object.fromEntries(
     DEAL_FIELDS.map((f) => {
@@ -48,7 +61,7 @@ function importInput(raw: unknown): dal.ImportInput {
     dateOrder: rawOptions.dateOrder === "dmy" || rawOptions.dateOrder === "mdy" ? rawOptions.dateOrder : "ymd",
     decimal: rawOptions.decimal === "," ? "," : ".",
   };
-  return { accountId, fileName, text, mapping, options };
+  return { accountId, fileName, format, text, bytes: null, mapping, options };
 }
 
 function decisionsOf(raw: unknown): Decisions {

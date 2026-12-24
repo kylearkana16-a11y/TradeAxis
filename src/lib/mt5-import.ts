@@ -289,6 +289,11 @@ export interface TradeDealRow {
   commission: bigint;
   swap: bigint;
   fee: bigint | null;
+  /**
+   * P2I-R: an MT5 report does not say which of several identical closing deals belongs to which position. The trade's values are the
+   * same either way; the deal's own link is not known, so it is not stored.
+   */
+  unlinked?: boolean;
 }
 export interface BalanceDealRow {
   line: number;
@@ -511,12 +516,25 @@ function buildPosition(deals: TradeDealRow[], hasFee: boolean): { trade: TradeVa
   };
 }
 
+function unlinkedNote(deals: TradeDealRow[]) {
+  const count = deals.filter((d) => d.unlinked).length;
+  return count
+    ? `${count === 1 ? "One closing deal is" : `${count} closing deals are`} identical to another position's; the report does not say which ticket is whose, so ${count === 1 ? "its ticket is" : "their tickets are"} not stored. The trade's values are exact.`
+    : "";
+}
+
 /**
  * Turns parsed rows into positions and compares them with what the account already holds. Broker identifiers decide: the position id
  * within the destination account. A historical manual trade with the same symbol, side and closing day is only a candidate.
  */
-export function reviewDeals(rows: DealRow[], existing: ExistingRecords, hasFee: boolean): Mt5Review {
-  const lines: LineItem[] = [];
+export function reviewDeals(
+  rows: DealRow[],
+  existing: ExistingRecords,
+  hasFee: boolean,
+  /** P2I-R reports: positions refused by the report check (with the reason), and lines that are not deals (Positions table rows). */
+  report?: { refused: ReadonlyMap<string, string>; lines: LineItem[] },
+): Mt5Review {
+  const lines: LineItem[] = [...(report?.lines ?? [])];
   const byTicket = new Map<string, TradeDealRow>();
   const groups = new Map<string, TradeDealRow[]>();
   const conflicts = new Set<string>();
@@ -584,6 +602,8 @@ export function reviewDeals(rows: DealRow[], existing: ExistingRecords, hasFee: 
       item = { ...base, trade, status: "duplicate", note };
     } else if (existing.keptManual.has(key)) {
       item = { ...base, status: "duplicate", note: "Matched earlier to a historical manual trade, which was kept." };
+    } else if (report?.refused.has(position)) {
+      item = { ...base, status: "invalid", note: report.refused.get(position)! };
     } else if (!("trade" in built)) {
       item = { ...base, status: built.status, note: built.note };
     } else if (deals.some((d) => existing.dealTickets.has(d.deal))) {
@@ -595,7 +615,7 @@ export function reviewDeals(rows: DealRow[], existing: ExistingRecords, hasFee: 
         .map((m) => m.id);
       item = candidates.length
         ? { ...base, trade: t, candidates, status: "ambiguous", note: `Possible match with ${candidates.length === 1 ? "a historical manual trade" : `${candidates.length} historical manual trades`} on the same day. Choose what to do.` }
-        : { ...base, trade: t, status: "new", note: "" };
+        : { ...base, trade: t, status: "new", note: unlinkedNote(deals) };
     }
     positions.push(item);
     const outcome: LineOutcome = item.status === "new" ? "imported" : item.status;

@@ -12,6 +12,7 @@ import {
   type PositionItem,
   serializeReview,
 } from "@/lib/mt5-import";
+import { accountMismatch, checkReport, type ImportFormat, parseReport, REPORT_FORMATS } from "@/lib/mt5-report";
 import type { VerifiedClaims } from "@/server/db";
 import { audit, type Db, inWorkspace, RecordError } from "./core";
 import { tradingOf } from "./trading";
@@ -26,7 +27,10 @@ import { tradingOf } from "./trading";
 export interface ImportInput {
   accountId: string;
   fileName: string;
+  /** P2I-R: csv (text, mapped columns) or a native MT5 report (html, xlsx, xml: the file's bytes, read again here). */
+  format: ImportFormat;
   text: string;
+  bytes: Uint8Array | null;
   mapping: DealMapping;
   options: Mt5Options;
 }
@@ -77,11 +81,13 @@ async function existingOf(db: Db, workspaceId: string, accountId: string): Promi
 }
 
 const sha256 = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
+const fileShaOf = (input: ImportInput) => (input.bytes ? createHash("sha256").update(input.bytes).digest("hex") : sha256(input.text));
+const formatName = (input: ImportInput) => (input.format === "csv" ? MT5_FORMAT : REPORT_FORMATS[input.format]);
 
 /** Fingerprint of everything the owner reviewed: a confirmation is refused when the file, the choices or the records changed since. */
 function digestOf(accountId: string, fileSha: string, input: ImportInput, review: Mt5Review) {
   const summary = {
-    format: MT5_FORMAT,
+    format: formatName(input),
     accountId,
     fileSha,
     mapping: input.mapping,
@@ -92,13 +98,27 @@ function digestOf(accountId: string, fileSha: string, input: ImportInput, review
   return sha256(JSON.stringify(summary));
 }
 
-function check(input: ImportInput, existing: ExistingRecords) {
-  const result = checkMt5File(input.text, input.mapping, input.options, existing, Date.now());
+type Destination = Awaited<ReturnType<typeof destination>>;
+
+async function check(input: ImportInput, existing: ExistingRecords, account: Destination) {
+  if (input.format === "csv") {
+    const result = checkMt5File(input.text, input.mapping, input.options, existing, Date.now());
+    if ("error" in result) throw new RecordError("invalid", result.error);
+    return { ...result, report: null };
+  }
+  const parsed = await parseReport(input.bytes ?? new Uint8Array(), input.format);
+  if ("error" in parsed) throw new RecordError("invalid", parsed.error);
+  // A report names its own MT5 account: it is imported only into that account.
+  const mismatch = accountMismatch(parsed.report.account, account);
+  if (mismatch) throw new RecordError("invalid", mismatch);
+  const result = checkReport(parsed.report, input.options.timeZone, existing, Date.now());
   if ("error" in result) throw new RecordError("invalid", result.error);
-  return result;
+  // The account holder's name stays in the file; only the identifiers are kept.
+  const { login, server, currency, environment, mode, company, generated } = parsed.report.account;
+  return { ...result, report: { login, server, currency, environment, mode, company, generated } };
 }
 
-const accountView = (a: Awaited<ReturnType<typeof destination>>) => ({
+const accountView = (a: Destination) => ({
   id: a.id, label: a.label, login: a.login, server: a.server, currency: a.currency, environment: a.environment,
 });
 
@@ -106,10 +126,11 @@ const accountView = (a: Awaited<ReturnType<typeof destination>>) => ({
 export function previewImport(viewer: VerifiedClaims, input: ImportInput) {
   return inWorkspace(viewer, async (db, workspaceId) => {
     const account = await destination(db, workspaceId, input.accountId, false);
-    const { table, review } = check(input, await existingOf(db, workspaceId, account.id));
-    const fileSha = sha256(input.text);
+    const { table, review, report } = await check(input, await existingOf(db, workspaceId, account.id), account);
+    const fileSha = fileShaOf(input);
     return {
       account: accountView(account),
+      report,
       fileSha256: fileSha,
       digest: digestOf(account.id, fileSha, input, review),
       table: { headers: table.headers, headerLine: table.headerLine, rows: table.rows.length, stoppedAt: table.stoppedAt },
@@ -139,8 +160,8 @@ function tradeRow(workspaceId: string, accountId: string, batchId: string, zone:
 export function confirmImport(viewer: VerifiedClaims, input: ImportInput, digest: string, decisions: Decisions) {
   return inWorkspace(viewer, async (db, workspaceId) => {
     const account = await destination(db, workspaceId, input.accountId, true);
-    const { table, review } = check(input, await existingOf(db, workspaceId, account.id));
-    const fileSha = sha256(input.text);
+    const { table, review, report } = await check(input, await existingOf(db, workspaceId, account.id), account);
+    const fileSha = fileShaOf(input);
     if (digestOf(account.id, fileSha, input, review) !== digest) {
       throw new RecordError("changed", "The file, its settings or your records changed since the preview. Nothing was imported. Review the new preview.");
     }
@@ -150,8 +171,11 @@ export function confirmImport(viewer: VerifiedClaims, input: ImportInput, digest
     const kept = review.positions.filter((p) => p.status === "ambiguous" && decisions[p.key] === "keep");
     const batch = await db.importBatch.create({
       data: {
-        workspaceId, accountId: account.id, fileName: fileNameOf(input.fileName), fileSha256: fileSha, format: MT5_FORMAT,
-        mapping: { headers: table.headers, fields: input.mapping, options: { ...input.options } }, sourceTimezone: input.options.timeZone,
+        workspaceId, accountId: account.id, fileName: fileNameOf(input.fileName), fileSha256: fileSha, format: formatName(input),
+        mapping: report
+          ? { headers: table.headers, report, options: { timeZone: input.options.timeZone } }
+          : { headers: table.headers, fields: input.mapping, options: { ...input.options } },
+        sourceTimezone: input.options.timeZone,
         status: "confirmed", confirmedAt: new Date(),
       },
       select: { id: true },
@@ -166,7 +190,8 @@ export function confirmImport(viewer: VerifiedClaims, input: ImportInput, digest
       : [];
     const idOf = new Map(inserted.map((t) => [t.externalKey!, t.id]));
     const deals = chosen.filter((p) => idOf.has(p.key)).flatMap((p) =>
-      p.deals.map((d) => ({
+      // A report deal whose position the report leaves open to doubt keeps no link (see TradeDealRow.unlinked).
+      p.deals.filter((d) => !d.unlinked).map((d) => ({
         workspaceId, accountId: account.id, tradeId: idOf.get(p.key)!, dealTicket: d.deal, orderTicket: d.order, positionTicket: d.position,
         type: d.side, entry: d.entry, executedAt: new Date(d.executedAt), symbol: d.symbol, volume: dec(d.volume), price: dec(d.price),
         profit: dec(d.profit), commission: dec(d.commission), swap: dec(d.swap), fee: dec(d.fee ?? 0n), rawTime: d.rawTime,
@@ -208,7 +233,7 @@ export function confirmImport(viewer: VerifiedClaims, input: ImportInput, digest
     };
     await db.importBatch.update({ where: { id: batch.id }, data: { counts } });
     // Counts only: no amount and no ticket in the audit history.
-    await audit(db, viewer, workspaceId, "import.confirmed", "import_batch", batch.id, { format: MT5_FORMAT, accountId: account.id, counts });
+    await audit(db, viewer, workspaceId, "import.confirmed", "import_batch", batch.id, { format: formatName(input), accountId: account.id, counts });
     const trading = await tradingOf(db, workspaceId);
     return { batchId: batch.id, counts, trades: trading.trades };
   });
