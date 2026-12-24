@@ -692,7 +692,7 @@ for (const mode of ["light", "dark"] as const) {
       await page.getByRole("button", { name: `Edit ${STRATEGY}` }).click();
       await imagesLoaded("img.strat-saved-image", 2);
       await page.locator("#stratImagesLabel").scrollIntoViewIfNeeded();
-      await checkView(`strategy-images-${tag}`, '[role="dialog"]', mode);
+      await checkView(`strategy-images-${tag}`, '[role="group"][aria-labelledby="stratImagesLabel"]', mode);
       await page.getByRole("button", { name: "Cancel" }).click();
 
       await open(page, "/settings");
