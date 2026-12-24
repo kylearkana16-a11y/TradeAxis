@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { mkdirSync } from "node:fs";
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 import { Client } from "pg";
 import { open } from "../e2e/hydrated";
@@ -14,6 +15,9 @@ const FIRM = "Sync Test Broker";
 const LABEL = "Sync Demo 50K";
 const LOGIN = "7005555";
 const SERVER = "Synthetic-Demo";
+/** Navigation-path screenshots for the owner (uploaded by CI as authenticated-acceptance). */
+const SHOTS = "artifacts/acceptance/p2j-connect";
+const shot = (name: string) => page.screenshot({ path: `${SHOTS}/${name}.png` });
 
 test.describe.configure({ mode: "serial", timeout: 300_000 });
 
@@ -22,7 +26,8 @@ let api: APIRequestContext;
 let token = "";
 let seq = 0;
 test.beforeAll(async ({ browser }) => {
-  page = await (await browser.newContext()).newPage();
+  mkdirSync(SHOTS, { recursive: true });
+  page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
   api = await request.newContext({ baseURL: "http://localhost:3000" });
   await open(page, "/login");
   await page.getByLabel("Email address").fill(EMAIL);
@@ -90,13 +95,43 @@ test("A, O: unauthorized requests are refused; nothing works without a valid cod
   expect((await api.post("/api/connector/v1/pair", { data: "not json", headers: { "content-type": "text/plain" } })).status()).toBe(415);
 });
 
-test("Connect MT5: pairing code, connector pairs, owner approves the detected account, data is synchronized", async () => {
+test("an existing account offers Connect MT5 on its card and its own page, naming that account", async () => {
+  await open(page, "/accounts");
+  await expect(page.getByRole("link", { name: "Connect account" })).toBeVisible();
+  await shot("1-accounts");
   await open(page, "/accounts/connections");
-  await page.getByRole("button", { name: "Connect MT5" }).click();
+  await expect(page.getByRole("button", { name: "+ Connect MT5", exact: true })).toBeVisible();
+  const card = page.locator(".connection-card").filter({ hasText: LABEL });
+  await expect(card.getByRole("button", { name: `Connect MT5: ${LABEL}` })).toBeVisible();
+  await shot("2-connections-card-connect");
+  await card.getByRole("button", { name: `Connect MT5: ${LABEL}` }).click();
+  await expect(page.getByTestId("connect-target")).toContainText(`For ${LABEL} · MT5 #${LOGIN} · ${SERVER}`);
+  await expect(page.getByRole("button", { name: "Create pairing code" })).toBeVisible();
+  await page.getByTestId("mt5-connect-panel").scrollIntoViewIfNeeded();
+  await shot("3-connect-panel-for-account");
+  await page.getByTestId("mt5-connect-panel").getByRole("button", { name: "Close" }).click();
+  await card.getByRole("button", { name: "Overview" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(LABEL);
+  await shot("4-account-page-notice-connect");
+  await page.getByRole("button", { name: "Connection", exact: true }).click();
+  await expect(page.getByText("Not connected. Connect MT5 pairs the read-only connector with this saved account.")).toBeVisible();
+  await shot("5-account-connection-tab");
+});
+
+test("Connect MT5: pairing code, connector pairs, owner approves the detected account, data is synchronized", async () => {
+  // The owner's path for an existing account: its page, then Connect MT5 in the connection notice.
+  await open(page, "/accounts/connections");
+  await page.locator(".connection-card").filter({ hasText: LABEL }).getByRole("button", { name: "Overview" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(LABEL);
+  await page.getByRole("button", { name: "Connect MT5", exact: true }).click();
+  await expect(page).toHaveURL(/[?&]tab=connection&connect=1/);
+  await expect(page.getByTestId("connect-target")).toContainText(LABEL);
   await expect(page.getByRole("link", { name: "Download TradeAxisConnector.mq5" })).toHaveAttribute("href", "/connector/TradeAxisConnector.mq5");
   await page.getByRole("button", { name: "Create pairing code" }).click();
   const code = (await page.getByTestId("pairing-code").textContent())!.trim();
   expect(code).toMatch(/^[A-Z2-9]{10}$/);
+  await page.getByTestId("mt5-connect-panel").scrollIntoViewIfNeeded();
+  await shot("6-pairing-code");
 
   const paired = await api.post("/api/connector/v1/pair", { data: { v: 1, code, identity, terminal } });
   expect(paired.status()).toBe(200);
@@ -111,6 +146,8 @@ test("Connect MT5: pairing code, connector pairs, owner approves the detected ac
   await expect(pending).toContainText(`MT5 ${LOGIN} · ${SERVER}`, { timeout: 20_000 });
   await expect(pending).toContainText(`Matches ${LABEL}`);
   await expect(pending.getByLabel("Broker server time zone")).toHaveValue("UTC");
+  await pending.scrollIntoViewIfNeeded();
+  await shot("7-approve-detected-account");
   await pending.getByRole("button", { name: "Approve and start sync" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Approved." })).toBeVisible();
 
@@ -119,6 +156,8 @@ test("Connect MT5: pairing code, connector pairs, owner approves the detected ac
   expect(await accepted.json()).toMatchObject({ ok: true, status: "active", backfillDone: true });
   expect(await count("SELECT count(*) AS n FROM app.trades t JOIN app.accounts a ON a.id = t.account_id WHERE a.login = $1 AND t.external_key = 'POSITION:71001'", [LOGIN])).toBe(1);
   expect(await count("SELECT count(*) AS n FROM app.ledger_entries")).toBe(0);
+  // Connecting linked the saved account; it never created a second one.
+  expect(await count("SELECT count(*) AS n FROM app.accounts WHERE login = $1", [LOGIN])).toBe(1);
 });
 
 test("the synchronized trade reaches Journal; Account Details shows Connected, MT5 floating P&L and the open position", async () => {

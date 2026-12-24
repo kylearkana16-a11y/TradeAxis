@@ -805,6 +805,10 @@ th.num {
   font-size: 12px;
   color: var(--muted);
 }
+/* The account a Connect MT5 panel was opened for, aligned with the panel heading. */
+.connect-target {
+  padding: 0 20px;
+}
 .setup-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -3072,6 +3076,9 @@ td strong {
   }
   .chart-summary {
     padding: 0 14px 5px;
+  }
+  .connect-target {
+    padding: 0 14px;
   }
   .legend {
     padding: 0 14px 13px;
