@@ -152,7 +152,9 @@ describe("P2J-R browser authorization (C, D, H, Z)", () => {
   test("I + J: only an exactly matching saved account can be approved; nothing is created; unknown and ambiguous are explained", async () => {
     const viewer = await newUser();
     const a = await addAccount(viewer);
-    const before = await count("SELECT count(*) n FROM app.accounts");
+    const workspace = "SELECT workspace_id FROM app.accounts WHERE id = $1";
+    // Scoped to this workspace: other test files add accounts at the same time.
+    const before = await count(`SELECT count(*) n FROM app.accounts WHERE workspace_id = (${workspace})`, [a.id]);
     const review = await connector.reviewDesktop(viewer, [detectedOf(a), detectedOf({ login: "31415926", server: "Unknown-Server" })]);
     expect(review[0]).toMatchObject({ match: { accountId: a.id, environment: "demo" }, zone: "MT5/NewYork+7", zoneConfirmed: false, replaces: false, modeMismatch: false });
     expect(review[1].match).toMatchObject({ create: true, problem: expect.stringContaining("Add it under Accounts") });
@@ -161,7 +163,7 @@ describe("P2J-R browser authorization (C, D, H, Z)", () => {
       [{ key: "31415926|unknownserver", accountId: a.id, zone: "UTC" }])).rejects.toThrow(/changed/);
     await expect(approve(viewer, s.challenge, [a], "Not/AZone")).rejects.toThrow(/time zone/);
     await expect(approve(viewer, "not-a-challenge", [a])).rejects.toThrow(/damaged/);
-    expect(await count("SELECT count(*) n FROM app.accounts")).toBe(before);
+    expect(await count(`SELECT count(*) n FROM app.accounts WHERE workspace_id = (${workspace})`, [a.id])).toBe(before);
     expect(await count("SELECT count(*) n FROM app.connector_devices WHERE account_id = $1", [a.id])).toBe(0);
     // A real account reported as demo by MT5 is flagged, never reclassified.
     const real = await addAccount(viewer, { type: "Personal Live", provider: "Synthetic Broker", environment: "real", stage: "", size: "" });
