@@ -270,9 +270,9 @@ test("N/L: wrong type, oversized file, bad values and missing settings are refus
   await open(page, "/imports");
   await choose(page.getByLabel("Destination account"), REAL);
   await page.getByLabel("CSV file").setInputFiles({ name: "deals.txt", mimeType: "text/plain", buffer: Buffer.from(MAIN) });
-  await expect(page.getByRole("alert")).toContainText("Choose a .csv file.");
+  await expect(page.getByRole("alert").filter({ hasText: "Choose a .csv file." })).toBeVisible(); // Next.js adds its own (empty) route announcer alert
   await page.getByLabel("CSV file").setInputFiles(file("huge.csv", MAIN + "\r\n" + "x".repeat(1024 * 1024)));
-  await expect(page.getByRole("alert")).toContainText("up to 1 MB");
+  await expect(page.getByRole("alert").filter({ hasText: "up to 1 MB" })).toBeVisible();
   await page.getByLabel("CSV file").setInputFiles(file("bad.csv", csv([{ ...closed(9301, 4, "1.00")[0], Volume: "abc" }, { ...closed(9302, 4, "1.00")[0], Time: "31.12.2026 01:00" }])));
   await expect(page.getByRole("button", { name: "Preview import" })).toBeDisabled(); // no time zone chosen yet
   await page.getByLabel("Broker server time zone").selectOption("UTC");
