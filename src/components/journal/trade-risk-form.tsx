@@ -24,12 +24,16 @@ export interface RiskDraft {
 }
 
 const amountText = (value: number | null | undefined) => (value ? value.toFixed(2) : "");
-export const riskDraftOf = (trade: Trade): RiskDraft => ({
-  plannedRr: trade.plannedRr ? formatPlannedRr(trade.plannedRr) : "",
-  plannedRisk: amountText(trade.plannedRisk),
-  plannedReward: amountText(trade.plannedReward),
-  initialRisk: amountText(trade.initialRisk),
-});
+/** The owner's own annotation; for a trade whose risk MT5 recorded (P2J), never the broker value. */
+export const riskDraftOf = (trade: Trade): RiskDraft => {
+  const own = trade.annotation ?? trade;
+  return {
+    plannedRr: own.plannedRr ? formatPlannedRr(own.plannedRr) : "",
+    plannedRisk: amountText(own.plannedRisk),
+    plannedReward: amountText(own.plannedReward),
+    initialRisk: amountText(own.initialRisk),
+  };
+};
 
 /** Typed amount above zero; null while it is empty or incomplete. */
 const typedAmount = (text: string) => (/^\d+(\.\d{1,2})?$/.test(text.trim()) && Number(text) > 0 ? Number(text) : null);
@@ -47,7 +51,7 @@ function withPlan(draft: RiskDraft, changed: keyof RiskDraft): RiskDraft {
  * Risk annotations inside the Edit Journal form. They supplement a trade whose original monetary risk is unavailable; realized R comes
  * only from the saved initial risk and the actual net P&L, never from the result alone. Amounts are in the account's currency (P2G-R).
  */
-export function RiskAnnotationFields({ draft, onChange, disabled, currency = "USD" }: { draft: RiskDraft; onChange: (next: RiskDraft) => void; disabled?: boolean; currency?: string }) {
+export function RiskAnnotationFields({ draft, onChange, disabled, currency = "USD", mt5Risk = null }: { draft: RiskDraft; onChange: (next: RiskDraft) => void; disabled?: boolean; currency?: string; mt5Risk?: number | null }) {
   const ratio = parseRatio(draft.plannedRr);
   const preset = PRESETS.find((p) => p.value === String(ratio))?.value ?? CUSTOM;
   const change = (key: keyof RiskDraft, value: string) => onChange(withPlan({ ...draft, [key]: value }, key));
@@ -59,7 +63,7 @@ export function RiskAnnotationFields({ draft, onChange, disabled, currency = "US
         label={`Initial risk (${currency})`}
         inputMode="decimal"
         placeholder="Not recorded"
-        help="Original monetary risk. Enter it only when the source did not record it."
+        help={mt5Risk ? `MT5 recorded ${formatIn(mt5Risk, currency)} at entry, which counts. This annotation is kept separately.` : "Original monetary risk. Enter it only when the source did not record it."}
         {...field("initialRisk")}
       />
       <Field label="Quick ratio" htmlFor="tradeRrPreset">

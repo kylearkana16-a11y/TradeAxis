@@ -65,6 +65,10 @@ model Workspace {
   importRows         ImportRow[]
   auditEvents        AuditEvent[]
   exchangeRates      ExchangeRate[]
+  connectorDevices   ConnectorDevice[]
+  openPositions      OpenPosition[]
+  pendingOrders      PendingOrder[]
+  tradingEvents      TradingEvent[]
 
   @@index([ownerId])
   @@map("workspaces")
@@ -126,6 +130,10 @@ model Account {
   goals          Goal[]
   certificates   Certificate[]
   importBatches  ImportBatch[]
+  devices        ConnectorDevice[]
+  openPositions  OpenPosition[]
+  pendingOrders  PendingOrder[]
+  tradingEvents  TradingEvent[]
 
   @@unique([workspaceId, id])
   @@unique([workspaceId, serverKey, login])
@@ -166,6 +174,9 @@ model AccountSnapshot {
   margin      Decimal?  @db.Decimal(20, 2)
   freeMargin  Decimal?  @map("free_margin") @db.Decimal(20, 2)
   marginLevel Decimal?  @map("margin_level") @db.Decimal(20, 2)
+  /// P2J: MT5-reported account profit (ACCOUNT_PROFIT). Never equity minus balance.
+  floatingPl  Decimal?  @map("floating_pl") @db.Decimal(20, 2)
+  credit      Decimal?  @db.Decimal(20, 2)
   source      String    @db.Text
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -225,6 +236,9 @@ model Trade {
   plannedRr      Decimal?       @map("planned_rr") @db.Decimal(6, 2)
   plannedRisk    Decimal?       @map("planned_risk") @db.Decimal(20, 2)
   plannedReward  Decimal?       @map("planned_reward") @db.Decimal(20, 2)
+  /// P2J: money at risk to the original stop and to the original target, as MT5 calculated them at entry. Broker-sourced, never edited.
+  originalRisk   Decimal?       @map("original_risk") @db.Decimal(20, 2)
+  originalReward Decimal?       @map("original_reward") @db.Decimal(20, 2)
   strategyId     String?        @map("strategy_id") @db.Uuid
   importBatchId  String?        @map("import_batch_id") @db.Uuid
   voidedAt       DateTime?      @map("voided_at") @db.Timestamptz(6)
@@ -268,6 +282,13 @@ model TradeDeal {
   swap           Decimal   @db.Decimal(20, 8)
   fee            Decimal   @db.Decimal(20, 8)
   rawTime        String    @map("raw_time") @db.Text
+  /// P2J: "import" (P2I files) or "sync" (connector). MT5 deal reason, the order's stop and target, and MT5's own money values to them.
+  source         String    @default("import") @db.Text
+  reason         String?   @db.Text
+  stopLoss       Decimal?  @map("stop_loss") @db.Decimal(20, 8)
+  takeProfit     Decimal?  @map("take_profit") @db.Decimal(20, 8)
+  riskMoney      Decimal?  @map("risk_money") @db.Decimal(20, 2)
+  rewardMoney    Decimal?  @map("reward_money") @db.Decimal(20, 2)
   tradeId        String?   @map("trade_id") @db.Uuid
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -649,5 +670,126 @@ model AuditEvent {
 
   @@index([workspaceId, createdAt(sort: Desc)])
   @@map("audit_events")
+  @@schema("app")
+}
+
+/// P2J: one MT5 reporting connector. Pairing codes and device tokens are stored only as SHA-256 hashes. The connector writes only to its
+/// own approved account, and only through `app.connector_device` (docs/backend/mt5-integration.md "P2J").
+model ConnectorDevice {
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId         String    @map("workspace_id") @db.Uuid
+  accountId           String?   @map("account_id") @db.Uuid
+  status              String    @default("pairing") @db.Text
+  pairingCodeHash     String?   @unique @map("pairing_code_hash") @db.Text
+  pairingExpiresAt    DateTime? @map("pairing_expires_at") @db.Timestamptz(6)
+  tokenHash           String?   @unique @map("token_hash") @db.Text
+  mt5Login            String?   @map("mt5_login") @db.Text
+  mt5Server           String?   @map("mt5_server") @db.Text
+  mt5ServerKey        String?   @map("mt5_server_key") @db.Text
+  mt5Company          String?   @map("mt5_company") @db.Text
+  mt5Currency         String?   @map("mt5_currency") @db.Text
+  mt5TradeMode        String?   @map("mt5_trade_mode") @db.Text
+  mt5MarginMode       String?   @map("mt5_margin_mode") @db.Text
+  serverOffsetMinutes Int?      @map("server_offset_minutes") @db.Integer
+  terminalBuild       Int?      @map("terminal_build") @db.Integer
+  terminalConnected   Boolean?  @map("terminal_connected") @db.Boolean
+  lastSeq             BigInt    @default(0) @map("last_seq") @db.BigInt
+  lastBatchId         String?   @map("last_batch_id") @db.Uuid
+  lastSeenAt          DateTime? @map("last_seen_at") @db.Timestamptz(6)
+  lastSuccessAt       DateTime? @map("last_success_at") @db.Timestamptz(6)
+  lastError           String?   @map("last_error") @db.Text
+  backfillDone        Boolean   @default(false) @map("backfill_done") @db.Boolean
+  syncRequestedAt     DateTime? @map("sync_requested_at") @db.Timestamptz(6)
+  pairedAt            DateTime? @map("paired_at") @db.Timestamptz(6)
+  approvedAt          DateTime? @map("approved_at") @db.Timestamptz(6)
+  revokedAt           DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace           Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  account             Account?  @relation(fields: [workspaceId, accountId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([workspaceId, id])
+  @@index([workspaceId, accountId])
+  @@map("connector_devices")
+  @@schema("app")
+}
+
+/// P2J: the account's open positions as the connector last reported them, replaced as a whole. Never realized P&L.
+model OpenPosition {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId  String    @map("workspace_id") @db.Uuid
+  accountId    String    @map("account_id") @db.Uuid
+  ticket       String    @db.Text
+  symbol       String    @db.Text
+  direction    String    @db.Text
+  volume       Decimal   @db.Decimal(18, 8)
+  openPrice    Decimal   @map("open_price") @db.Decimal(20, 8)
+  openedAt     DateTime  @map("opened_at") @db.Timestamptz(6)
+  rawTime      String    @map("raw_time") @db.Text
+  currentPrice Decimal?  @map("current_price") @db.Decimal(20, 8)
+  stopLoss     Decimal?  @map("stop_loss") @db.Decimal(20, 8)
+  takeProfit   Decimal?  @map("take_profit") @db.Decimal(20, 8)
+  profit       Decimal?  @db.Decimal(20, 2)
+  swap         Decimal?  @db.Decimal(20, 2)
+  observedAt   DateTime  @map("observed_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  account      Account   @relation(fields: [workspaceId, accountId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([accountId, ticket])
+  @@index([workspaceId, accountId])
+  @@map("open_positions")
+  @@schema("app")
+}
+
+/// P2J: pending orders as the connector last reported them, replaced as a whole.
+model PendingOrder {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId   String    @map("workspace_id") @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  ticket        String    @db.Text
+  symbol        String    @db.Text
+  type          String    @db.Text
+  volume        Decimal   @db.Decimal(18, 8)
+  price         Decimal   @db.Decimal(20, 8)
+  stopLimit     Decimal?  @map("stop_limit") @db.Decimal(20, 8)
+  stopLoss      Decimal?  @map("stop_loss") @db.Decimal(20, 8)
+  takeProfit    Decimal?  @map("take_profit") @db.Decimal(20, 8)
+  state         String    @db.Text
+  placedAt      DateTime  @map("placed_at") @db.Timestamptz(6)
+  rawTime       String    @map("raw_time") @db.Text
+  expiresAt     DateTime? @map("expires_at") @db.Timestamptz(6)
+  observedAt    DateTime  @map("observed_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  account       Account   @relation(fields: [workspaceId, accountId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([accountId, ticket])
+  @@index([workspaceId, accountId])
+  @@map("pending_orders")
+  @@schema("app")
+}
+
+/// P2J: normalized trading and connection events with a unique identity, the foundation for later notifications. Append-only.
+model TradingEvent {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId   String    @map("workspace_id") @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  eventKey      String    @map("event_key") @db.Text
+  kind          String    @db.Text
+  occurredAt    DateTime  @map("occurred_at") @db.Timestamptz(6)
+  dealTicket    String?   @map("deal_ticket") @db.Text
+  positionTicket String?  @map("position_ticket") @db.Text
+  reason        String?   @db.Text
+  details       Json      @default("{}") @db.JsonB
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  account       Account   @relation(fields: [workspaceId, accountId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([accountId, eventKey])
+  @@index([workspaceId, accountId, occurredAt(sort: Desc)])
+  @@map("trading_events")
   @@schema("app")
 }

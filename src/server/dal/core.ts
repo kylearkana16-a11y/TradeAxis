@@ -1,6 +1,7 @@
 import "server-only";
 import type { AccountRecord, AccountSnapshotRecord } from "@/lib/accounts/account-input";
 import type { AccountConnectionState, AccountEnvironment, AccountStage, AccountStatus, AccountType } from "@/lib/domain/types";
+import { accountSync, type DeviceState } from "@/lib/connector/state";
 import type { Prisma } from "@/generated/prisma/client";
 import { type VerifiedClaims, withUser } from "@/server/db";
 
@@ -38,7 +39,12 @@ export const ACCOUNT = {
   currency: true,
   connection: { select: { method: true, status: true, lastSuccessAt: true } },
   // Only the newest snapshot: the pages show the latest recorded balance and never a history that was not recorded.
-  snapshots: { orderBy: [{ observedAt: "desc" }, { createdAt: "desc" }], take: 1, select: { observedAt: true, balance: true, equity: true, margin: true, freeMargin: true, source: true } },
+  snapshots: { orderBy: [{ observedAt: "desc" }, { createdAt: "desc" }], take: 1, select: { observedAt: true, balance: true, equity: true, margin: true, freeMargin: true, floatingPl: true, source: true } },
+  // P2J: the account's connectors, for its derived connection state.
+  devices: {
+    orderBy: { createdAt: "desc" }, take: 10,
+    select: { status: true, pairingExpiresAt: true, lastSeenAt: true, lastSuccessAt: true, lastError: true, terminalConnected: true, backfillDone: true },
+  },
 } as const satisfies Prisma.AccountSelect;
 
 export type AccountRow = Prisma.AccountGetPayload<{ select: typeof ACCOUNT }>;
@@ -72,6 +78,7 @@ export function toRecord(row: AccountRow): AccountRecord {
       method: row.connection.method as AccountConnectionState["method"],
       status: row.connection.status as AccountConnectionState["status"],
       lastSuccessAt: row.connection.lastSuccessAt?.toISOString() ?? null,
+      ...(row.devices.length && { sync: accountSync(row.devices.map(deviceState)) }),
     },
     ...(row.snapshots[0] && {
       snapshot: {
@@ -80,11 +87,17 @@ export function toRecord(row: AccountRow): AccountRecord {
         equity: row.snapshots[0].equity?.toFixed(2) ?? null,
         margin: row.snapshots[0].margin?.toFixed(2) ?? null,
         freeMargin: row.snapshots[0].freeMargin?.toFixed(2) ?? null,
+        floatingPl: row.snapshots[0].floatingPl?.toFixed(2) ?? null,
         source: row.snapshots[0].source as AccountSnapshotRecord["source"],
       },
     }),
   };
 }
+
+const deviceState = (d: AccountRow["devices"][number]): DeviceState => ({
+  status: d.status as DeviceState["status"], pairingExpiresAt: d.pairingExpiresAt?.toISOString() ?? null, lastSeenAt: d.lastSeenAt?.toISOString() ?? null,
+  lastSuccessAt: d.lastSuccessAt?.toISOString() ?? null, lastError: d.lastError, terminalConnected: d.terminalConnected, backfillDone: d.backfillDone,
+});
 
 /**
  * The signed-in user's personal workspace, found on the server from the verified user id. Request input never names a workspace, so a

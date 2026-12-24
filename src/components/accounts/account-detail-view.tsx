@@ -18,6 +18,8 @@ import { TradeActivity } from "@/components/common/trade-explorer";
 import { TradeTable } from "@/components/common/trade-table";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { isProp, type Account, type Trade } from "@/lib/domain/types";
+import { syncTime } from "@/lib/connector/state";
+import { LiveBroker } from "./live-broker";
 import { connectionLabel, isDemo } from "@/lib/accounts/environment";
 import { PERSONAL } from "@/lib/mode";
 import { accountData, type AccountData } from "@/lib/finance/account";
@@ -96,7 +98,9 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
         <Notice>
           <b>{connectionLabel(account).label}</b>{" "}
           {connectionLabel(account).synced
-            ? "Balance and equity come from the broker's latest snapshot."
+            ? connectionLabel(account).current === false
+              ? `Last synchronized ${syncTime(connectionLabel(account).at ?? null)}. These figures are not current until the connector reports again.`
+              : "Balance and equity come from the broker's latest snapshot."
             : account.observedAt
               ? "Balance, equity and margin come from the latest imported MT5 report, not a live connection."
               : "Nothing is synchronized from the broker. Balance and equity stay unavailable until a real synchronization or a report import."}
@@ -126,6 +130,7 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
         <Metric label="Realized net P&L" value={formatUsd(data.stats.net, true)} hint="Selected period · net costs" context="Selected period, after costs" tone={toneOf(data.stats.net)} />
       </MetricGrid>
       <Tabs label="Account sections" variant="underline" items={TABS} value={tab} onChange={setTab} />
+      {tab === "overview" && PERSONAL && account.connection?.sync && <LiveBroker account={account} />}
       {tab === "overview" && <OverviewTab data={data} onShowHistory={() => setTab("history")} />}
       {tab === "history" && (
         <TradeActivity

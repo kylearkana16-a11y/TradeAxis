@@ -268,7 +268,7 @@ function EditJournal({ trade, account, onDirty }: { trade: Trade; account: Accou
             <Label htmlFor="tradeImprovements" className="mt-4 block">Improvements</Label>
             <Textarea id="tradeImprovements" className="mt-1.5 min-h-24" placeholder="What will you change next time?" {...text("improvements")} />
             <h3 className="mt-4">Risk annotations</h3>
-            <RiskAnnotationFields draft={form} disabled={saving} currency={trade.currency} onChange={(risk) => set(risk)} />
+            <RiskAnnotationFields draft={form} disabled={saving} currency={trade.currency} mt5Risk={trade.riskSource === "mt5" ? trade.initialRisk : null} onChange={(risk) => set(risk)} />
             <div className="journal-actions">
               <span role={message.error ? "alert" : "status"} className={message.error ? "text-xs text-negative" : "text-xs text-muted-foreground"}>
                 {message.text || (dirty ? "Unsaved changes." : `${journalKind(trade)} trade · execution values are protected`)}
@@ -370,7 +370,7 @@ function RiskCalculations({ trade, account }: { trade: Trade; account: Account }
   return (
     <Card className="panel info-card page-panel">
       <h2>Risk & realized R</h2>
-      <StatLine label="Initial risk" value={trade.initialRisk ? formatIn(trade.initialRisk, trade.currency) : "N/A"} />
+      <StatLine label={trade.riskSource === "mt5" ? "Initial risk (MT5 at entry)" : "Initial risk"} value={trade.initialRisk ? formatIn(trade.initialRisk, trade.currency) : "N/A"} />
       <StatLine label="Risk % of account size" value={percent === null ? "N/A" : `${formatNumber(Number(percent.toFixed(2)))}%`} />
       <StatLine label="Planned RR" value={formatPlannedRr(trade.plannedRr)} />
       <StatLine label="Achieved RR" value={achieved === null ? "N/A" : `1:${formatNumber(Number(achieved.toFixed(2)))}`} />

@@ -9,9 +9,9 @@ afterAll(() => db.end());
 const list = async (sql: string) => (await db.query({ text: sql, rowMode: "array" })).rows.map((r: unknown[]) => r.join(" "));
 
 const TABLES = [
-  "account_connections", "account_snapshots", "accounts", "audit_events", "certificates", "exchange_rates", "files", "goals", "import_batches", "import_rows",
-  "journal_entries", "journal_images", "ledger_entries", "payout_settlements", "prop_firms", "strategies", "strategy_accounts", "strategy_images",
-  "sync_runs", "trade_deals", "trades", "user_profiles", "workspaces",
+  "account_connections", "account_snapshots", "accounts", "audit_events", "certificates", "connector_devices", "exchange_rates", "files", "goals",
+  "import_batches", "import_rows", "journal_entries", "journal_images", "ledger_entries", "open_positions", "payout_settlements", "pending_orders",
+  "prop_firms", "strategies", "strategy_accounts", "strategy_images", "sync_runs", "trade_deals", "trades", "trading_events", "user_profiles", "workspaces",
 ];
 
 test("holds exactly the approved tables and one migration history", async () => {
@@ -35,7 +35,7 @@ test("every table has row level security and the expected policies", async () =>
   expect(await list("SELECT relname FROM pg_class WHERE relnamespace = 'app'::regnamespace AND relkind = 'r' AND NOT relrowsecurity"))
     .toEqual(["_prisma_migrations"]);
   const policies = await list("SELECT tablename, string_agg(cmd, ',' ORDER BY cmd) FROM pg_policies WHERE schemaname = 'app' GROUP BY 1");
-  const special: Record<string, string> = { audit_events: "INSERT,SELECT", exchange_rates: "INSERT,SELECT,UPDATE", user_profiles: "INSERT,SELECT,UPDATE", workspaces: "INSERT,SELECT,UPDATE" };
+  const special: Record<string, string> = { audit_events: "INSERT,SELECT", trading_events: "INSERT,SELECT", exchange_rates: "INSERT,SELECT,UPDATE", user_profiles: "INSERT,SELECT,UPDATE", workspaces: "INSERT,SELECT,UPDATE" };
   expect(policies.sort()).toEqual(TABLES.map((t) => `${t} ${special[t] ?? "DELETE,INSERT,SELECT,UPDATE"}`).sort());
   expect(await list("SELECT DISTINCT roles::text FROM pg_policies WHERE schemaname = 'app'")).toEqual(["{tradeaxis_app}"]);
 });
@@ -62,7 +62,7 @@ test("financial columns are exact decimals", async () => {
   const types = await list(`SELECT table_name, column_name, numeric_precision, numeric_scale ${columns}
     AND column_name IN ('amount', 'balance', 'recorded_net', 'initial_risk', 'planned_rr', 'lots', 'profit', 'entry_price', 'deductible_amount', 'rate')`);
   expect(types.sort()).toEqual([
-    "account_snapshots balance 20 2", "exchange_rates rate 20 10", "ledger_entries amount 20 2", "ledger_entries deductible_amount 20 2", "payout_settlements amount 20 2",
+    "account_snapshots balance 20 2", "exchange_rates rate 20 10", "ledger_entries amount 20 2", "ledger_entries deductible_amount 20 2", "open_positions profit 20 2", "payout_settlements amount 20 2",
     "trade_deals profit 20 8", "trades entry_price 20 8", "trades initial_risk 20 2",
     "trades lots 18 8", "trades planned_rr 6 2", "trades recorded_net 20 2",
   ]);

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { isPublicPath } from "@/lib/auth";
+import { isConnectorPath, isPublicPath } from "@/lib/auth";
 import { PERSONAL } from "@/lib/mode";
 import { authClient } from "@/server/auth-client";
 import { verifiedViewer } from "@/server/session";
@@ -7,6 +7,8 @@ import { verifiedViewer } from "@/server/session";
 /** Refreshes the session and turns visitors away. Never the only check: pages and data functions call `requireUser`. */
 export async function proxy(request: NextRequest) {
   if (!PERSONAL) return NextResponse.next();
+  // Connector requests carry no session; their routes check the device token or pairing code themselves.
+  if (isConnectorPath(request.nextUrl.pathname)) return NextResponse.next();
   let response = NextResponse.next({ request });
   const client = authClient({
     getAll: () => request.cookies.getAll(),

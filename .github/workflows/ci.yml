@@ -45,7 +45,7 @@ jobs:
       - run: npm run lint
       - name: No credentials in tracked files
         run: |
-          ! git grep -nIE 'sb_secret_[A-Za-z0-9_-]{10,}|eyJ[A-Za-z0-9_-]{30,}|sbp_[a-f0-9]{20,}|://[^ :/<]+:[^ @<$]{12,}@[^ ]*supabase'
+          ! git grep -nIE 'sb_secret_[A-Za-z0-9_-]{10,}|eyJ[A-Za-z0-9_-]{30,}|sbp_[a-f0-9]{20,}|tax1_[A-Za-z0-9_-]{43}|://[^ :/<]+:[^ @<$]{12,}@[^ ]*supabase'
 
   unit:
     name: Unit tests
@@ -129,7 +129,7 @@ jobs:
           docker exec "$db" sh -c 'pg_dump -U postgres -Fc --schema=app -f /tmp/app.dump postgres && createdb -U postgres restore_check &&
             pg_restore -U postgres --no-owner --exit-on-error -d restore_check /tmp/app.dump'
           count=$(docker exec "$db" psql -U postgres -d restore_check -tAc "select count(*) from pg_tables where schemaname = 'app' and tablename <> '_prisma_migrations' and rowsecurity")
-          test "$count" = 23
+          test "$count" = 27
 
   # A personal build with real sign-in, against Supabase's own Auth server and a mail catcher on the runner. No message leaves it.
   auth:

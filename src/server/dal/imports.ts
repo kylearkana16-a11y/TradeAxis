@@ -86,7 +86,7 @@ async function destination(db: Db, workspaceId: string, file: FileAccount, lock:
   return account;
 }
 
-async function existingOf(db: Db, workspaceId: string, accountId: string): Promise<ExistingRecords> {
+export async function existingOf(db: Db, workspaceId: string, accountId: string): Promise<ExistingRecords> {
   const [trades, deals, kept] = await Promise.all([
     db.trade.findMany({
       where: { workspaceId, accountId },
