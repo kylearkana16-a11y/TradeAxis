@@ -90,7 +90,7 @@ export function Mt5ConnectPanel({ onClose, account }: { onClose: () => void; acc
         <Button size="small" onClick={onClose}>Close</Button>
       </PanelHead>
       {account && (
-        <p className="conn-detail" data-testid="connect-target">
+        <p className="conn-detail connect-target" data-testid="connect-target">
           For <b>{account.label}</b> · MT5 #{account.login} · {account.server}. Use the connector in that account&apos;s terminal; approval links it to
           this saved account. No new account is created.
         </p>
