@@ -305,7 +305,7 @@ Full plan: `docs/backend/deployment.md`.
    is readable by anyone.
 3. Actions: only GitHub-owned actions, workflow token read-only, approval required for every external contributor's pull request, no
    repository secrets. CI uses only the disposable database on the runner. Never expose production credentials to a pull request workflow.
-   Secret scanning and push protection are on.
+   Secret scanning and push protection are on. Dependabot alerts and security updates are on (2026-12-24).
 4. Phase 3 remains on hold. Local-first MT5 synchronization remains approved.
 5. This change authorizes no production deployment, database change, migration, registration change, paid service or new phase.
 
@@ -320,8 +320,9 @@ Full plan: `docs/backend/deployment.md`.
 - Update roadmap and progress status after every phase.
 - A validated phase that the owner authorized is pushed and merged
   through a GitHub pull request without asking again.
-- Merge only when every check passed on the head commit. GitHub cannot enforce this on the current plan, so verify the
-  CI run (`.github/workflows/ci.yml`) with `gh pr checks`. Never merge a failed, cancelled or unfinished run.
+- Merge only when every check passed on the head commit. Branch protection on `main` (2026-12-24) requires a pull request and all 8
+  CI checks, up to date with `main`, for administrators too; still verify the run (`.github/workflows/ci.yml`) with `gh pr checks`.
+  Never merge a failed, cancelled or unfinished run, and never weaken the protection to get a merge through.
 - CI holds no secret, never deploys and touches only its own disposable database. Keep one Playwright worker and no retries.
 - Never push directly to main, force push or bypass a check.
 - Never deploy without owner approval.
