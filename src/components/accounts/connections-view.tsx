@@ -2,7 +2,7 @@
 
 import { Card } from "@/components/ui/card";
 import { Glyph } from "@/components/ui/glyph";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FirmIcon } from "@/components/common/firm-icon";
 import { Badge, Notice, PageFooter, PageHeader, PanelHead } from "@/components/common/primitives";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -14,14 +14,19 @@ import { PERSONAL } from "@/lib/mode";
 import { useWorkspace, useWorkspaceStatus } from "@/state/workspace-store";
 import { WorkspaceEmpty } from "./workspace-empty";
 import { ConnectionForm } from "./connection-form";
-import { ConnectorActions, Mt5ConnectPanel } from "./mt5-connect";
+import { canConnect, ConnectorActions, Mt5ConnectPanel } from "./mt5-connect";
 import { syncTime } from "@/lib/connector/state";
 
 export function ConnectionsView() {
   const { accounts } = useWorkspace();
   const status = useWorkspaceStatus();
   const [adding, setAdding] = useState(false);
-  const [connecting, setConnecting] = useState(false);
+  // false = closed; true = opened from the header; an account id = opened for that saved account.
+  const [connecting, setConnecting] = useState<boolean | string>(false);
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (connecting) panel.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, [connecting]);
   const [message, setMessage] = useState("");
   const onSaved = (text: string) => {
     setMessage(text);
@@ -50,7 +55,15 @@ export function ConnectionsView() {
         }
       />
       <div role="status">{message && <Notice>{message}</Notice>}</div>
-      {connecting && <Mt5ConnectPanel onClose={() => setConnecting(false)} />}
+      <div ref={panel}>
+        {connecting && (
+          <Mt5ConnectPanel
+            key={String(connecting)}
+            account={typeof connecting === "string" ? accounts.find((a) => a.id === connecting) : undefined}
+            onClose={() => setConnecting(false)}
+          />
+        )}
+      </div>
       {adding && <ConnectionForm onSaved={onSaved} onCancel={() => setAdding(false)} />}
       {PERSONAL && (
         <WorkspaceEmpty status={status} empty={!accounts.filter(isActive).length} text="No account connections yet. Add one with Add connection." />
@@ -58,7 +71,7 @@ export function ConnectionsView() {
       <Card className="panel conn-list">
         <PanelHead title="Trading accounts and sync status" description="Saved accounts remain available even while disconnected." />
         {accounts.filter(isActive).map((a) => (
-          <ConnectionCard key={a.id} account={a} onMessage={setMessage} />
+          <ConnectionCard key={a.id} account={a} onMessage={setMessage} onConnect={() => setConnecting(a.id)} />
         ))}
       </Card>
       <PageFooter>TradeAxis · Manual records and synthetic sample data; no live sync.</PageFooter>
@@ -66,7 +79,7 @@ export function ConnectionsView() {
   );
 }
 
-function ConnectionCard({ account, onMessage }: { account: Account; onMessage: (text: string) => void }) {
+function ConnectionCard({ account, onMessage, onConnect }: { account: Account; onMessage: (text: string) => void; onConnect: () => void }) {
   const open = useOpen();
   return (
     <div className="connection-card">
@@ -82,6 +95,11 @@ function ConnectionCard({ account, onMessage }: { account: Account; onMessage: (
         </span>
       </div>
       <div className="financial-actions">
+        {PERSONAL && canConnect(account) && (
+          <Button size="small" variant="primary" aria-label={`Connect MT5: ${account.label}`} onClick={onConnect}>
+            Connect MT5
+          </Button>
+        )}
         {PERSONAL && <ConnectorActions account={account} onMessage={onMessage} />}
         <Button size="small" onClick={() => open.account(account.id)} {...open.intent.account(account.id)}>
           Overview <Glyph char="›" />

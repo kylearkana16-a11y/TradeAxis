@@ -3,7 +3,7 @@
 import { accountCurrency } from "@/lib/finance/fx";
 import { Card } from "@/components/ui/card";
 import { Glyph } from "@/components/ui/glyph";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ActivityCalendar, CalendarModeButtons } from "@/components/calendar/activity-calendar";
 import { ACCOUNT_MONTHLY, MonthlyChart } from "@/components/charts/monthly-chart";
 import { GoalsSection } from "@/components/analytics/goals-section";
@@ -20,6 +20,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { isProp, type Account, type Trade } from "@/lib/domain/types";
 import { syncTime } from "@/lib/connector/state";
 import { LiveBroker } from "./live-broker";
+import { canConnect, ConnectorActions, Mt5ConnectPanel } from "./mt5-connect";
 import { connectionLabel, isDemo } from "@/lib/accounts/environment";
 import { PERSONAL } from "@/lib/mode";
 import { accountData, type AccountData } from "@/lib/finance/account";
@@ -65,7 +66,10 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
 
   const data = accountData(account, { trades, cash, period });
   const tab = oneOf(params.get("tab"), TAB_IDS, "overview");
-  const setTab = (next: Tab) => update({ tab: next === "overview" ? null : next });
+  const setTab = (next: Tab) => update({ tab: next === "overview" ? null : next, connect: null });
+  // ?tab=connection&connect=1 opens the pairing panel for this saved account (a linkable path; never creates an account).
+  const connectOpen = PERSONAL && tab === "connection" && params.get("connect") === "1";
+  const setConnectOpen = (open: boolean) => update({ tab: "connection", connect: open ? "1" : null });
   const actions = <FinancialActions account={account} onShowFinances={() => setTab("cash")} />;
   // P2I-R2: an imported MT5 report is a dated broker snapshot, never a live value.
   const current = (value: number | null | undefined, signed = false) => currentValueText(value, account, book, reportingCurrency, signed);
@@ -104,6 +108,14 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
             : account.observedAt
               ? "Balance, equity and margin come from the latest imported MT5 report, not a live connection."
               : "Nothing is synchronized from the broker. Balance and equity stay unavailable until a real synchronization or a report import."}
+          {canConnect(account) && tab !== "connection" && (
+            <>
+              {" "}
+              <Button size="small" variant="primary" onClick={() => setConnectOpen(true)}>
+                Connect MT5
+              </Button>
+            </>
+          )}
         </Notice>
       ) : (
         <Notice>
@@ -143,7 +155,7 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
       {tab === "monthly" && <MonthlyPerformance account={account} trades={data.allTrades} />}
       {tab === "cash" && <CashTab data={data} actions={actions} />}
       {tab === "goals" && <GoalsSection accountId={account.id} />}
-      {tab === "connection" && <ConnectionTab account={account} />}
+      {tab === "connection" && <ConnectionTab account={account} connectOpen={connectOpen} onConnectOpen={setConnectOpen} />}
       <PageFooter>TradeAxis · All account data is synthetic. No live integration.</PageFooter>
     </>
   );
@@ -231,24 +243,41 @@ function CashTab({ data: { account, cash, prop, live }, actions }: { data: Accou
   );
 }
 
-function ConnectionTab({ account }: { account: Account }) {
+function ConnectionTab({ account, connectOpen, onConnectOpen }: { account: Account; connectOpen: boolean; onConnectOpen: (open: boolean) => void }) {
+  const [message, setMessage] = useState("");
+  const sync = account.connection?.sync;
+  const text = !PERSONAL
+    ? "This sample account is not connected. Connection identity and broker/server support must be verified before sync."
+    : sync?.state === "disconnected"
+      ? "Disconnected. Synchronized records stay. Connect MT5 again to resume synchronization for this same account."
+      : canConnect(account)
+        ? "Not connected. Connect MT5 pairs the read-only connector with this saved account. No password is stored and no new account is created."
+        : "Synchronized through the read-only MT5 connector. No password is stored.";
   return (
-    <Card className="panel info-card">
-      <h2>MT5 connection</h2>
-      <p>
-        {PERSONAL
-          ? "Registered manually. Nothing is synchronized from the broker, and no password is stored."
-          : "This sample account is not connected. Connection identity and broker/server support must be verified before sync."}
-      </p>
-      <DetailPair label="Provider" value={account.broker} />
-      <DetailPair label="Trading login" value={account.login} />
-      <DetailPair label="Server" value={account.server} />
-      <DetailPair label="Platform" value={account.platform} />
-      <DetailPair label={PERSONAL ? "Setup" : "Permission model"} value={PERSONAL ? "Manual" : "Read-only"} />
-      <DetailPair label="Sync state" value={<Badge label={connectionLabel(account).label} tone="neutral" />} />
-      <ButtonLink variant="primary" style={{ marginTop: 15 }} href="/accounts/connections">
-        Manage connections <Glyph char="›" />
-      </ButtonLink>
-    </Card>
+    <>
+      <Card className="panel info-card">
+        <h2>MT5 connection</h2>
+        <p>{text}</p>
+        <DetailPair label="Provider" value={account.broker} />
+        <DetailPair label="Trading login" value={account.login} />
+        <DetailPair label="Server" value={account.server} />
+        <DetailPair label="Platform" value={account.platform} />
+        <DetailPair label={PERSONAL ? "Setup" : "Permission model"} value={PERSONAL ? (canConnect(account) ? "Manual" : "MT5 connector (read-only)") : "Read-only"} />
+        <DetailPair label="Sync state" value={<Badge label={connectionLabel(account).label} tone="neutral" />} />
+        <div role="status">{message && <Notice>{message}</Notice>}</div>
+        <div className="financial-actions" style={{ marginTop: 15 }}>
+          {PERSONAL && canConnect(account) && !connectOpen && (
+            <Button variant="primary" onClick={() => onConnectOpen(true)}>
+              Connect MT5
+            </Button>
+          )}
+          {PERSONAL && <ConnectorActions account={account} onMessage={setMessage} />}
+          <ButtonLink variant={PERSONAL ? "default" : "primary"} href="/accounts/connections">
+            Manage connections <Glyph char="›" />
+          </ButtonLink>
+        </div>
+      </Card>
+      {connectOpen && <Mt5ConnectPanel account={account} onClose={() => onConnectOpen(false)} />}
+    </>
   );
 }

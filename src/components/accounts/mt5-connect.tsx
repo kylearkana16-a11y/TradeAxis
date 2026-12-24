@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { NativeSelect } from "@/components/ui/native-select";
 import { syncTime } from "@/lib/connector/state";
-import type { Account } from "@/lib/domain/types";
+import { isActive, type Account } from "@/lib/domain/types";
 import { NY_CLOSE_ZONE } from "@/lib/mt5-import";
 import type { ConnectorData, DeviceSummary } from "@/server/dal/connector";
 import {
@@ -39,7 +39,14 @@ export async function refreshFromServer() {
 
 const modeLabel = (mode: string | null) => ({ demo: "Demo", contest: "Contest", real: "Real" })[mode ?? ""] ?? "Not reported";
 
-export function Mt5ConnectPanel({ onClose }: { onClose: () => void }) {
+/** A saved account with no working connector: never paired, or disconnected. It can be connected; it is never created again. */
+export const canConnect = (account: Account) => isActive(account) && (!account.connection?.sync || ["not_connected", "disconnected"].includes(account.connection.sync.state));
+
+/**
+ * Pairing is per MT5 terminal; approval links the connector to the saved account matching its login, server and currency.
+ * With `account`, the panel names that existing account so the owner pairs from the right terminal. It never creates an account.
+ */
+export function Mt5ConnectPanel({ onClose, account }: { onClose: () => void; account?: Account }) {
   const [data, setData] = useState<ConnectorData | null>(null);
   const [code, setCode] = useState<{ code: string; expiresAt: string } | null>(null);
   const [message, setMessage] = useState({ error: false, text: "" });
@@ -78,10 +85,16 @@ export function Mt5ConnectPanel({ onClose }: { onClose: () => void }) {
   const pending = data?.devices.filter((d) => d.status === "pending") ?? [];
   const known = data?.devices.filter((d) => d.status === "active" || d.status === "revoked").slice(0, 10) ?? [];
   return (
-    <Card className="panel" aria-labelledby="mt5ConnectTitle">
+    <Card className="panel" role="region" aria-label="Connect MT5" data-testid="mt5-connect-panel">
       <PanelHead title="Connect MT5" description="Read-only. TradeAxis never asks for your MT5 password and never places, changes or closes a trade.">
         <Button size="small" onClick={onClose}>Close</Button>
       </PanelHead>
+      {account && (
+        <p className="conn-detail" data-testid="connect-target">
+          For <b>{account.label}</b> · MT5 #{account.login} · {account.server}. Use the connector in that account&apos;s terminal; approval links it to
+          this saved account. No new account is created.
+        </p>
+      )}
       <ol className="mt5-steps">
         <li>
           <b>Install the connector.</b>{" "}
