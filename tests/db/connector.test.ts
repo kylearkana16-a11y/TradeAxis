@@ -213,6 +213,8 @@ describe("P2J synchronization", () => {
     const record = (await accounts.listAccountData(viewer)).accounts.find((r) => r.id === a.id)!;
     expect(record.snapshot).toMatchObject({ source: "sync", floatingPl: "10.00" });
     expect(record.connection?.sync).toMatchObject({ state: "connected", current: true });
+    // The confirmed zone reaches the account record: the MT5 import page offers it before the zone of an earlier import.
+    expect(record.connection?.brokerTimezone).toBe("UTC");
   });
 
   test("F, G, H, T: partial closes, costs, close reasons and MT5 entry risk give exact net and realized R; events are unique", async () => {
@@ -320,6 +322,22 @@ describe("P2J reconciliation, journal and ledger", () => {
     expect(after).toHaveLength(1);
     expect(after[0]).toMatchObject({ id: imported.id, import_batch_id: imported.import_batch_id, recorded_net: "266.65", initial_risk: "100.00", original_risk: "500.00" });
     expect((await admin.query("SELECT notes, lesson FROM app.journal_entries WHERE trade_id = $1", [imported.id])).rows[0]).toEqual({ notes: "Held to target", lesson: "Patience" });
+  });
+
+  test("K2: a closing deal the import did not keep arrives by sync: linked to the imported trade and recorded as a full close", async () => {
+    const { viewer } = await newUser();
+    const a = await addAccount(viewer);
+    await importCsv(viewer, a, closed(2));
+    const [imported] = await tradesOf(a.id);
+    // An MT5 report import can leave a closing deal unstored (identical closes it cannot pair, P2I-R); the trade itself is recorded.
+    await admin.query("DELETE FROM app.trade_deals WHERE account_id = $1 AND entry = 'out'", [a.id]);
+    const device = await connect(viewer, a);
+    await send(device, { deals: closed(2) });
+    expect(await tradesOf(a.id)).toEqual([expect.objectContaining({ id: imported.id, recorded_net: "266.65" })]);
+    const linked = await admin.query("SELECT count(*)::int n FROM app.trade_deals WHERE account_id = $1 AND trade_id = $2", [a.id, imported.id]);
+    expect(linked.rows[0].n).toBe(2);
+    const events = await admin.query("SELECT kind FROM app.trading_events WHERE account_id = $1 AND kind LIKE '%close' ORDER BY kind", [a.id]);
+    expect(events.rows).toEqual([{ kind: "full_close" }]);
   });
 
   test("L: sync first, import afterwards: the import reports a duplicate and adds nothing", async () => {

@@ -860,6 +860,51 @@ the match code); confirm the ACG account matches and no imported trade is duplic
 match MT5; a closed trade appears in Journal; a journal edit survives Sync now and a connector restart; close MT5 → Offline, reopen →
 Connected; Disconnect and Settings → Disconnect this PC… revoke. Then, if available, two terminals at once.
 
+## P2J-R final owner acceptance and reconciliation, 2026-12-24
+
+Source of truth: the MT5 terminal itself (official `MetaTrader5` package, read-only: `account_info`, `history_deals_get`), the terminal's
+own journal (`logs/20261224.log`), and the official database read in read-only transactions. No trade was placed and no record changed.
+
+**1. Balance.** MT5 holds 77 deals at 23:19 Manila: one non-trade deal (Init Balance +50,000.00, 2026-12-23) and 76 buy/sell deals with a
+combined net of -237.78. 50,000.00 - 237.78 = 49,762.22 = MT5 balance = equity (no open position, no credit, no other balance, credit,
+charge, correction or bonus deal). -237.78 is the account's cumulative trading net, not one trade. The trade that closed after the
+earlier test is one position (sell 3 AUDCHF.pro, stopped out at 0.56347 by the broker's SL, -118.05): 49,880.27 - 118.05 = 49,762.22.
+The "expected 49,642.49" subtracted the earlier -119.73 twice. No formula was changed; there is no discrepancy.
+
+**2. 36 vs 37.** The owner's `ReportHistory` file was generated at 14:32 Manila and lists exactly 36 closed positions (net -43.43). The
+earlier test's sync saw 37: those 36 plus a position stopped out after the export (-76.30); -43.43 - 76.30 = -119.73. All 36 rows of the
+file matched an already synchronized trade (correct duplicates); the 37th is not in the file. Nothing was missed or double counted.
+
+**Production sync (the owner connected at 23:20 Manila).** First sync: 77 deals, 2 trades created, 19 deals linked to imported trades,
+0 conflicts, 0 candidates, 0 duplicates; the 36 imported trades kept their ids and journal links; snapshot balance 49,762.22. Later
+messages followed the owner's own trades (open, close, 5 positions at once). Floating P&L of the snapshot and the sum of open positions
+agree on the same message (-111.36); they differ between messages only because floating-only snapshots are written at most every 30 s.
+
+**7. Pages.** A read-only dump of official (23:24) restored to a disposable local database; the page engines (`overviewData`,
+`accountData`, `monthTotals`, `reportData`, Journal list) run on it as the restricted role: all report 42 trades and net +511.78, balance
+49,751.78. Broker trades only: 39 trades, net -248.22 = MT5 (-237.78 and the owner's next trade -10.44); 50,000 - 248.22 = 49,751.78.
+The difference is 3 manual XAUUSD trades of 2026-12-23 (+760.00) on the ACG account that MT5 does not have (early test entries).
+They are preserved; whether to void them is the owner's decision.
+
+**Defects found and fixed (no migration):**
+- The official report import was confirmed with zone Asia/Manila; MT5 reports show broker server time (UTC+2), so the 36 imported
+  trades' times are 6 h early (trading days and amounts unaffected; 0 trades moved day). Records kept as they are. The import page now
+  offers the zone confirmed for the account's connector first and warns when another zone is chosen (`brokerTimezone` on the account's
+  connection record).
+- A synchronized closing deal of a position an import had already recorded was logged as `partial_close`; it is now `full_close`
+  (DB test K2). Events only; no amount changed.
+- "Set up another MT5 terminal" was static instructions; it is now a guided setup (`connector-desktop/tradeaxis_connector/terminals.py`,
+  `desktop-connector.md`), run for real on this PC (portable copy created, started, detected, closed; existing installation and data
+  unchanged). 6 new connector tests.
+
+**Not done, needs the owner:**
+- Paused as its own web state: the connector stops sending when paused, so the web shows Offline after 3 minutes. Storing it needs a
+  migration (`connector_devices.paused_at`, or a `sync_paused` event kind): owner approval first.
+- Real two-terminal acceptance (independent positions, floating, balance, equity, closures, reconnection, one terminal failing): needs a
+  second MT5 account signed in to a second terminal. Claude does not open broker accounts (it would send personal data to a broker).
+- The 3 manual XAUUSD trades and the 6-hour import times: owner decision (void / re-import), nothing changed.
+- The installed connector predates the guided setup: rebuild the installer from main and reinstall over it (settings and tokens kept).
+
 ## Exact next task
 
 P2J-R owner verification (checklist above), then real multi-terminal acceptance when the owner supplies a second terminal.

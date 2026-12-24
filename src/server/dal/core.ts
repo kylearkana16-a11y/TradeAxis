@@ -37,7 +37,7 @@ export const ACCOUNT = {
   environment: true,
   stage: true,
   currency: true,
-  connection: { select: { method: true, status: true, lastSuccessAt: true } },
+  connection: { select: { method: true, status: true, lastSuccessAt: true, brokerTimezone: true } },
   // Only the newest snapshot: the pages show the latest recorded balance and never a history that was not recorded.
   snapshots: { orderBy: [{ observedAt: "desc" }, { createdAt: "desc" }], take: 1, select: { observedAt: true, balance: true, equity: true, margin: true, freeMargin: true, floatingPl: true, source: true } },
   // P2J: the account's connectors, for its derived connection state.
@@ -78,6 +78,7 @@ export function toRecord(row: AccountRow): AccountRecord {
       method: row.connection.method as AccountConnectionState["method"],
       status: row.connection.status as AccountConnectionState["status"],
       lastSuccessAt: row.connection.lastSuccessAt?.toISOString() ?? null,
+      brokerTimezone: row.connection.brokerTimezone,
       ...(row.devices.length && { sync: accountSync(row.devices.map(deviceState)) }),
     },
     ...(row.snapshots[0] && {

@@ -120,9 +120,12 @@ export function Mt5ImportView() {
   const detection = named ? detectAccount(named, accounts.map((a) => ({ ...a, archived: Boolean(a.archivedAt) }))) : null;
   const account = detection?.kind === "found" ? detection.account : undefined;
   const identityProblem = staged && !named ? CSV_WITHOUT_ACCOUNT : detection && detection.kind !== "found" ? detection.message : "";
-  // The server time zone is asked once per account: the zone of the account's last import is used again until changed.
+  // The server time zone is asked once per account. The zone the owner confirmed for the account's connector comes first (it is the zone the
+  // synchronized trades use); otherwise the zone of the account's last import is used again until changed.
+  const confirmedZone = account?.connection?.brokerTimezone || undefined;
   const lastZone = account ? history?.find((h) => h.accountId === account.id && h.sourceTimezone)?.sourceTimezone : undefined;
-  const timeZone = zoneChoice || lastZone || "";
+  const timeZone = zoneChoice || confirmedZone || lastZone || "";
+  const zoneMismatch = Boolean(confirmedZone && timeZone && timeZone !== confirmedZone);
 
   async function refreshHistory() {
     const answer = await callServer(() => listImportsAction());
@@ -411,6 +414,14 @@ export function Mt5ImportView() {
               </div>
             )}
             {account && zoneField}
+            {zoneMismatch && (
+              <div className="full import-result" role="status">
+                <span>
+                  This account&apos;s MT5 connector uses {confirmedZone === NY_CLOSE_ZONE ? "New York close (UTC+2 winter, UTC+3 US summer)" : confirmedZone}.
+                  MT5 files show the same broker server time, so another zone shifts every imported time and can move trades to another day.
+                </span>
+              </div>
+            )}
             {report && previewButton}
           </div>
         </Card>

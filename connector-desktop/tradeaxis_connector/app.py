@@ -13,7 +13,10 @@ from tkinter import messagebox, ttk
 
 from . import APP_NAME, __version__
 from .store import Settings, home, load_accounts, load_settings, mask, save_settings, valid_server
+from .detect import terminals
 from .supervisor import Authorization, Detected, Supervisor
+from .terminals import SetupError, create, create_shortcuts, is_managed, launch, target_of
+from .worker import same_path
 
 INK, MUTED, LINE, BG, ACCENT = "#18181b", "#71717a", "#e4e4e7", "#fafafa", "#2563eb"
 STATUS = {
@@ -297,7 +300,7 @@ class DetectDialog:
         self.connect.pack(side="right")
         ttk.Button(bar, text="Select all eligible", command=self.select_all).pack(side="right", padx=6)
         ttk.Button(bar, text="Scan again", command=self.scan).pack(side="left")
-        ttk.Button(bar, text="Set up another MT5 terminal…", command=lambda: SetupGuide(self.top)).pack(side="left", padx=6)
+        ttk.Button(bar, text="Set up another MT5 terminal…", command=lambda: SetupWizard(self.app, self.top, on_done=self.top.destroy)).pack(side="left", padx=6)
         self.table.bind("<<TreeviewSelect>>", lambda _e: self.connect.state(["!disabled"] if self.eligible_selection() else ["disabled"]))
         self.scan()
 
@@ -325,7 +328,7 @@ class DetectDialog:
             self.table.selection_set(eligible)
         self.note.configure(text=f"{len(found)} terminal{'s' if len(found) != 1 else ''} found, {len(eligible)} ready to connect. "
                                  "One terminal is signed in to one account at a time: to add another account, sign it in to another MT5 terminal "
-                                 "(Set up another MT5 terminal…), then scan again." if found else
+                                 "(Set up another MT5 terminal… guides you), then connect it." if found else
                             "No MetaTrader 5 found. Install MT5 from your broker or MetaQuotes, sign in, then scan again.")
 
     def eligible_selection(self) -> list[Detected]:
@@ -401,33 +404,149 @@ class AuthorizeDialog:
             self.top.after(2500, self.top.destroy)
 
 
-class SetupGuide:
-    """A second account needs its own terminal. The safe, official way: install MT5 again into another folder. Nothing is copied from the
-    existing terminal (no profiles, configuration or saved logins), and nothing is changed in it."""
+class SetupWizard:
+    """Guided setup of another, isolated MT5 terminal (terminals.py): 1. create a portable copy of an installation's program files under the
+    connector's folder, 2. start it, the owner signs in to the other account in MT5 itself, 3. wait for that account and connect it.
+    Nothing is copied from any terminal's data, nothing in an existing terminal is changed, and no password is ever asked."""
 
-    def __init__(self, parent: tk.Misc):
-        top = tk.Toplevel(parent)
+    def __init__(self, app: App, parent: tk.Misc, on_done=None):
+        self.app, self.on_done = app, on_done
+        self.exe: str | None = None
+        self.found: Detected | None = None
+        self.watching = False
+        top = self.top = tk.Toplevel(parent)
         top.title("Set up another MT5 terminal")
-        top.geometry("640x400")
+        top.geometry("700x520")
         top.configure(bg=BG)
         frame = ttk.Frame(top, padding=20)
         frame.pack(fill="both", expand=True)
         ttk.Label(frame, text="Set up another MT5 terminal", style="Title.TLabel").pack(anchor="w")
-        steps = (
-            "1. Download the MT5 installer from your broker or prop firm (or MetaQuotes).",
-            "2. In the installer choose Settings and pick a NEW installation folder, for example "
-            "C:\\Program Files\\MetaTrader 5 - Account 2. Never install over an existing terminal.",
-            "3. Start the new terminal and sign in to the other account yourself (File › Login to Trade Account). "
-            "TradeAxis Connector never asks for or reads that password.",
-            "4. Come back here and choose Scan again. The new terminal and its account appear; select it and connect.",
-            "Each terminal keeps its own account signed in, so all of them synchronize at the same time, open trades included.",
-        )
-        for step in steps:
-            ttk.Label(frame, text=step, wraplength=580, justify="left").pack(anchor="w", pady=3)
+        ttk.Label(frame, style="Muted.TLabel", wraplength=640, justify="left", text=(
+            "One MT5 terminal is signed in to one account at a time. For another account, TradeAxis Connector makes a separate terminal: "
+            "a copy of MT5's program files only (never logins, settings or charts), started in portable mode so its data stays in its own "
+            "folder. Your existing terminals are not changed.")).pack(anchor="w", pady=(4, 10))
+
+        step1 = ttk.LabelFrame(frame, text="1. Create the terminal", padding=10)
+        step1.pack(fill="x")
+        self.sources = [t for t in terminals() if not is_managed(t.path)] or terminals()
+        ttk.Label(step1, text="Copy MT5 from").grid(row=0, column=0, sticky="w")
+        self.source = ttk.Combobox(step1, state="readonly", width=60, values=[f"{t.name}  ({os.path.dirname(t.path)})" for t in self.sources])
+        if self.sources:
+            self.source.current(0)
+        self.source.grid(row=0, column=1, sticky="we", padx=6, pady=2)
+        ttk.Label(step1, text="Name").grid(row=1, column=0, sticky="w")
+        self.name = tk.StringVar(value=self.free_name())
+        ttk.Entry(step1, textvariable=self.name, width=30).grid(row=1, column=1, sticky="w", padx=6, pady=2)
+        self.create_button = ttk.Button(step1, text="Create terminal", style="Accent.TButton", command=self.create)
+        self.create_button.grid(row=2, column=1, sticky="w", padx=6, pady=(6, 0))
+        self.step1_note = ttk.Label(step1, style="Muted.TLabel", wraplength=600, justify="left",
+                                    text="" if self.sources else "No MT5 installation found. Install MT5 from your broker first (link below).")
+        self.step1_note.grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
+
+        step2 = ttk.LabelFrame(frame, text="2. Sign in to the other account in MT5", padding=10)
+        step2.pack(fill="x", pady=(10, 0))
+        ttk.Label(step2, wraplength=640, justify="left", text=(
+            "In the new MT5 window choose File > Login to Trade Account, enter the account's login and password and pick its server "
+            "(type the broker's name if it is not listed). TradeAxis Connector never asks for or sees that password.")).pack(anchor="w")
+        self.start_button = ttk.Button(step2, text="Start the new terminal", command=self.start, state="disabled")
+        self.start_button.pack(anchor="w", pady=(6, 0))
+
+        step3 = ttk.LabelFrame(frame, text="3. Connect it", padding=10)
+        step3.pack(fill="x", pady=(10, 0))
+        self.state = ttk.Label(step3, wraplength=640, justify="left", text="Waiting for steps 1 and 2.")
+        self.state.pack(anchor="w")
+        self.connect_button = ttk.Button(step3, text="Connect this account", style="Accent.TButton", command=self.connect, state="disabled")
+        self.connect_button.pack(anchor="w", pady=(6, 0))
+
         bar = ttk.Frame(frame)
         bar.pack(fill="x", side="bottom")
-        ttk.Button(bar, text="Open the MT5 download page", command=lambda: webbrowser.open(MT5_DOWNLOAD)).pack(side="left")
-        ttk.Button(bar, text="Close", command=top.destroy).pack(side="right")
+        ttk.Button(bar, text="Use the broker's installer instead", command=lambda: webbrowser.open(MT5_DOWNLOAD)).pack(side="left")
+        ttk.Button(bar, text="Close", command=self.close).pack(side="right")
+        top.protocol("WM_DELETE_WINDOW", self.close)
+
+    @staticmethod
+    def free_name() -> str:
+        n = 2
+        while target_of(f"Account {n}").exists():
+            n += 1
+        return f"Account {n}"
+
+    def close(self) -> None:
+        self.watching = False
+        self.top.destroy()
+
+    def create(self) -> None:
+        if not self.sources:
+            return
+        source = self.sources[self.source.current()].path
+        name = self.name.get()
+        self.create_button.state(["disabled"])
+
+        def work():
+            try:
+                exe = create(source, name, lambda done, total: self.top.after(0, lambda: self.step1_note.configure(
+                    text=f"Copying MT5 program files… {done * 100 // max(total, 1)}%")))
+                links = create_shortcuts(exe, name)
+                self.top.after(0, lambda: self.created(exe, links))
+            except (SetupError, OSError) as error:
+                message = str(error) if isinstance(error, SetupError) else f"Could not create the terminal ({type(error).__name__}: {error})."
+                self.top.after(0, lambda: (self.step1_note.configure(text=message), self.create_button.state(["!disabled"])))
+        threading.Thread(target=work, daemon=True).start()
+
+    def created(self, exe: str, links: list[str]) -> None:
+        if not self.top.winfo_exists():
+            return
+        self.exe = exe
+        where = " Shortcuts were added to the Start menu and the desktop; always open it with them." if links else ""
+        self.step1_note.configure(text=f"Created in {os.path.dirname(exe)}.{where}")
+        self.start_button.state(["!disabled"])
+        self.start()
+
+    def start(self) -> None:
+        if not self.exe:
+            return
+        try:
+            launch(self.exe)
+        except (SetupError, OSError) as error:
+            self.state.configure(text=f"Could not start it: {error}")
+            return
+        self.state.configure(text="MT5 is starting. Sign in to the other account in the new window; this page notices it by itself.")
+        if not self.watching:
+            self.watching = True
+            self.top.after(5000, self.watch)
+
+    def watch(self) -> None:
+        if not self.watching or not self.top.winfo_exists():
+            return
+
+        def work():
+            found = [d for d in self.app.supervisor.detect(timeout=30) if same_path(d.terminal.path) == same_path(self.exe or "")]
+            self.top.after(0, lambda: self.seen(found[0] if found else None))
+        threading.Thread(target=work, daemon=True).start()
+
+    def seen(self, item: Detected | None) -> None:
+        if not self.watching or not self.top.winfo_exists():
+            return
+        if item and item.identity and not item.connected_key:
+            self.found, self.watching = item, False
+            ident = item.identity
+            self.state.configure(text=f"Signed in: login {mask(ident['login'])} on {ident['server']} ({ident.get('currency', '')}). "
+                                      "Connect it and approve it in your browser.")
+            self.connect_button.state(["!disabled"])
+            return
+        if item and item.connected_key:
+            self.state.configure(text="This account is already connected in TradeAxis Connector. Sign this terminal in to another account.")
+        elif item and item.error:
+            self.state.configure(text=f"Waiting: {item.error}")
+        self.top.after(5000, self.watch)
+
+    def connect(self) -> None:
+        if not self.found:
+            return
+        self.close()
+        if self.on_done:
+            self.on_done()
+        AuthorizeDialog(self.app, Authorization(self.app.settings, [self.found]))
 
 
 class SettingsDialog:

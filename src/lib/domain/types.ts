@@ -14,6 +14,8 @@ export interface AccountConnectionState {
   lastSuccessAt: string | null;
   /** P2J: state derived on the server from the connector's real messages (src/lib/connector/state.ts). */
   sync?: AccountSync;
+  /** P2J: the broker server time zone the owner confirmed when approving a connector; null before any approval. */
+  brokerTimezone?: string | null;
 }
 
 export interface Account {

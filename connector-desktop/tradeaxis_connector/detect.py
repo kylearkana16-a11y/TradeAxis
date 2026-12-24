@@ -2,6 +2,8 @@
 
 * Running terminals: terminal64.exe processes and their executable paths (Windows process list; read-only).
 * Installed terminals: every %APPDATA%\\MetaQuotes\\Terminal\\<id>\\origin.txt names the installation folder of that data folder.
+* Terminals created by the guided setup (terminals.py): portable copies under %LOCALAPPDATA%\\TradeAxis Connector\\Terminals, which keep
+  their data in their own folder and so have no origin.txt.
 
 Only the executable path and the folder name are read. Configuration, account and credential files (config\\*.ini, *.dat, accounts) are
 never opened. Which account a running terminal is signed in to is asked from the terminal itself (worker.probe), never read from disk.
@@ -88,7 +90,9 @@ def installed_paths(appdata: str | None = None) -> list[str]:
 def terminals(appdata: str | None = None, running: list[str] | None = None) -> list[Terminal]:
     live = {os.path.normcase(os.path.abspath(p)) for p in (running if running is not None else running_paths())}
     seen: dict[str, Terminal] = {}
-    for path in [*(running if running is not None else running_paths()), *installed_paths(appdata)]:
+    from .terminals import managed_paths
+
+    for path in [*(running if running is not None else running_paths()), *installed_paths(appdata), *managed_paths()]:
         key = os.path.normcase(os.path.abspath(path))
         if key not in seen:
             seen[key] = Terminal(path=path, name=Path(path).parent.name, running=key in live)
