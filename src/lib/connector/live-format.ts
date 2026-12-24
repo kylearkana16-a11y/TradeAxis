@@ -55,4 +55,8 @@ const SECOND = new Intl.DateTimeFormat("en-US", {
   timeZone: "Asia/Manila", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
 });
 /** A synchronization time to the second, in the reporting zone (Asia/Manila), as the other sync times. Seconds matter: prices move. */
-export const syncSecond = (iso: string | null) => (iso ? `${SECOND.format(new Date(iso))} (Manila)` : "never");
+export function syncSecond(iso: string | null): string {
+  if (!iso) return "never";
+  const at = new Date(iso);
+  return Number.isNaN(at.getTime()) ? iso : `${SECOND.format(at)} (Manila)`;
+}

@@ -193,7 +193,7 @@ test("the synchronized trade reaches Journal; Account Details shows Connected, M
 const LIVE_SHOTS = "artifacts/acceptance/p2j-r-live-mt5";
 const livePosition = (o: Record<string, unknown>): Record<string, unknown> => ({ sl: null, tp: null, swap: "0.00", ...o });
 const livePositions = (moved: boolean) => [
-  livePosition({ ticket: "71009", symbol: "NZDCAD", type: "sell", volume: "0.50", priceOpen: "0.80500", time: "2026.12.20 08:00:00", priceCurrent: moved ? "0.80430" : "0.80470", sl: "0.80700", profit: moved ? "25.00" : "15.00" }),
+  livePosition({ ticket: "71009", symbol: "NZDCAD", type: "sell", volume: "0.50", priceOpen: "0.80500", time: "2026.12.20 08:00:00", priceCurrent: moved ? "0.80433" : "0.80471", sl: "0.80700", profit: moved ? "25.00" : "15.00" }),
   livePosition({ ticket: "71010", symbol: "XAUUSD", type: "buy", volume: "0.10", priceOpen: "2650.50", time: "2026.12.20 08:05:00", priceCurrent: moved ? "2648.20" : "2649.10", sl: "2640.00", tp: "2680.00", profit: moved ? "-23.00" : "-14.00", swap: "-1.20" }),
   livePosition({ ticket: "71011", symbol: "USDJPY", type: "sell", volume: "1.25", priceOpen: "156.420", time: "2026.12.20 08:10:00", priceCurrent: "156.420", profit: "0.00" }),
   livePosition({ ticket: "71012", symbol: "EURUSD", type: "buy", volume: "2.00", priceOpen: "1.04210", time: "2026.12.20 08:15:00", priceCurrent: moved ? "1.04105" : "1.04150", sl: "1.04000", profit: moved ? "-210.00" : "-120.00" }),
@@ -298,7 +298,7 @@ test("P2J-R live MT5 data: below the calendar, margin cards, tabs with counts, p
   const row = (ticket: string) => rows.filter({ hasText: ticket });
   await expect(row("71012").locator("td")).toHaveText(["71012", "EURUSD", "Buy", "2.00", "1.04210", "1.04105", "1.04000", "—", `${MINUS}$210.00`]);
   await expect(row("71010").locator("td")).toHaveText(["71010", "XAUUSD", "Buy", "0.10", "2,650.50", "2,648.20", "2,640.00", "2,680.00", `${MINUS}$23.00`]);
-  await expect(row("71009").locator("td")).toHaveText(["71009", "NZDCAD", "Sell", "0.50", "0.80500", "0.80430", "0.80700", "—", "+$25.00"]);
+  await expect(row("71009").locator("td")).toHaveText(["71009", "NZDCAD", "Sell", "0.50", "0.80500", "0.80433", "0.80700", "—", "+$25.00"]);
   await expect(row("71009").locator("td").last()).toHaveClass(/positive/);
   await expect(row("71012").locator("td").last()).toHaveClass(/negative/);
   await expect(row("71011").locator("td").last()).toHaveText("$0.00");
@@ -357,7 +357,7 @@ test("P2J-R live MT5 data: a new synchronization refreshes the open page without
     }).observe({ type: "layout-shift", buffered: false });
   });
   const top = await live.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
-  const moved = livePositions(true).map((p) => (p.ticket === "71009" ? { ...p, priceCurrent: "0.80410", profit: "30.00" } : p));
+  const moved = livePositions(true).map((p) => (p.ticket === "71009" ? { ...p, priceCurrent: "0.80417", profit: "30.00" } : p));
   expect((await sync({ account: liveAccountMoved, positions: moved, orders: liveOrders, deals: liveDeals })).status()).toBe(200);
   // No reload: the page's own timer picks up the new synchronization.
   await expect(live.getByTestId("positions-total")).toHaveText(`${MINUS}$203.00`, { timeout: 45_000 });

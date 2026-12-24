@@ -137,7 +137,7 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
           label="Floating P&L"
           value={current(data.floating, true)}
           hint="Open positions' profit as the broker reported it"
-          context={data.floating === null ? "Not reported by the broker" : account.observedAt ? `Reported ${syncSecond(account.observedAt)}` : "Reported by the broker"}
+          context={data.floating === null ? "Not reported by the broker" : PERSONAL && account.observedAt ? `Reported ${syncSecond(account.observedAt)}` : "Reported by the broker"}
           tone={toneOf(data.floating)}
         />
         <Metric label="Realized net P&L" value={formatUsd(data.stats.net, true)} hint="Selected period · net costs" context="Selected period, after costs" tone={toneOf(data.stats.net)} />

@@ -37,5 +37,6 @@ describe("P2J-R live MT5 data formatting", () => {
   test("synchronization times are shown to the second in the reporting zone", () => {
     expect(syncSecond("2026-12-24T15:33:09.466Z")).toBe("Dec 24, 23:33:09 (Manila)");
     expect(syncSecond(null)).toBe("never");
+    expect(syncSecond("not a time")).toBe("not a time");
   });
 });
