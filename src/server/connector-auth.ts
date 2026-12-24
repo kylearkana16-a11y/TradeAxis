@@ -18,6 +18,15 @@ export function newPairingCode(): string {
 
 export const newDeviceToken = () => `tax1_${randomBytes(32).toString("base64url")}`;
 
+/**
+ * P2J-R desktop authorization. The browser approval stores, per approved account, only this hash of the challenge (SHA-256 of the
+ * connector's secret verifier) and that account's exact MT5 identity. The connector claims it by presenting the verifier itself, from the
+ * same terminal identity: a different login, server or currency, the challenge alone, or a second use finds nothing.
+ */
+export const challengeOf = (verifier: string) => sha256(verifier);
+export const desktopClaimHash = (challenge: string, login: string, serverKey: string, currency: string) =>
+  sha256(`desktop:v1:${challenge}:${login}:${serverKey}:${currency}`);
+
 /** "Bearer <token>" with the exact token shape, or null. */
 export function bearerToken(header: string | null): string | null {
   const match = /^Bearer (tax1_[A-Za-z0-9_-]{43})$/.exec(header ?? "");
@@ -43,6 +52,8 @@ export const RATE = {
   pair: { limit: 10, windowMs: 10 * 60_000 },
   /** Messages per device token: the connector needs about 2 a minute, plus history pages during a backfill. */
   sync: { limit: 120, windowMs: 60_000 },
+  /** Desktop claims per client address: the connector asks every 3 seconds, for all its terminals in one message, for 10 minutes at most. */
+  claim: { limit: 300, windowMs: 10 * 60_000 },
   /** Failed device-token presentations per client address. */
   denied: { limit: 30, windowMs: 10 * 60_000 },
 } as const;

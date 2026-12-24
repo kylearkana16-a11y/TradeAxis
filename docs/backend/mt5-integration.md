@@ -208,6 +208,14 @@ upload stays. Owner decision needed before a capture upload endpoint is designed
 the backfill start are complete only if their opening deals are still in MT5's history. Risk is N/A for opening orders without SL, and for
 old deals in another profit currency. Rate limits are in-memory (one local server process).
 
+### P2J-R: desktop connector (2026-12-24, primary method)
+
+The TradeAxis Connector for Windows replaces the EA as the recommended method; the EA and the native report import stay as fallbacks.
+It reads running, signed-in terminals through the official `MetaTrader5` Python package (which can trade: TradeAxis blocks those
+functions) and posts the same P2J messages to `/api/connector/v1/sync`, one worker process and one device token per terminal/account.
+Entry SL/TP come from the opening order (`history_orders_get`); the broker offset comes from the freshest tick and may be N/A (`offsetMinutes:
+null`). Details: `desktop-connector.md`.
+
 ## Owner automation requirements
 
 Recorded 2026-12-23 as permanent requirements for P2H, P2I and P2J (summary in `CLAUDE.md`). They extend Stage A and Stage B above.

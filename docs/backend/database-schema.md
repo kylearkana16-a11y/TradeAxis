@@ -107,7 +107,11 @@ Exchange rates (P2G-R, migration `20261224000000_multi_currency`):
   the foreign key restricts).
 - The migration adds columns with constant defaults and one empty table: no backfill, no rewrite of trades or ledger entries.
 
-### MT5 synchronization (P2J, migration `20261224200000_mt5_automatic_sync`, not applied yet)
+### MT5 synchronization (P2J, migration `20261224200000_mt5_automatic_sync`, applied 2026-12-24)
+
+P2J-R (desktop connector) adds no migration: a browser authorization stores a `connector_devices` row in status `pairing` with the
+account, MT5 login/server/currency and `approved_at` already set (allowed by the existing CHECK), and the claim moves it straight to
+`active`. `pairing_code_hash` holds the desktop claim hash.
 
 | Table / column | Purpose |
 | --- | --- |

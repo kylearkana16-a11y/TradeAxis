@@ -29,8 +29,11 @@ export interface TerminalState {
   build: number;
   /** TERMINAL_CONNECTED: the terminal's own link to the broker. */
   connected: boolean;
-  /** TimeTradeServer() − TimeGMT() in minutes, observed now. Evidence for the broker zone, never applied to old deals. */
-  offsetMinutes: number;
+  /**
+   * TimeTradeServer() − TimeGMT() in minutes, observed now. Evidence for the broker zone, never applied to old deals. Null when the connector
+   * could not observe it (the desktop connector reads it from a fresh tick, so a closed market leaves it unknown); never guessed.
+   */
+  offsetMinutes: number | null;
 }
 
 /** MT5's account figures, exact text, account currency. `profit` is ACCOUNT_PROFIT (floating P&L as MT5 reports it). */
@@ -185,7 +188,9 @@ function identity(v: unknown): Identity {
 function terminal(v: unknown): TerminalState {
   if (!isObject(v)) throw new Invalid("The terminal state is missing.");
   const build = need(Number.isInteger(v.build) && (v.build as number) > 0 && (v.build as number) < 100_000 ? (v.build as number) : null, "Terminal build is invalid.");
-  const offset = need(Number.isInteger(v.offsetMinutes) && Math.abs(v.offsetMinutes as number) <= 14 * 60 ? (v.offsetMinutes as number) : null, "Server time offset is invalid.");
+  const known = Number.isInteger(v.offsetMinutes) && Math.abs(v.offsetMinutes as number) <= 14 * 60;
+  if (!known && v.offsetMinutes !== null) throw new Invalid("Server time offset is invalid.");
+  const offset = known ? (v.offsetMinutes as number) : null;
   return { build, connected: need(typeof v.connected === "boolean" ? v.connected : null, "Terminal connection state is missing."), offsetMinutes: offset };
 }
 
@@ -320,6 +325,98 @@ export function parsePairRequest(body: unknown): PairRequest | Fail {
   }
 }
 
+/* ---------------- P2J-R: the desktop connector's browser authorization ---------------- */
+
+/**
+ * The TradeAxis Connector (Windows app) authorizes through the browser, like a device sign-in: it keeps a random verifier, opens TradeAxis
+ * with the verifier's SHA-256 (the challenge) and the MT5 accounts it detected, and the signed-in owner approves them there. The connector
+ * then claims a device token per approved account with the verifier. Nothing is copied by hand, and the challenge alone claims nothing.
+ */
+export const DESKTOP = {
+  /** An approval waits this long for the connector to claim it, then expires unused. */
+  claimMinutes: 10,
+  /** Accounts in one authorization (one connector, several MT5 terminals). */
+  maxAccounts: 20,
+  /** A device token unused this long stops working (sliding: every accepted message renews it). */
+  idleDays: 90,
+} as const;
+
+/** A detected terminal account as the connector reports it in the authorization link. Untrusted: shown for review, verified at claim. */
+export interface DetectedAccount {
+  identity: Identity;
+  offsetMinutes: number | null;
+  /** The terminal's own name (for example "ACG Markets MT5"), only for the owner's review. */
+  terminal: string;
+}
+
+export interface DesktopClaim {
+  v: 1;
+  verifier: string;
+  terminals: { identity: Identity; terminal: TerminalState }[];
+}
+
+export const VERIFIER = /^tav1_[A-Za-z0-9_-]{43}$/;
+export const CHALLENGE = /^[0-9a-f]{64}$/;
+
+/** The short code both the connector and the browser show, so the owner approves only the request their own PC made. */
+export const matchCode = (challenge: string) => `${challenge.slice(0, 4)}-${challenge.slice(4, 8)}`.toUpperCase();
+
+function base64UrlText(value: string): string | null {
+  if (!/^[A-Za-z0-9_-]{1,8000}$/.test(value)) return null;
+  try {
+    const binary = atob(value.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((value.length + 3) % 4));
+    return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(binary, (c) => c.charCodeAt(0)));
+  } catch {
+    return null;
+  }
+}
+
+/** The accounts in an authorization link (`a` = base64url JSON), validated like a sync message, or the first problem. */
+export function parseDetected(encoded: string): DetectedAccount[] | Fail {
+  try {
+    const json = need(base64UrlText(encoded), "The link from the connector is damaged. Start again in TradeAxis Connector.");
+    let raw: unknown;
+    try {
+      raw = JSON.parse(json);
+    } catch {
+      throw new Invalid("The link from the connector is damaged. Start again in TradeAxis Connector.");
+    }
+    const items = list(raw, DESKTOP.maxAccounts, "accounts", (item, i) => {
+      if (!isObject(item)) throw new Invalid(`Account ${i + 1} is invalid.`);
+      const offset = item.offsetMinutes;
+      if (offset !== null && !(Number.isInteger(offset) && Math.abs(offset as number) <= 14 * 60)) throw new Invalid("Server time offset is invalid.");
+      return { identity: identity(item.identity), offsetMinutes: offset as number | null, terminal: (text(item.terminal, 100) ?? "").trim() };
+    });
+    if (!items.length) throw new Invalid("The connector found no signed-in MT5 account to connect.");
+    const seen = new Set<string>();
+    for (const item of items) {
+      const key = `${item.identity.login}|${serverKeyOf(item.identity.server)}`;
+      if (seen.has(key)) throw new Invalid(`MT5 login ${item.identity.login} is listed twice.`);
+      seen.add(key);
+    }
+    return items;
+  } catch (error) {
+    if (error instanceof Invalid) return { error: error.message };
+    throw error;
+  }
+}
+
+export function parseDesktopClaim(body: unknown): DesktopClaim | Fail {
+  try {
+    if (!isObject(body) || body.v !== PROTOCOL_VERSION) return { error: "Unsupported connector version. Update the TradeAxis connector." };
+    const verifier = pattern(body.verifier, VERIFIER, "The authorization request is invalid. Start again in TradeAxis Connector.");
+    const terminals = list(body.terminals, DESKTOP.maxAccounts, "terminals", (item, i) => {
+      if (!isObject(item)) throw new Invalid(`Terminal ${i + 1} is invalid.`);
+      return { identity: identity(item.identity), terminal: terminal(item.terminal) };
+    });
+    if (!terminals.length) throw new Invalid("No terminal to authorize.");
+    return { v: 1, verifier, terminals };
+  } catch (error) {
+    if (error instanceof Invalid) return { error: error.message };
+    throw error;
+  }
+}
+
 /** Upper case without spaces or dashes; null unless it has the exact length and alphabet. */
 export function normalizeCode(raw: string): string | null {
   const code = raw.toUpperCase().replace(/[\s-]/g, "");
@@ -360,7 +457,8 @@ export function toTradeDealRow(d: SyncDeal, zone: string, line: number): TradeDe
 }
 
 /** The broker zone suggested by the observed server offset: UTC, or New York close (+7, the common MT5 server time), else none. */
-export function suggestZone(offsetMinutes: number, now = Date.now()): string | null {
+export function suggestZone(offsetMinutes: number | null, now = Date.now()): string | null {
+  if (offsetMinutes === null) return null;
   if (offsetMinutes === 0) return "UTC";
   const ny = brokerInstant(mt5Wall(now + offsetMinutes * 60_000), "MT5/NewYork+7");
   return typeof ny === "number" && Math.abs(ny - now) < 120_000 ? "MT5/NewYork+7" : null;

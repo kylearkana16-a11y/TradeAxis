@@ -205,6 +205,8 @@ describe("P2J synchronization", () => {
     const snapshots = await count("SELECT count(*) n FROM app.account_snapshots WHERE account_id = $1", [a.id]);
     await send(da, { positions: [position], orders: [order], account: { ...account, profit: "98.00" } });
     expect(await count("SELECT count(*) n FROM app.account_snapshots WHERE account_id = $1", [a.id])).toBe(snapshots);
+    // P2J-R: a floating-only change is stored at most every 30 seconds; the last snapshot is made older than that.
+    await admin.query("UPDATE app.account_snapshots SET observed_at = observed_at - interval '31 seconds' WHERE account_id = $1", [a.id]);
     await send(da, { positions: [], orders: [] });
     expect(await connector.liveAccount(viewer, a.id)).toMatchObject({ positions: [], orders: [] });
     // The account page reads MT5's own profit, never equity minus balance.

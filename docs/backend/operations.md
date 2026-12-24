@@ -153,3 +153,13 @@ never copy it anywhere shared. Connect with `PGSSLMODE=verify-full` and `PGSSLRO
 - Composite foreign keys and row level security stop any link or query between it and a personal workspace.
 - Cleanup on the official project removes records of one named test workspace, after listing them. No cleanup selects by date, name or age.
 - Demo fixtures are never inserted. No CI job knows an address or password of the official project.
+
+## Desktop connector (P2J-R)
+
+- Build: `powershell -ExecutionPolicy Bypass -File connector-desktop\build\build.ps1` (tests, PyInstaller, Inno Setup) → copies
+  `TradeAxisConnectorSetup.exe` and `.sha256` to `public/connector/` (git-ignored; rebuild after each connector change). Never commit it.
+- Data on the user's PC: `%LOCALAPPDATA%\TradeAxis Connector` (settings, DPAPI-protected tokens, cursors, `logs\`, secrets redacted).
+  Override for tests: `TRADEAXIS_CONNECTOR_HOME`.
+- Revoke a lost PC: Accounts → Disconnect/Revoke for each account it reported. Server audit: `connector.desktop_approved`,
+  `connector.desktop_claimed`, `connector.desktop_refused`, `connector.revoked_by_device`, `connector.expired`.
+- Details and troubleshooting: `desktop-connector.md`.

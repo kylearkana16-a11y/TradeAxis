@@ -71,3 +71,10 @@ TradeAxis launches as a **public multi-user application on Vercel**.
   a paid plan.
 - **MT5 sync host:** a long-running read-only connector can't run inside Vercel's serverless functions. P2J decides where it runs, and P2L
   deploys it.
+
+## Desktop connector distribution (P2J-R, for P2K/P2L)
+
+The installer is built locally and served from `public/connector/` (git-ignored), so a Vercel deployment would not contain it. Before
+public use: decide where the installer is hosted (for example a GitHub release asset or a build step), set the connector's default server
+address to the production `https://` URL, and decide on code signing (an Authenticode certificate is a paid purchase that needs owner
+approval; unsigned installers show a SmartScreen warning) and on an authenticated update channel. Nothing here is deployed in P2J-R.

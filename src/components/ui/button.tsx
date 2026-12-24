@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { useNavigate } from "@/state/navigation";
 
 /** shadcn/ui Button. The `btn` class keeps the sidebar, menu and viewer rules that place buttons. */
-const buttonVariants = cva(
+export const buttonVariants = cva(
   "btn rounded-md font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&_svg]:shrink-0",
   {
     variants: {

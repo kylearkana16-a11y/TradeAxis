@@ -832,7 +832,35 @@ ACG Free Trial 50K demo (`mt5-connector-guide.md`); approve with the broker zone
 trades are not duplicated, open positions and floating P&L match MT5, last sync time is real; close MT5 → Offline within 3 minutes;
 Disconnect works. TradeAxis places no trades.
 
+## P2J-R: TradeAxis Connector for Windows and multi-terminal sync, 2026-12-24
+
+**Authorized** 2026-12-24 (owner approves the standalone desktop connector as the primary MT5 method; EA kept as fallback). Branch
+`feat/p2j-r-desktop-multi-terminal-connector`. Guide, architecture, security, resources and limitations: `desktop-connector.md`.
+
+**Built.** `connector-desktop/` (Python 3.12, official `MetaTrader5` package, tkinter + tray, PyInstaller + Inno Setup installer, unsigned,
+per-user, optional start with Windows unticked). Detection of running terminals and their signed-in account; browser authorization page
+`/connector/authorize` with match code, per-account match/zone review, Select all eligible; single-use claim
+`/api/connector/v1/desktop/claim`; self-revoke `/api/connector/v1/revoke`; one worker process per terminal with independent
+cursor, sequence, heartbeat, retry and status; read-only allow-list over the MT5 API; DPAPI token storage; 90-day idle token expiry;
+floating-only snapshots at most every 30 s; sign-in returns to the authorization page (`next`, allow-listed). Connect MT5 panel shows
+Download / Open TradeAxis Connector first and the EA under a "Fallback" disclosure. No migration: the P2J tables and states are reused.
+
+**Tests.** Unit 396 (40 files), DB 268 (15 files; new `tests/db/desktop-connector.test.ts` 11), connector pytest 19, signed-in CI spec
+`tests/auth/workspace-zzzzzzzz-desktop-connector.spec.ts`. Full DB suite on this PC: 2 unrelated tests (ledger, workspace) time out
+under load on some runs and pass alone.
+
+**Real MT5 (Claude, owner's ACG Free Trial 50K demo, disposable local database, no trade placed):** detection, authorization, claim,
+backfill of 76 deals into 37 trades in 1.37 s, exact reconciliation with MT5 (net -119.73, balance 49,880.27), import of the owner's
+`ReportHistory` after sync = 36 duplicates and no change, journal note kept, an SL exit recorded with its broker reason, offline after
+closing MT5 and reconnect, disconnect → token refused, installer install/uninstall clean. Measurements: `desktop-connector.md`.
+Not verified with real terminals: 2+ accounts at once (synthetic terminals only).
+
+**Owner checklist:** run the installer from Accounts → Connect MT5; Add MT5 account → Connect selected → Authorize in the browser (check
+the match code); confirm the ACG account matches and no imported trade is duplicated; balance, equity, open positions and floating P&L
+match MT5; a closed trade appears in Journal; a journal edit survives Sync now and a connector restart; close MT5 → Offline, reopen →
+Connected; Disconnect and Settings → Disconnect this PC… revoke. Then, if available, two terminals at once.
+
 ## Exact next task
 
-P2J owner decisions: approve the P2J migration for the official project (then apply, verify per `operations.md`, merge PR #41, rebuild the
-local app) and run the real-terminal checks. P2J stays "ready for owner verification" until owner acceptance. P2K is not started.
+P2J-R owner verification (checklist above), then real multi-terminal acceptance when the owner supplies a second terminal.
+P2J stays "ready for owner verification" until owner acceptance. P2J-R1 (screenshot upload) and P2K are not started.

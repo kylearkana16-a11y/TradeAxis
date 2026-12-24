@@ -2,7 +2,7 @@
 
 import type { AuthError } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
-import { cleanCode, passwordError } from "@/lib/auth";
+import { cleanCode, passwordError, safeReturn } from "@/lib/auth";
 import { serverAuthClient } from "@/server/auth-client";
 import { readServerEnv } from "@/server/env";
 import { verifiedViewer } from "@/server/session";
@@ -42,7 +42,7 @@ export async function signIn(_: AuthState, form: FormData): Promise<AuthState> {
     await client.auth.signOut({ scope: "local" });
     return { error: "The email address or password is incorrect." };
   }
-  redirect("/");
+  redirect(safeReturn(form.get("next")) ?? "/");
 }
 
 export async function sendCode(_: AuthState, form: FormData): Promise<AuthState> {

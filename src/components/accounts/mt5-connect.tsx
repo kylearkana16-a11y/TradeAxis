@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Badge, Notice, PanelHead } from "@/components/common/primitives";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -19,8 +19,13 @@ import { putSaved, putSavedTrades } from "@/state/workspace-store";
 
 /** Polls only while the panel is open, every 5 seconds, for at most 10 minutes (the life of a pairing code). */
 const POLL_MS = 5_000;
+/** Remembered in this browser after an authorization, so Connect MT5 offers "Open TradeAxis Connector" instead of another download. */
+export const INSTALLED_KEY = "tradeaxis.connector.installed";
+/** The Windows installer (built from connector-desktop/, see docs/backend/desktop-connector.md) and the link it registers to open the app. */
+export const INSTALLER_URL = "/connector/TradeAxisConnectorSetup.exe";
+export const OPEN_URL = "tradeaxis-connector://open";
 const POLL_FOR_MS = 10 * 60_000;
-const ZONES = [
+export const ZONES = [
   { value: "", label: "Select the broker server time zone" },
   { value: NY_CLOSE_ZONE, label: "New York close (UTC+2 winter, UTC+3 US summer)" },
   { value: "UTC", label: "UTC" },
@@ -51,6 +56,7 @@ export function Mt5ConnectPanel({ onClose, account }: { onClose: () => void; acc
   const [code, setCode] = useState<{ code: string; expiresAt: string } | null>(null);
   const [message, setMessage] = useState({ error: false, text: "" });
   const [busy, setBusy] = useState(false);
+  const [installed, setInstalled] = useState(false);
   const origin = typeof window === "undefined" ? "" : window.location.origin;
 
   const load = useCallback(async () => {
@@ -60,7 +66,14 @@ export function Mt5ConnectPanel({ onClose, account }: { onClose: () => void; acc
   }, []);
 
   useEffect(() => {
-    const first = setTimeout(load, 0);
+    const first = setTimeout(() => {
+      void load();
+      try {
+        setInstalled(localStorage.getItem(INSTALLED_KEY) === "1");
+      } catch {
+        /* storage unavailable: offer the download */
+      }
+    }, 0);
     const started = Date.now();
     const timer = setInterval(() => {
       if (Date.now() - started > POLL_FOR_MS) clearInterval(timer);
@@ -95,26 +108,50 @@ export function Mt5ConnectPanel({ onClose, account }: { onClose: () => void; acc
           this saved account. No new account is created.
         </p>
       )}
-      <ol className="mt5-steps">
-        <li>
-          <b>Install the connector.</b>{" "}
-          <a href="/connector/TradeAxisConnector.mq5" download>Download TradeAxisConnector.mq5</a>. In MT5: File → Open Data Folder → MQL5 → Experts,
-          copy the file there, open it in MetaEditor and press Compile (F7). In Tools → Options → Expert Advisors, tick “Allow WebRequest for
-          listed URL” and add <code>{origin}</code>. Algo Trading can stay off: the connector never trades.
-        </li>
-        <li>
-          <b>Pair it.</b> Attach the connector to any chart of the account, set <i>ServerUrl</i> to <code>{origin}</code> and paste this code in{" "}
-          <i>PairingCode</i>.{" "}
-          {code ? (
-            <span>
-              Code <code className="pairing-code" data-testid="pairing-code">{code.code}</code>, valid until {syncTime(code.expiresAt)}, single use.
-            </span>
+      <div className="desktop-connector" data-testid="desktop-connector">
+        <h4>TradeAxis Connector for Windows (recommended)</h4>
+        <ol className="mt5-steps">
+          <li><b>{installed ? "Open TradeAxis Connector." : "Download and install TradeAxis Connector."}</b> No Python, no settings and nothing to add to a chart.</li>
+          <li><b>It finds your MT5 terminals</b> and the account each one is signed in to, and opens this site to authorize them.</li>
+          <li><b>Approve the accounts here.</b> Synchronization starts at once and keeps running while MT5 and the connector are open.</li>
+        </ol>
+        <div className="financial-actions">
+          {installed ? (
+            <>
+              <a className={buttonVariants({ variant: "primary" })} href={OPEN_URL}>Open TradeAxis Connector</a>
+              <a className="conn-detail" href={INSTALLER_URL} download>Download again</a>
+            </>
           ) : (
-            <Button size="small" variant="primary" disabled={busy} onClick={newCode}>Create pairing code</Button>
+            <>
+              <a className={buttonVariants({ variant: "primary" })} href={INSTALLER_URL} download>Download TradeAxis Connector</a>
+              <a className="conn-detail" href={OPEN_URL}>Already installed? Open it</a>
+            </>
           )}
-        </li>
-        <li><b>Approve the account</b> it reports, below. Nothing is synchronized before your approval.</li>
-      </ol>
+        </div>
+      </div>
+      <details className="ea-fallback">
+        <summary>Fallback: MT5 Expert Advisor (manual pairing)</summary>
+        <ol className="mt5-steps">
+          <li>
+            <b>Install the connector.</b>{" "}
+            <a href="/connector/TradeAxisConnector.mq5" download>Download TradeAxisConnector.mq5</a>. In MT5: File → Open Data Folder → MQL5 → Experts,
+            copy the file there, open it in MetaEditor and press Compile (F7). In Tools → Options → Expert Advisors, tick “Allow WebRequest for
+            listed URL” and add <code>{origin}</code>. Algo Trading can stay off: the connector never trades.
+          </li>
+          <li>
+            <b>Pair it.</b> Attach the connector to any chart of the account, set <i>ServerUrl</i> to <code>{origin}</code> and paste this code in{" "}
+            <i>PairingCode</i>.{" "}
+            {code ? (
+              <span>
+                Code <code className="pairing-code" data-testid="pairing-code">{code.code}</code>, valid until {syncTime(code.expiresAt)}, single use.
+              </span>
+            ) : (
+              <Button size="small" variant="primary" disabled={busy} onClick={newCode}>Create pairing code</Button>
+            )}
+          </li>
+          <li><b>Approve the account</b> it reports, below. Nothing is synchronized before your approval.</li>
+        </ol>
+      </details>
       <div role="status">{message.text && <Notice className={message.error ? "warning" : undefined}>{message.text}</Notice>}</div>
       {pending.map((d) => (
         <PendingDevice key={d.id} device={d} onDone={(next, text) => { setData(next); setMessage({ error: false, text }); setCode(null); void refreshFromServer(); }} onError={(text) => setMessage({ error: true, text })} />
