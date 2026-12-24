@@ -63,7 +63,9 @@ const FILE = {
 } as const satisfies Prisma.FileSelect;
 type FileRow = Prisma.FileGetPayload<{ select: typeof FILE }>;
 
-export const FILE_VIEW = { id: true, originalName: true, mime: true, byteSize: true, createdAt: true, status: true } as const satisfies Prisma.FileSelect;
+export const FILE_VIEW = {
+  id: true, originalName: true, mime: true, byteSize: true, createdAt: true, status: true, capturedAt: true, captureDealTicket: true, captureTimeframe: true,
+} as const satisfies Prisma.FileSelect;
 type FileViewRow = Prisma.FileGetPayload<{ select: typeof FILE_VIEW }>;
 
 export const toStoredFile = (row: FileViewRow): StoredFile => ({
@@ -88,6 +90,9 @@ export function toJournalImage(row: { category: string; source: string; file: Fi
     category: row.category,
     source: SOURCE_LABELS[row.source as FileSource] ?? row.source,
     time: file.uploadedAt,
+    ...(row.source === "mt5_capture" && row.file.capturedAt && {
+      capture: { capturedAt: row.file.capturedAt.toISOString(), deal: row.file.captureDealTicket, timeframe: row.file.captureTimeframe },
+    }),
   };
 }
 
@@ -332,6 +337,34 @@ export async function reserveFile(viewer: VerifiedClaims, input: ReserveInput): 
       throw isUniqueViolation(again) ? new RecordError("invalid", "Too many uploads at once for this record. Try again.") : again;
     });
   }
+}
+
+/**
+ * P2J-R1: reserves the journal file of one automatic MT5 capture, inside the caller's transaction (the owner's session). Same slot and
+ * lock rules as a manual journal upload; the file then goes through `storeFile` like any other. Provenance comes only from the verified
+ * capture row: account, side, symbol, timeframe, deal and position as the connector reported and the server matched them.
+ */
+export async function reserveCaptureFile(
+  db: Db,
+  workspaceId: string,
+  c: { id: string; accountId: string; tradeId: string; side: "entry" | "exit"; dealTicket: string; positionId: string | null; symbol: string; timeframe: string | null; capturedAt: Date; byteSize: number },
+): Promise<{ fileId: string } | "limit" | "missing"> {
+  if (!(await lockRow(db, "trades", workspaceId, c.tradeId, "AND voided_at IS NULL"))) return "missing";
+  const taken = await db.journalImage.findMany({ where: { workspaceId, tradeId: c.tradeId }, select: { position: true } });
+  const limit = PURPOSE_RULES.journal.perParent!;
+  if (taken.length >= limit) return "limit";
+  const position = freeSlot(taken, limit, "");
+  const id = randomUUID();
+  await db.file.create({
+    data: {
+      id, workspaceId, objectKey: `${workspaceId}/journal/${randomUUID()}`, purpose: "journal", originalName: `${c.side}-${c.dealTicket}.png`, mime: "image/png",
+      byteSize: c.byteSize, source: "mt5_capture", uploadedBy: null, clientKey: `capture:${c.id}`, targetId: c.tradeId, capturedAt: c.capturedAt,
+      captureAccountId: c.accountId, captureSide: c.side, captureSymbol: c.symbol, captureTimeframe: c.timeframe, captureDealTicket: c.dealTicket,
+      capturePositionId: c.positionId,
+    },
+  });
+  await db.journalImage.create({ data: { workspaceId, tradeId: c.tradeId, fileId: id, position, category: c.side === "entry" ? "Entry" : "Exit", source: "mt5_capture" } });
+  return { fileId: id };
 }
 
 /**

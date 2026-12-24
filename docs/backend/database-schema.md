@@ -109,6 +109,18 @@ Exchange rates (P2G-R, migration `20261224000000_multi_currency`):
 
 ### MT5 synchronization (P2J, migration `20261224200000_mt5_automatic_sync`, applied 2026-12-24)
 
+P2J-R1 (migration `20261225000000_automatic_trade_screenshots`, not yet applied) adds:
+
+| Table / column | Purpose |
+| --- | --- |
+| `account_connections.capture_enabled`, `capture_entry`, `capture_exit` | Screenshot switches, default false; a CHECK allows any of them only with `capture_consent_at` |
+| `account_connections.capture_consent_at`, `capture_revoked_at` | Explicit consent and its revocation |
+| `connector_devices.paused_at` | Genuine Paused state, set by the connector's pause report, cleared by the next accepted sync |
+| `connector_devices.capture_status` | Optional component state: disabled, not_installed, ready, unavailable, failed |
+| `account_symbols` | Broker `digits` (0-10) per account and symbol, for price display only |
+| `trade_captures` | One row per (account, deal, side): identity (deal, position, order, symbol, side, execution and capture times, SHA-256, size), single-use ticket hash and expiry, held bytes until publication (then null), status authorized → received → publishing → published, or expired / rejected / withdrawn / limit / failed / unavailable; `file_id`, `trade_id`. Trigger `trade_captures_lifecycle` forbids identity changes, backward moves and second writes of the bytes |
+| `trading_events.kind` | Adds `sync_paused`, `sync_resumed` |
+
 P2J-R (desktop connector) adds no migration: a browser authorization stores a `connector_devices` row in status `pairing` with the
 account, MT5 login/server/currency and `approved_at` already set (allowed by the existing CHECK), and the claim moves it straight to
 `active`. `pairing_code_hash` holds the desktop claim hash.

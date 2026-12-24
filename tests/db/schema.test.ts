@@ -9,9 +9,9 @@ afterAll(() => db.end());
 const list = async (sql: string) => (await db.query({ text: sql, rowMode: "array" })).rows.map((r: unknown[]) => r.join(" "));
 
 const TABLES = [
-  "account_connections", "account_snapshots", "accounts", "audit_events", "certificates", "connector_devices", "exchange_rates", "files", "goals",
+  "account_connections", "account_snapshots", "account_symbols", "accounts", "audit_events", "certificates", "connector_devices", "exchange_rates", "files", "goals",
   "import_batches", "import_rows", "journal_entries", "journal_images", "ledger_entries", "open_positions", "payout_settlements", "pending_orders",
-  "prop_firms", "strategies", "strategy_accounts", "strategy_images", "sync_runs", "trade_deals", "trades", "trading_events", "user_profiles", "workspaces",
+  "prop_firms", "strategies", "strategy_accounts", "strategy_images", "sync_runs", "trade_captures", "trade_deals", "trades", "trading_events", "user_profiles", "workspaces",
 ];
 
 test("holds exactly the approved tables and one migration history", async () => {

@@ -54,6 +54,8 @@ export const RATE = {
   sync: { limit: 120, windowMs: 60_000 },
   /** Desktop claims per client address: the connector asks every 3 seconds, for all its terminals in one message, for 10 minutes at most. */
   claim: { limit: 300, windowMs: 10 * 60_000 },
+  /** P2J-R1: capture authorizations, uploads and state reports per device token (a few per trade; retries back off). */
+  capture: { limit: 60, windowMs: 60_000 },
   /** Failed device-token presentations per client address. */
   denied: { limit: 30, windowMs: 10 * 60_000 },
 } as const;

@@ -3,6 +3,7 @@ import {
   CADENCE, CHALLENGE, DESKTOP, PAIRING, brokerInstant, serverKeyOf, suggestZone, toTradeDealRow, type DesktopClaim, type DetectedAccount, type PairRequest,
   type SyncBatch, type SyncDeal,
 } from "@/lib/connector/protocol";
+import { captureSwitches } from "@/lib/connector/capture";
 import { accountSync, OFFLINE_AFTER_MS, type AccountSync, type DeviceState } from "@/lib/connector/state";
 import { isSupportedZone, parseDecimal, reviewDeals, type ExistingRecords, type PositionItem, type TradeDealRow } from "@/lib/mt5-import";
 import { detectAccount } from "@/lib/mt5-report";
@@ -59,7 +60,7 @@ export interface DeviceSummary extends DeviceState {
 const DEVICE = {
   id: true, accountId: true, status: true, pairingExpiresAt: true, mt5Login: true, mt5Server: true, mt5Company: true, mt5Currency: true,
   mt5TradeMode: true, mt5MarginMode: true, serverOffsetMinutes: true, terminalBuild: true, terminalConnected: true, lastSeenAt: true,
-  lastSuccessAt: true, lastError: true, backfillDone: true, pairedAt: true, approvedAt: true, revokedAt: true,
+  lastSuccessAt: true, lastError: true, backfillDone: true, pairedAt: true, approvedAt: true, revokedAt: true, pausedAt: true,
 } as const satisfies Prisma.ConnectorDeviceSelect;
 type DeviceRow = Prisma.ConnectorDeviceGetPayload<{ select: typeof DEVICE }>;
 
@@ -78,6 +79,7 @@ function matchOf(device: DeviceRow, accounts: readonly MatchAccount[]): DeviceSu
 const toState = (d: DeviceRow): DeviceState => ({
   status: d.status as DeviceState["status"], pairingExpiresAt: iso(d.pairingExpiresAt), lastSeenAt: iso(d.lastSeenAt),
   lastSuccessAt: iso(d.lastSuccessAt), lastError: d.lastError, terminalConnected: d.terminalConnected, backfillDone: d.backfillDone,
+  pausedAt: iso(d.pausedAt),
 });
 
 async function matchAccounts(db: Db, workspaceId: string): Promise<MatchAccount[]> {
@@ -206,6 +208,8 @@ export interface LiveAccount {
   snapshot: { observedAt: string; balance: string; equity: string | null; floatingPl: string | null; margin: string | null; freeMargin: string | null; marginLevel: string | null; credit: string | null } | null;
   balanceHistory: { ticket: string; type: string; executedAt: string; amount: string }[];
   candidates: { position: string; symbol: string; direction: string; closedAt: string; net: string; manualTradeIds: string[] }[];
+  /** P2J-R1: broker price precision (MT5 SYMBOL_DIGITS) per symbol as the connector reported it; absent symbols use the display fallback. */
+  digits: Record<string, number>;
 }
 
 const text8 = (v: Prisma.Decimal | null) => (v === null ? null : v.toString());
@@ -213,12 +217,13 @@ const text8 = (v: Prisma.Decimal | null) => (v === null ? null : v.toString());
 export function liveAccount(viewer: VerifiedClaims, accountId: string): Promise<LiveAccount> {
   return inWorkspace(viewer, async (db, workspaceId) => {
     const where = { workspaceId, accountId };
-    const [positions, orders, snapshot, balance, connection] = await Promise.all([
+    const [positions, orders, snapshot, balance, connection, symbols] = await Promise.all([
       db.openPosition.findMany({ where, orderBy: { openedAt: "asc" } }),
       db.pendingOrder.findMany({ where, orderBy: { placedAt: "asc" } }),
       db.accountSnapshot.findFirst({ where: { ...where, source: "sync" }, orderBy: { observedAt: "desc" } }),
       db.tradeDeal.findMany({ where: { ...where, type: { in: [...BALANCE_TYPES] } }, orderBy: { executedAt: "desc" }, take: 50 }),
       db.accountConnection.findUnique({ where: { workspaceId_accountId: where }, select: { lastSuccessAt: true } }),
+      db.accountSymbol.findMany({ where, select: { symbol: true, digits: true } }),
     ]);
     return {
       positions: positions.map((p) => ({
@@ -240,6 +245,7 @@ export function liveAccount(viewer: VerifiedClaims, accountId: string): Promise<
       candidates: (await pendingCandidates(db, workspaceId, accountId)).map((p) => ({
         position: p.position, symbol: p.symbol, direction: p.trade!.direction, closedAt: p.trade!.closedAt, net: p.trade!.recordedNet, manualTradeIds: p.candidates,
       })),
+      digits: Object.fromEntries(symbols.map((s) => [s.symbol, s.digits])),
     };
   });
 }
@@ -553,6 +559,19 @@ export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error:
       event("connection_restored", `conn:${d.id}:restored:${at.toISOString()}`, at);
     }
     if (!batch.terminal.connected && d.terminalConnected !== false) event("sync_stale", `conn:${d.id}:stale:${at.toISOString()}`, at, { reason: "terminal_disconnected" });
+    // P2J-R1: an accepted message means the account is no longer paused (a Resume whose state report was lost still ends the pause).
+    if (d.pausedAt) event("sync_resumed", `conn:${d.id}:sync_resumed:${at.toISOString()}`, at);
+
+    // P2J-R1: broker symbol precision, only as MT5 reported it; written only when new or changed.
+    if (batch.symbols.length) {
+      const known = new Map((await db.accountSymbol.findMany({ where: { ...where, symbol: { in: batch.symbols.map((x) => x.symbol) } } })).map((r) => [r.symbol, r]));
+      const fresh = batch.symbols.filter((x) => !known.has(x.symbol));
+      if (fresh.length) await db.accountSymbol.createMany({ data: fresh.map((x) => ({ ...where, symbol: x.symbol, digits: x.digits, observedAt: at })), skipDuplicates: true });
+      for (const x of batch.symbols) {
+        const old = known.get(x.symbol);
+        if (old && old.digits !== x.digits) await db.accountSymbol.update({ where: { id: old.id }, data: { digits: x.digits, observedAt: at } });
+      }
+    }
 
     // 1. Account snapshot: a new row only when a figure changed or the last one is 15 minutes old (a series for later equity charts).
     if (batch.account) {
@@ -672,13 +691,13 @@ export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error:
     const requested = d.syncRequestedAt !== null;
     const cursor = batch.history?.to && (!connection.cursor || batch.history.to > connection.cursor) ? batch.history.to : connection.cursor;
     const backfillDone = d.backfillDone || (batch.history?.complete ?? false);
-    const throttle = !data && !gap && d.lastSeenAt && at.getTime() - d.lastSeenAt.getTime() < CADENCE.heartbeatWrite * 1000 && d.lastError === null
+    const throttle = !data && !gap && !d.pausedAt && d.lastSeenAt && at.getTime() - d.lastSeenAt.getTime() < CADENCE.heartbeatWrite * 1000 && d.lastError === null
       && d.terminalConnected === batch.terminal.connected;
     if (!throttle) {
       await db.connectorDevice.update({
         where: { id: d.id },
         data: {
-          lastSeq: batch.seq, lastBatchId: batch.batchId, lastSeenAt: at, lastSuccessAt: at, lastError: null, backfillDone, ...terminalFields,
+          lastSeq: batch.seq, lastBatchId: batch.batchId, lastSeenAt: at, lastSuccessAt: at, lastError: null, backfillDone, ...terminalFields, pausedAt: null,
           ...(requested && batch.history?.complete && { syncRequestedAt: null }),
         },
       });
@@ -692,7 +711,11 @@ export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error:
     }
     return {
       status: 200,
-      body: { ok: true, status: "active", ack: batch.seq, cursor: cursor ?? "", syncRequested: requested && !batch.history?.complete, backfillDone, poll: CADENCE.heartbeat },
+      body: {
+        ok: true, status: "active", ack: batch.seq, cursor: cursor ?? "", syncRequested: requested && !batch.history?.complete, backfillDone, poll: CADENCE.heartbeat,
+        // P2J-R1: the screenshot switches the owner consented to for this account; the connector captures nothing else.
+        capture: captureSwitches(connection),
+      },
     } as ConnectorAnswer;
   });
   return result ?? refuse(401, "revoked", "This connector is not paired or was revoked. Pair it again in TradeAxis.");

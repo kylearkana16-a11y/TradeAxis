@@ -7,6 +7,7 @@ import { centsText, parseManualTrade, removalPhrase, signedCents, tradeSource, t
 import type { Prisma } from "@/generated/prisma/client";
 import type { VerifiedClaims } from "@/server/db";
 import { accountRecords, audit, type Db, inWorkspace, isUniqueViolation, RecordError } from "./core";
+import { captureNotesOf } from "./captures";
 import { FILE_VIEW, toJournalImage, toStoredFile } from "./files";
 
 /**
@@ -169,6 +170,10 @@ export async function tradingOf(db: Db, workspaceId: string): Promise<TradingDat
     journal.map((j) => [j.tradeId, { notes: j.notes, lesson: j.lesson, improvements: j.improvements, images: [] }]),
   );
   for (const image of images) (entries[image.tradeId] ??= { notes: "", lesson: "", improvements: "", images: [] }).images.push(toJournalImage(image));
+  // P2J-R1: automatic screenshots that could not be captured or saved, said as such on their trade.
+  for (const [tradeId, notes] of Object.entries(await captureNotesOf(db, workspaceId))) {
+    (entries[tradeId] ??= { notes: "", lesson: "", improvements: "", images: [] }).captureNotes = notes;
+  }
   return {
     trades: trades.map(toTrade),
     strategies: strategies.map((row) => ({

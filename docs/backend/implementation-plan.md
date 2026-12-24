@@ -905,7 +905,25 @@ They are preserved; whether to void them is the owner's decision.
 - The 3 manual XAUUSD trades and the 6-hour import times: owner decision (void / re-import), nothing changed.
 - The installed connector predates the guided setup: rebuild the installer from main and reinstall over it (settings and tokens kept).
 
+## P2J-R1: automatic trade screenshots, Paused, broker precision, 2026-12-25
+
+Design and flow: `automatic-screenshots.md`. Built on `feat/p2j-r1-automatic-trade-screenshots` from main `c9812b3`.
+
+- One additive migration `20261225000000_automatic_trade_screenshots` (sha256 `6233f88e796a22d55f830b31404fccf5c6fa527162760d759a6eef3520017556`):
+  consent columns on `account_connections`, `paused_at` and `capture_status` on `connector_devices`, tables `account_symbols` and
+  `trade_captures` (lifecycle trigger, RLS, 4 policies each), event kinds `sync_paused` / `sync_resumed`. Rehearsed on a restore of
+  fresh official backups (operations.md); **not applied: owner approval required**. Rollback: `TradeAxis-backups/rollback-p2j-r1.sql`.
+- Server: `src/lib/connector/capture.ts`, `src/server/dal/captures.ts`, routes `/api/connector/v1/captures`, `/captures/[id]`, `/state`;
+  publication in the workspace layout and `loadTradingAction` (3 per request).
+- Web: consent card (Account Details > Connection), *Automatic* captions and *Screenshot unavailable* notes in the Journal, Paused state,
+  broker digits in Live MT5 Data.
+- Connector 1.1.0: `capture.py` (control file, queue, upload), Screenshots column and guided install dialog, pause report, symbol digits.
+- Tests: tests/db/captures.test.ts (18), tests/unit/capture.test.ts, connector-desktop/tests/test_capture.py (11).
+
+**Not done, needs the owner:** migration approval and apply; real ACG demo verification (EA attached by the owner, owner-placed trades:
+entry, exit, partial close, Paused/Resume, precision, measured image size and timings); real two-terminal acceptance.
+
 ## Exact next task
 
-P2J-R owner verification (checklist above), then real multi-terminal acceptance when the owner supplies a second terminal.
-P2J stays "ready for owner verification" until owner acceptance. P2J-R1 (screenshot upload) and P2K are not started.
+Owner review of the P2J-R1 security design and migration approval; then apply (fresh backup first), merge, rebuild the installer and
+:3000, and run the owner verification. P2J, P2J-R and P2J-R1 stay "ready for owner verification" until owner acceptance. P2K is not started.

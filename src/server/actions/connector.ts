@@ -3,6 +3,7 @@
 import { DESKTOP, parseDetected } from "@/lib/connector/protocol";
 import { PERSONAL } from "@/lib/mode";
 import { RecordError } from "@/server/dal/core";
+import * as captures from "@/server/dal/captures";
 import * as dal from "@/server/dal/connector";
 import { requireUser } from "@/server/session";
 import { describeFailure, type Result } from "./results";
@@ -76,4 +77,20 @@ export async function authorizeDesktopAction(challenge: string, encoded: string,
     });
     return dal.authorizeDesktop(viewer, typeof challenge === "string" ? challenge : "", detected, list);
   });
+}
+
+/**
+ * P2J-R1: per-account automatic screenshot settings. Switching capture on needs the owner's explicit consent (`consent`), recorded with its
+ * time and audited; revoking stops future capture and upload for the account and keeps saved files.
+ */
+export async function setCaptureSettingsAction(accountId: string, settings: unknown) {
+  return run("save screenshot settings", (viewer) => {
+    const s = (settings && typeof settings === "object" ? settings : {}) as Record<string, unknown>;
+    const flag = (v: unknown) => v === true;
+    return captures.setCaptureSettings(viewer, id(accountId), { enabled: flag(s.enabled), entry: flag(s.entry), exit: flag(s.exit), consent: flag(s.consent) });
+  });
+}
+
+export async function revokeCaptureConsentAction(accountId: string) {
+  return run("revoke screenshot consent", (viewer) => captures.revokeCaptureConsent(viewer, id(accountId)));
 }

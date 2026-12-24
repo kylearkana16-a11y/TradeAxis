@@ -2,6 +2,7 @@
 
 import { PERSONAL } from "@/lib/mode";
 import { MANUAL_TRADE_KEYS } from "@/lib/trades/manual-trade";
+import { publishCaptures } from "@/server/dal/captures";
 import { RecordError } from "@/server/dal/core";
 import * as dal from "@/server/dal/trading";
 import { requireUser } from "@/server/session";
@@ -35,7 +36,10 @@ function textFields<K extends string>(raw: unknown, keys: readonly K[]): Record<
 }
 
 export async function loadTradingAction() {
-  return run("load trading", (viewer) => dal.listTrading(viewer));
+  return run("load trading", async (viewer) => {
+    await publishCaptures(viewer).catch(() => undefined);
+    return dal.listTrading(viewer);
+  });
 }
 
 /*

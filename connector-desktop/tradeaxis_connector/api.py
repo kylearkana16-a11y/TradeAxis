@@ -34,11 +34,13 @@ class Client:
         self.context = ssl.create_default_context()  # Windows certificate store; certificates are always verified
 
     def post(self, path: str, body: dict, token: str | None = None) -> Answer:
-        data = json.dumps(body, separators=(",", ":")).encode()
-        headers = {"Content-Type": "application/json", "User-Agent": f"TradeAxisConnector/{__version__}"}
+        return self.send("POST", path, json.dumps(body, separators=(",", ":")).encode(), "application/json", token)
+
+    def send(self, method: str, path: str, data: bytes, content_type: str, token: str | None = None, extra: dict | None = None) -> Answer:
+        headers = {"Content-Type": content_type, "User-Agent": f"TradeAxisConnector/{__version__}", **(extra or {})}
         if token:
             headers["Authorization"] = f"Bearer {token}"
-        request = urllib.request.Request(self.base + path, data=data, headers=headers, method="POST")
+        request = urllib.request.Request(self.base + path, data=data, headers=headers, method=method)
         try:
             with urllib.request.urlopen(request, timeout=TIMEOUT, context=self.context if self.base.startswith("https") else None) as response:
                 return Answer(response.status, _json(response.read()))
@@ -55,6 +57,16 @@ class Client:
 
     def revoke(self, token: str) -> Answer:
         return self.post("/api/connector/v1/revoke", {"v": 1}, token)
+
+    # P2J-R1: screenshots and connection state. A ticket is single-use and names one deal, side, checksum and size.
+    def capture(self, token: str, body: dict) -> Answer:
+        return self.post("/api/connector/v1/captures", body, token)
+
+    def capture_upload(self, token: str, capture_id: str, ticket: str, data: bytes) -> Answer:
+        return self.send("PUT", f"/api/connector/v1/captures/{capture_id}", data, "image/png", token, {"X-TradeAxis-Upload-Ticket": ticket})
+
+    def state(self, token: str, paused: bool | None, capture_status: str | None) -> Answer:
+        return self.post("/api/connector/v1/state", {"v": 1, "paused": paused, "captureStatus": capture_status}, token)
 
 
 def _json(raw: bytes) -> dict:

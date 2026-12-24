@@ -37,13 +37,21 @@ export const ACCOUNT = {
   environment: true,
   stage: true,
   currency: true,
-  connection: { select: { method: true, status: true, lastSuccessAt: true, brokerTimezone: true } },
+  connection: {
+    select: {
+      method: true, status: true, lastSuccessAt: true, brokerTimezone: true, captureEnabled: true, captureEntry: true, captureExit: true, captureConsentAt: true,
+      captureRevokedAt: true,
+    },
+  },
   // Only the newest snapshot: the pages show the latest recorded balance and never a history that was not recorded.
   snapshots: { orderBy: [{ observedAt: "desc" }, { createdAt: "desc" }], take: 1, select: { observedAt: true, balance: true, equity: true, margin: true, freeMargin: true, floatingPl: true, source: true } },
   // P2J: the account's connectors, for its derived connection state.
   devices: {
     orderBy: { createdAt: "desc" }, take: 10,
-    select: { status: true, pairingExpiresAt: true, lastSeenAt: true, lastSuccessAt: true, lastError: true, terminalConnected: true, backfillDone: true },
+    select: {
+      status: true, pairingExpiresAt: true, lastSeenAt: true, lastSuccessAt: true, lastError: true, terminalConnected: true, backfillDone: true, pausedAt: true,
+      captureStatus: true,
+    },
   },
 } as const satisfies Prisma.AccountSelect;
 
@@ -80,6 +88,11 @@ export function toRecord(row: AccountRow): AccountRecord {
       lastSuccessAt: row.connection.lastSuccessAt?.toISOString() ?? null,
       brokerTimezone: row.connection.brokerTimezone,
       ...(row.devices.length && { sync: accountSync(row.devices.map(deviceState)) }),
+      capture: {
+        enabled: row.connection.captureEnabled, entry: row.connection.captureEntry, exit: row.connection.captureExit,
+        consentAt: row.connection.captureConsentAt?.toISOString() ?? null, revokedAt: row.connection.captureRevokedAt?.toISOString() ?? null,
+        status: row.devices.find((d) => d.status === "active")?.captureStatus ?? null,
+      },
     },
     ...(row.snapshots[0] && {
       snapshot: {
@@ -98,6 +111,7 @@ export function toRecord(row: AccountRow): AccountRecord {
 const deviceState = (d: AccountRow["devices"][number]): DeviceState => ({
   status: d.status as DeviceState["status"], pairingExpiresAt: d.pairingExpiresAt?.toISOString() ?? null, lastSeenAt: d.lastSeenAt?.toISOString() ?? null,
   lastSuccessAt: d.lastSuccessAt?.toISOString() ?? null, lastError: d.lastError, terminalConnected: d.terminalConnected, backfillDone: d.backfillDone,
+  pausedAt: d.pausedAt?.toISOString() ?? null,
 });
 
 /**

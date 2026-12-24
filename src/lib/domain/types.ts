@@ -16,6 +16,8 @@ export interface AccountConnectionState {
   sync?: AccountSync;
   /** P2J: the broker server time zone the owner confirmed when approving a connector; null before any approval. */
   brokerTimezone?: string | null;
+  /** P2J-R1: automatic screenshot settings of this account (all off until explicit consent) and the connector's component status. */
+  capture?: { enabled: boolean; entry: boolean; exit: boolean; consentAt: string | null; revokedAt: string | null; status: string | null };
 }
 
 export interface Account {
@@ -346,6 +348,15 @@ export interface JournalImage extends StoredImage {
   source: string;
   category: string;
   time: string;
+  /** P2J-R1: an automatic MT5 capture's own capture time, deal and chart timeframe. Never the broker execution time. */
+  capture?: { capturedAt: string; deal: string | null; timeframe: string | null };
+}
+
+/** P2J-R1: an automatic screenshot that did not become an image, and why (shown instead of a missing or unrelated image). */
+export interface CaptureNote {
+  side: string;
+  reason: string;
+  capturedAt: string;
 }
 
 export interface JournalEntry {
@@ -355,6 +366,7 @@ export interface JournalEntry {
   /** What to change next time (P2F-R). Absent in older browser records: empty. */
   improvements?: string;
   images: JournalImage[];
+  captureNotes?: CaptureNote[];
 }
 
 export interface Certificate {

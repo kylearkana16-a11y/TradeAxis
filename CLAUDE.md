@@ -273,7 +273,12 @@ docs/backend/mt5-connector-guide.md). Contract: docs/backend/mt5-integration.md 
    tests/test_connector.py scans for trade calls; never weaken either, never call `login`, never launch or switch a terminal, one worker
    process per terminal, identity checked before and after every read. Authorization = browser approval + single-use PKCE-style claim
    (`/connector/authorize`, `/api/connector/v1/desktop/claim`); tokens DPAPI-protected on the PC. The built installer in
-   `public/connector/` is git-ignored. Screenshots stay off until P2J-R1 is approved. Guide: docs/backend/desktop-connector.md.
+   `public/connector/` is git-ignored. Guide: docs/backend/desktop-connector.md.
+9. Automatic screenshots (P2J-R1, migration `20261225000000_automatic_trade_screenshots`, awaits owner approval): optional, consent
+   per account, all switches default OFF. Capture-only EA `connector-desktop/mql5/TradeAxisCapture.mq5` (source audit in
+   tests/test_capture.py: no trade, network or DLL calls, never weaken). The connector never touches Storage: single-use 120 s ticket,
+   bytes held in `trade_captures` (bounded), published by the owner's own session through `storeFile`. Never attach a capture to a
+   trade not matched by its synced deal ticket. Guide: docs/backend/automatic-screenshots.md.
 
 ## Personal Authentication Rules
 

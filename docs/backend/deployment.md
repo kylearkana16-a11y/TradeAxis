@@ -72,6 +72,11 @@ TradeAxis launches as a **public multi-user application on Vercel**.
 - **MT5 sync host:** a long-running read-only connector can't run inside Vercel's serverless functions. P2J decides where it runs, and P2L
   deploys it.
 
+## Automatic screenshots (P2J-R1, for P2K/P2L)
+
+Before public use: per-workspace screenshot quota and usage display, a measured per-image size (projections in
+`automatic-screenshots.md`), a held-capture size check against the database plan, and the EA distributed inside the signed installer.
+
 ## Desktop connector distribution (P2J-R, for P2K/P2L)
 
 The installer is built locally and served from `public/connector/` (git-ignored), so a Vercel deployment would not contain it. Before

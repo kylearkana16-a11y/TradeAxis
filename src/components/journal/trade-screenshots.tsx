@@ -8,7 +8,8 @@ import { Glyph } from "@/components/ui/glyph";
 import { Button } from "@/components/ui/button";
 import { ImageDialog } from "@/components/ui/dialog";
 import { NativeSelect, toOptions } from "@/components/ui/native-select";
-import type { JournalImage } from "@/lib/domain/types";
+import { UNAVAILABLE_LABEL } from "@/lib/connector/capture";
+import type { CaptureNote, JournalImage } from "@/lib/domain/types";
 import { IMAGE_ACCEPT } from "@/lib/files";
 import { IMAGE_CATEGORIES, MAX_IMAGES } from "@/lib/journal";
 import { PERSONAL } from "@/lib/mode";
@@ -18,6 +19,8 @@ import { downloadPrivateFile } from "@/state/files";
 interface TradeScreenshotsProps {
   tradeId: string;
   images: readonly JournalImage[];
+  /** P2J-R1: automatic screenshots that could not be captured or saved. */
+  captureNotes?: readonly CaptureNote[];
   onAttach: (files: File[], category: string) => Promise<void>;
   onRemove: (image: JournalImage) => void;
   /** Personal mode (P2H): a stored screenshot was saved. */
@@ -30,7 +33,18 @@ const uploadedAt = (time: string) => {
   return Number.isNaN(date.getTime()) ? "" : ` · ${date.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 };
 
-export function TradeScreenshots({ tradeId, images, onAttach, onRemove, onStored, status }: TradeScreenshotsProps) {
+/** P2J-R1: the capture's own time to the second (not the execution time, which the trade shows), its deal and chart timeframe. */
+function captionOf(image: JournalImage): string {
+  if (!image.capture) return `${image.source} · ${image.category}${PERSONAL ? uploadedAt(image.time) : ""}`;
+  const at = new Date(image.capture.capturedAt);
+  const when = Number.isNaN(at.getTime()) ? "" : ` · captured ${at.toISOString().slice(0, 19).replace("T", " ")} UTC`;
+  return `${image.source} · ${image.category}${when}${image.capture.deal ? ` · deal ${image.capture.deal}` : ""}${image.capture.timeframe ? ` · ${image.capture.timeframe}` : ""}`;
+}
+
+const noteText = (n: CaptureNote) =>
+  `${n.side === "entry" ? "Entry" : "Exit"} screenshot unavailable: ${UNAVAILABLE_LABEL[n.reason as keyof typeof UNAVAILABLE_LABEL] ?? "it could not be captured"}.`;
+
+export function TradeScreenshots({ tradeId, images, captureNotes = [], onAttach, onRemove, onStored, status }: TradeScreenshotsProps) {
   const [category, setCategory] = useState<string>(IMAGE_CATEGORIES[0]);
   const [reading, setReading] = useState(false);
   const [viewedId, setViewedId] = useState<string | null>(null);
@@ -98,7 +112,7 @@ export function TradeScreenshots({ tradeId, images, onAttach, onRemove, onStored
             <div className="attachment-caption">
               <div className="min-w-0">
                 <strong className="block truncate">{image.name}</strong>
-                <small>{`${image.source} · ${image.category}${PERSONAL ? uploadedAt(image.time) : ""}`}</small>
+                <small>{captionOf(image)}</small>
               </div>
               <div className="flex shrink-0">
                 {image.fileId && (
@@ -115,6 +129,11 @@ export function TradeScreenshots({ tradeId, images, onAttach, onRemove, onStored
         ))}
       </div>
       {!images.length && <div className="attachment-empty">No chart evidence attached yet.</div>}
+      {captureNotes.map((n) => (
+        <p key={`${n.side}-${n.capturedAt}`} className="muted" data-testid="capture-note">
+          {noteText(n)}
+        </p>
+      ))}
       <div className="status-message" role="status">
         {downloadError || status}
       </div>

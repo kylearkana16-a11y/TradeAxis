@@ -4,6 +4,7 @@ import { manilaToday } from "@/lib/dates";
 import { PERSONAL } from "@/lib/mode";
 import { describeFailure } from "@/server/actions/results";
 import { loadWorkspaceRecords } from "@/server/dal/analytics";
+import { publishCaptures } from "@/server/dal/captures";
 import { refreshRatesForPage } from "@/server/dal/fx-auto";
 import { openWorkspace } from "@/server/dal/workspace";
 import { requireUser } from "@/server/session";
@@ -23,6 +24,9 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
     describeFailure("refresh exchange rates", error);
     return null;
   });
+  // P2J-R1: automatic MT5 screenshots waiting for the owner's session are saved to the journal through the P2H-R path (at most 3 per
+  // request; one indexed query when none waits). A failure never blocks the page; the capture stays held and is retried.
+  await publishCaptures(viewer).catch((error: unknown) => describeFailure("publish screenshots", error));
   const accounts: AccountStart = await loadWorkspaceRecords(viewer).then(
     (records) => ({ status: "ready" as const, ...records, fx: fx?.status ?? null, transientRates: fx?.rates ?? [] }),
     (error: unknown) => {

@@ -29,6 +29,7 @@ const STATE_TONE: Record<SyncState, BadgeTone> = {
   connected: "received",
   synchronizing: "info",
   connecting: "info",
+  paused: "neutral",
   stale: "pending",
   offline: "pending",
   failed: "breached",
@@ -129,7 +130,7 @@ export function LiveBroker({ account }: { account: Account }) {
   const digits = priceDigits([
     ...live.positions.map((p) => ({ symbol: p.symbol, prices: [p.openPrice, p.currentPrice, p.stopLoss, p.takeProfit] })),
     ...live.orders.map((o) => ({ symbol: o.symbol, prices: [o.price, o.stopLoss, o.takeProfit] })),
-  ]);
+  ], live.digits);
   const price = (symbol: string, value: string | null) => (value === null ? <span className="muted">—</span> : fixed(value, digits.get(symbol) ?? 2));
   const counts: Record<Section, number> = { positions: live.positions.length, orders: live.orders.length, balance: live.balanceHistory.length };
   const tabs = [

@@ -69,6 +69,8 @@ model Workspace {
   openPositions      OpenPosition[]
   pendingOrders      PendingOrder[]
   tradingEvents      TradingEvent[]
+  accountSymbols     AccountSymbol[]
+  tradeCaptures      TradeCapture[]
 
   @@index([ownerId])
   @@map("workspaces")
@@ -134,6 +136,8 @@ model Account {
   openPositions  OpenPosition[]
   pendingOrders  PendingOrder[]
   tradingEvents  TradingEvent[]
+  symbols        AccountSymbol[]
+  captures       TradeCapture[]
 
   @@unique([workspaceId, id])
   @@unique([workspaceId, serverKey, login])
@@ -152,6 +156,13 @@ model AccountConnection {
   lastSuccessAt   DateTime? @map("last_success_at") @db.Timestamptz(6)
   cursor          String?   @db.Text
   ingestTokenHash String?   @map("ingest_token_hash") @db.Text
+  /// P2J-R1: automatic chart screenshots for this account. All off until the signed-in owner gives explicit consent (captureConsentAt);
+  /// revoking clears the three switches and stops future capture and upload. Existing files stay until the owner deletes them.
+  captureEnabled   Boolean   @default(false) @map("capture_enabled") @db.Boolean
+  captureEntry     Boolean   @default(false) @map("capture_entry") @db.Boolean
+  captureExit      Boolean   @default(false) @map("capture_exit") @db.Boolean
+  captureConsentAt DateTime? @map("capture_consent_at") @db.Timestamptz(6)
+  captureRevokedAt DateTime? @map("capture_revoked_at") @db.Timestamptz(6)
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -700,6 +711,10 @@ model ConnectorDevice {
   lastError           String?   @map("last_error") @db.Text
   backfillDone        Boolean   @default(false) @map("backfill_done") @db.Boolean
   syncRequestedAt     DateTime? @map("sync_requested_at") @db.Timestamptz(6)
+  /// P2J-R1: set when the connector reports that the owner paused this account; cleared on resume or on the next accepted sync.
+  pausedAt            DateTime? @map("paused_at") @db.Timestamptz(6)
+  /// P2J-R1: the screenshot component's state as the connector last reported it (disabled, not_installed, ready, unavailable, failed).
+  captureStatus       String?   @map("capture_status") @db.Text
   pairedAt            DateTime? @map("paired_at") @db.Timestamptz(6)
   approvedAt          DateTime? @map("approved_at") @db.Timestamptz(6)
   revokedAt           DateTime? @map("revoked_at") @db.Timestamptz(6)
@@ -791,5 +806,66 @@ model TradingEvent {
   @@unique([accountId, eventKey])
   @@index([workspaceId, accountId, occurredAt(sort: Desc)])
   @@map("trading_events")
+  @@schema("app")
+}
+
+/// P2J-R1: a symbol's price precision (MT5 SYMBOL_DIGITS) as the connector reported it for this account. Display only: stored prices,
+/// financial precision and calculations never depend on it.
+model AccountSymbol {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  accountId   String    @map("account_id") @db.Uuid
+  symbol      String    @db.Text
+  digits      Int       @db.SmallInt
+  observedAt  DateTime  @map("observed_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  account     Account   @relation(fields: [workspaceId, accountId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([accountId, symbol])
+  @@index([workspaceId, accountId])
+  @@map("account_symbols")
+  @@schema("app")
+}
+
+/// P2J-R1: one automatic chart capture of one broker deal (entry or exit), from upload authorization to its journal file. The connector
+/// has no user session, so validated bytes wait here (`received`) until the owner's own session publishes them through the P2H-R storage
+/// path; they are then dropped from the row. One row per account, deal and side: a capture is never repeated or overwritten.
+model TradeCapture {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId       String    @map("workspace_id") @db.Uuid
+  accountId         String    @map("account_id") @db.Uuid
+  deviceId          String?   @map("device_id") @db.Uuid
+  dealTicket        String    @map("deal_ticket") @db.Text
+  orderTicket       String?   @map("order_ticket") @db.Text
+  positionId        String?   @map("position_id") @db.Text
+  symbol            String    @db.Text
+  side              String    @db.Text
+  timeframe         String?   @db.Text
+  /// The deal's broker execution time as stored for the deal; the capture time is the connector's own clock, never the same field.
+  executedAt        DateTime? @map("executed_at") @db.Timestamptz(6)
+  capturedAt        DateTime  @map("captured_at") @db.Timestamptz(6)
+  status            String    @db.Text
+  sha256            String?   @db.Text
+  byteSize          Int?      @map("byte_size") @db.Integer
+  width             Int?      @db.Integer
+  height            Int?      @db.Integer
+  content           Bytes?    @db.ByteA
+  uploadTokenSha256 String?   @map("upload_token_sha256") @db.Text
+  uploadExpiresAt   DateTime? @map("upload_expires_at") @db.Timestamptz(6)
+  fileId            String?   @map("file_id") @db.Uuid
+  tradeId           String?   @map("trade_id") @db.Uuid
+  failureReason     String?   @map("failure_reason") @db.Text
+  attempts          Int       @default(0) @db.Integer
+  expiresAt         DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace         Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  account           Account   @relation(fields: [workspaceId, accountId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([accountId, dealTicket, side])
+  @@index([workspaceId, status])
+  @@map("trade_captures")
   @@schema("app")
 }

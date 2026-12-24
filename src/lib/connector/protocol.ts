@@ -7,7 +7,7 @@ import { decimalText, isSupportedZone, parseDecimal, parseWallTime, zonedToUtc, 
  */
 
 export const PROTOCOL_VERSION = 1;
-export const LIMITS = { bodyBytes: 1_000_000, deals: 1000, positions: 500, orders: 500 } as const;
+export const LIMITS = { bodyBytes: 1_000_000, deals: 1000, positions: 500, orders: 500, symbols: 500 } as const;
 /** The connector's ordinary cadence (seconds). A heartbeat writes at most once per `heartbeatWrite`. */
 export const CADENCE = { heartbeat: 60, minimum: 15, maximum: 600, heartbeatWrite: 50 } as const;
 /** Pairing codes: 10 characters of a 31-letter alphabet without look-alikes (about 49 bits), valid 10 minutes, shown once. */
@@ -122,6 +122,8 @@ export interface SyncBatch {
   deals: SyncDeal[];
   /** The deal history window this batch covers; `complete` = the connector has sent everything up to `to`. */
   history: { from: string; to: string; complete: boolean } | null;
+  /** P2J-R1: MT5 SYMBOL_DIGITS of symbols in this message, sent when first seen or changed; only what MT5 reported. Display only. */
+  symbols: { symbol: string; digits: number }[];
 }
 
 export interface PairRequest {
@@ -267,6 +269,12 @@ function order(v: unknown, i: number): SyncOrder {
   };
 }
 
+function symbolDigits(v: unknown, i: number): { symbol: string; digits: number } {
+  if (!isObject(v)) throw new Invalid(`Symbol ${i + 1} is invalid.`);
+  const digits = Number.isInteger(v.digits) && (v.digits as number) >= 0 && (v.digits as number) <= 10 ? (v.digits as number) : null;
+  return { symbol: pattern(v.symbol, SYMBOL, `Symbol ${i + 1}: name is invalid.`), digits: need(digits, `Symbol ${i + 1}: digits must be 0 to 10.`) };
+}
+
 function unique<T extends { ticket: string }>(items: T[], name: string) {
   const seen = new Set<string>();
   for (const item of items) {
@@ -293,6 +301,7 @@ export function parseBatch(body: unknown): SyncBatch | Fail {
       orders: body.orders === null || body.orders === undefined ? null : list(body.orders, LIMITS.orders, "orders", order),
       deals: body.deals === undefined ? [] : list(body.deals, LIMITS.deals, "deals", deal),
       history: null,
+      symbols: body.symbols === undefined || body.symbols === null ? [] : list(body.symbols, LIMITS.symbols, "symbols", symbolDigits),
     };
     if (body.history !== null && body.history !== undefined) {
       const h = body.history;
@@ -304,6 +313,7 @@ export function parseBatch(body: unknown): SyncBatch | Fail {
       };
     }
     unique(batch.deals, "Deal");
+    if (new Set(batch.symbols.map((x) => x.symbol)).size !== batch.symbols.length) throw new Invalid("A symbol is listed twice.");
     if (batch.positions) unique(batch.positions, "Position");
     if (batch.orders) unique(batch.orders, "Order");
     return batch;
