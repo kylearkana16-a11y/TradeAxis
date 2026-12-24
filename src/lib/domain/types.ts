@@ -71,7 +71,7 @@ export interface Trade {
   /** UTC instants. `date` stays the closing day in Asia/Manila. */
   openedAt?: string;
   closedAt?: string;
-  /** IANA time zone the source used before conversion to UTC. */
+  /** IANA time zone the source used before conversion to UTC, or `MT5/NewYork+7` (P2I broker convention). Never passed to Intl. */
   sourceTimezone?: string;
   entryPrice?: number;
   exitPrice?: number;

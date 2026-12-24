@@ -1,0 +1,77 @@
+"use server";
+
+import { PERSONAL } from "@/lib/mode";
+import { DEAL_FIELDS, type DealMapping, type Decisions, MAX_MT5_BYTES, type Mt5Options } from "@/lib/mt5-import";
+import { RecordError } from "@/server/dal/core";
+import * as dal from "@/server/dal/imports";
+import { requireUser } from "@/server/session";
+import { describeFailure, type Result } from "./results";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function run<T>(name: string, work: (viewer: Awaited<ReturnType<typeof requireUser>>) => Promise<T>): Promise<Result<T>> {
+  if (!PERSONAL) return { ok: false, code: "unavailable", error: "Importing needs the private workspace." };
+  const viewer = await requireUser();
+  try {
+    return { ok: true, data: await work(viewer) };
+  } catch (error) {
+    return describeFailure(name, error);
+  }
+}
+
+const invalid = (error: string): never => {
+  throw new RecordError("invalid", error);
+};
+
+/**
+ * Reads only the expected fields of the untrusted request. The workspace is never part of it; the account id only selects inside the
+ * signed-in owner's workspace, and the file is parsed again on the server.
+ */
+function importInput(raw: unknown): dal.ImportInput {
+  const source = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const accountId = typeof source.accountId === "string" && UUID.test(source.accountId) ? source.accountId : invalid("Select a destination account.");
+  const text = typeof source.text === "string" ? source.text : invalid("Choose a CSV file.");
+  if (!text.trim()) invalid("The file is empty.");
+  if (text.length > MAX_MT5_BYTES) invalid("The file is too large.");
+  const fileName = typeof source.fileName === "string" ? source.fileName : "import.csv";
+  const rawMapping = (source.mapping && typeof source.mapping === "object" ? source.mapping : {}) as Record<string, unknown>;
+  const mapping = Object.fromEntries(
+    DEAL_FIELDS.map((f) => {
+      const value = rawMapping[f.key];
+      return [f.key, typeof value === "number" && Number.isInteger(value) && value >= 0 && value < 500 ? value : null];
+    }),
+  ) as DealMapping;
+  const rawOptions = (source.options && typeof source.options === "object" ? source.options : {}) as Record<string, unknown>;
+  const options: Mt5Options = {
+    headerLine: typeof rawOptions.headerLine === "number" ? rawOptions.headerLine : 0,
+    timeZone: typeof rawOptions.timeZone === "string" ? rawOptions.timeZone.slice(0, 64) : "",
+    dateOrder: rawOptions.dateOrder === "dmy" || rawOptions.dateOrder === "mdy" ? rawOptions.dateOrder : "ymd",
+    decimal: rawOptions.decimal === "," ? "," : ".",
+  };
+  return { accountId, fileName, text, mapping, options };
+}
+
+function decisionsOf(raw: unknown): Decisions {
+  if (!raw || typeof raw !== "object") return {};
+  const out: Decisions = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (/^POSITION:\d{1,20}$/.test(key) && (value === "import" || value === "keep")) out[key] = value;
+  }
+  return out;
+}
+
+export async function previewImportAction(input: unknown) {
+  return run("preview import", (viewer) => dal.previewImport(viewer, importInput(input)));
+}
+
+export async function confirmImportAction(input: unknown, digest: unknown, decisions: unknown) {
+  return run("confirm import", (viewer) => {
+    const checked = importInput(input);
+    if (typeof digest !== "string" || !/^[0-9a-f]{64}$/.test(digest)) invalid("Preview the file again before importing.");
+    return dal.confirmImport(viewer, checked, digest as string, decisionsOf(decisions));
+  });
+}
+
+export async function listImportsAction() {
+  return run("list imports", (viewer) => dal.listImports(viewer));
+}

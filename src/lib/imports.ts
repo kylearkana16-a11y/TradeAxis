@@ -25,8 +25,8 @@ function detectDelimiter(text: string): string {
   return [",", ";", "\t"].reduce((best, next) => (count(next) > count(best) ? next : best));
 }
 
-/** Parses quoted CSV with comma, semicolon or tab separators. The first row must hold the column names. */
-export function parseCsv(source: string): { error: string } | CsvFile {
+/** Every non-empty record of a quoted CSV with comma, semicolon or tab separators, and the separator found in its first line. */
+export function csvRecords(source: string): { error: string } | { delimiter: string; records: CsvFile["rows"] } {
   const text = source.replace(/^\uFEFF/, "");
   if (!text.trim()) return { error: "The file is empty." };
   if (text.includes("\0")) return { error: "The file is not readable text." };
@@ -63,7 +63,14 @@ export function parseCsv(source: string): { error: string } | CsvFile {
   }
   if (quoted) return { error: "A quoted value is never closed. Check the file and export it again." };
   endRecord();
-  const [header, ...rows] = records;
+  return { delimiter, records };
+}
+
+/** Parses quoted CSV with comma, semicolon or tab separators. The first row must hold the column names. */
+export function parseCsv(source: string): { error: string } | CsvFile {
+  const parsed = csvRecords(source);
+  if ("error" in parsed) return parsed;
+  const [header, ...rows] = parsed.records;
   if (!header || header.cells.length < 2) {
     return { error: "No columns found. Use a comma, semicolon or tab separated file with a header row." };
   }

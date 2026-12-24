@@ -708,7 +708,37 @@ manual tests of their own; the acceptance evidence below is the automated accept
   owner. Limitation: if CI cannot run (for example Actions billing), nothing can merge until it runs again or the owner changes the
   protection in the GitHub settings.
 
+## P2I: MT5 CSV import, 2026-12-24
+
+- **Owner decision (format):** MetaQuotes documents no CSV export of the history report (HTML and PDF only), so no verified layout exists;
+  the owner chose "build on documented fields": an MT5 deal table with a column map per file, real file verified at owner acceptance.
+  Contract, formats, methodology and limits: `mt5-integration.md` "P2I: implemented".
+- **No migration:** existing `trades` (account, external_key), `trade_deals` (account, deal_ticket), `import_batches`, `import_rows` and
+  their grants and RLS suffice; outcomes map onto the existing `import_rows` check set. Official project untouched.
+- **Built:** shared parser `src/lib/mt5-import.ts`; DAL `src/server/dal/imports.ts` (preview writes nothing; confirmation re-parses,
+  locks the account, checks the digest, saves batch, trades, deals, rows and an audit line in one transaction); actions
+  `src/server/actions/imports.ts`; personal Imports page `mt5-import-view.tsx` (account, file, header line, zone, date order, decimal mark,
+  column map, preview with New / Duplicates / Possible matches / Not imported, rows that are not trades, per-match decision, explicit
+  confirmation, cancel, result summary, import history); `putSavedTrades` refreshes every page from the server's trades. Demo mode keeps
+  its browser-only preview. Server Action body limit 3 MB.
+- **Tests:** `tests/unit/mt5-import.test.ts` (27), `tests/db/imports.test.ts` (11: A, B/C, D concurrency, E, H/I/J, M, P, Q/R rollback and
+  retry, S journal and strategy preserved, T/Z, account deletion), signed-in `tests/auth/workspace-zzzzz-mt5-import.spec.ts` (CI only:
+  import, cross-page figures, report CSV and PDF, duplicates, cancel, candidate decision, demo isolation, refusals, 1,000-position
+  timing, persistence after sign-out, 6 widths x 2 themes, cleanup through the app).
+- **Final verification (PR #37, CI run 51517182131 on `3e052b1`, 8/8 green):** unit 329/329, database 231/231, signed-in 97/97 (all 12
+  P2I import tests), browser 56 + 44 + 41, typecheck and lint, production build. Covered: CSV accuracy and UTC broker time (nets
+  +266.65 / -128.35 after commission, fee and swap; `source_timezone` UTC), duplicate prevention and idempotency (same file again =
+  duplicates only; concurrent and retried confirmations), cross-page consistency (Journal, Calendar weeks, Analytics, Reports, report CSV
+  and PDF all +$138.30), realized R N/A without a risk annotation, demo import kept out of Real results, workspace isolation (DB suite),
+  a historical manual trade and its journal unchanged after a "keep" decision, 1,000 positions (2,000 deals) in one transaction, no
+  page overflow at 320-1920 px in both themes.
+- **Defects found by the signed-in CI spec and fixed in PR #37:** (1) app: Chrome's `Intl.supportedValuesOf("timeZone")` omits UTC, so
+  UTC could not be chosen as the broker server zone (`8dd53e6`, UTC always offered first); (2)-(5) spec only: review filter queried as
+  ARIA tabs instead of the shared toggle-button group (`1c4ebeb`); refusal alerts not scoped past the Next.js route announcer
+  (`9b9919e`); the 1,000-position fixture reused XAUUSD Buy on the day of test S's manual trade, so 37 positions were correctly flagged
+  as possible matches (`6953f6c`, own symbol); Journal heading is "Trade journal" (`3e052b1`). No migration; official project read-only.
+
 ## Exact next task
 
-P2I (MT5 CSV import) on `feat/p2i-mt5-csv-import`, authorized by the owner 2026-12-24. P2J and P2K are not started; the P2K private-file items
+Owner verification of P2I with a real MT5 demo export (optional, never committed). P2J and P2K are not started; the P2K private-file items
 are listed in deployment.md.

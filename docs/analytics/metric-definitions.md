@@ -27,6 +27,7 @@ conversion). Realized R is always the native net ÷ the native risk, so it never
 | Commission, swap, lots, pips | Totals only when every trade has the value |
 | P&L drawdown | Largest fall of cumulative realized P&L from its peak (starting at zero), by closing day, in the reporting currency |
 | Recovery factor | Net P&L ÷ P&L drawdown; N/A without a fall |
+| Imported trade (P2I) | One closed MT5 position: net = Σ(profit + commission + swap + fee) over its deals as the broker signed them, in the account's currency; costs are counted once (they are part of net and only displayed as commission, swap and fees). No initial risk, so realized R is N/A until the owner enters it |
 
 ## Returns
 
