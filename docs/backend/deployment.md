@@ -33,7 +33,8 @@ TradeAxis launches as a **public multi-user application on Vercel**.
 | Abuse protection | Registration abuse protection: rate limits per IP and per address on sign-up, sign-in, resend and recovery, a bot check, no enumeration of addresses. Use only free options unless the owner approves a purchase |
 | Multi-user isolation | A/B tests across every module (accounts, prop firms, connections, ledger, settlements, trades, journal, strategies, analytics, reports, currency, files, imports, sync) at the database and server layers, plus a browser test with two users |
 | Grant review | The open ROADMAP P2K items: narrow table-wide `UPDATE` on `ledger_entries`, `trades`, `journal_entries` and `strategies` |
-| Private files (P2H, P2H-R) | Per-user storage quotas decided (Supabase Free: 1 GB of Storage per project, shared by every user; 50 MB per file globally, the app caps at 3 MB); malware scanning reviewed (none today; files are never executed or rendered by the server); upload abuse protection (rate limit per user and IP on `/api/files/{id}` and on reservations; uploads pass through the app server, so each one costs a function invocation and up to 3 MB of request body, under Vercel's 4.5 MB limit); a scheduled cleanup worker for workspaces whose owner never returns (P2H-R cleanup runs only on use today); the two-user Storage policy tests (`tests/auth/storage-policies.spec.ts`) pass against the public configuration; the file backup routine (`operations.md`, "Private files") has a schedule |
+| Private files: mandatory public-launch items (owner, P2H-R.1, 2026-12-24) | All eight are required before public access and none is built yet: (1) per-user storage quotas; (2) file upload rate limiting; (3) public-user abuse prevention for uploads; (4) a scheduled cleanup worker; (5) malware scanning and a file-serving security review; (6) Storage consumption monitoring; (7) workspace isolation regression for files; (8) production hosting request-size verification |
+| Private files (P2H, P2H-R) details | Per-user storage quotas decided (Supabase Free: 1 GB of Storage per project, shared by every user; 50 MB per file globally, the app caps at 3 MB); malware scanning reviewed (none today; files are never executed or rendered by the server); upload abuse protection (rate limit per user and IP on `/api/files/{id}` and on reservations; uploads pass through the app server, so each one costs a function invocation and up to 3 MB of request body, under Vercel's 4.5 MB limit); a scheduled cleanup worker for workspaces whose owner never returns (P2H-R cleanup runs only on use today); the two-user Storage policy tests (`tests/auth/storage-policies.spec.ts`) pass against the public configuration; the file backup routine (`operations.md`, "Private files") has a schedule |
 | Security and regression | Automated security tests (secrets in the bundle, headers, auth bypass, RLS catalog) and the full unit, database and browser suites pass in CI |
 
 ## P2L: production deployment (owner authorization required)
@@ -41,8 +42,11 @@ TradeAxis launches as a **public multi-user application on Vercel**.
 1. **Rotate exposed credentials before public access.** That means the `postgres` password, the secret/service role key, the `tradeaxis_app`
    password, and any other credential exposed in a transcript (`security.md`, "Incident record"). The owner declined rotation during
    development. It is required before the app gets a public address.
-2. Uploads go straight from the browser to Supabase Storage with a signed URL, so Vercel's 4.5 MB function body limit never applies to
-   files; the Supabase URL must stay reachable from browsers (CORS is handled by Supabase). The service role key is not needed at runtime.
+2. Since P2H-R, file bytes go from the browser to the app's own `POST /api/files/{id}` (raw body, no multipart or base64 overhead, at most
+   3 MB read), never to Storage with an upload URL, so every upload is a function invocation and counts against Vercel's 4.5 MB request
+   body limit: 3 MB plus headers stays under it. Verify the limit on the real host before public access (P2K). Previews and downloads use
+   short-lived signed read URLs straight from Supabase, which must stay reachable from browsers. The service role key is not needed at
+   runtime.
 3. Set the production environment variables in Vercel. Only the Supabase URL and publishable key may be public. Database URLs and secret
    keys stay server-only, and `.env.local` never leaves this computer.
 4. Point the Supabase authentication URLs (site URL and redirect allow list) at the production domain instead of `localhost`.

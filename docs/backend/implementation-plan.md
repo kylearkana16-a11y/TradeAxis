@@ -581,7 +581,7 @@ Branch `feat/p2h-private-file-storage` from main `27c25a9`. Security model: `sec
   hold no rows, unique slots, purpose triggers, the `app_storage` schema, the bucket and its policies. No app table, policy or grant added
   (23 / 87 / 81 stay). Tested on a clean database (DB suite), beside Supabase's own schemas (CI database job), with Storage running (CI
   sign-in job) and on a restored copy of the official project with its Storage structure (no drift, all table hashes unchanged, rollback
-  rehearsed). **Not applied**: needs the owner's approval.
+  rehearsed). Never applied: superseded by the P2H-R revision.
 - **Tests:** unit `attachments.test.ts` (24: signatures, dimensions, deceptive extensions, PDF end marker, decompression limits), database
   `files.test.ts` (22: reservation, idempotency, limits, cross-workspace refusal, compensation, replacement, cleanup, parent deletion),
   `storage-policies.spec.ts` (two synthetic users against real Storage: own reserved keys only, no overwrite, no cross-user list/read/sign/
@@ -614,7 +614,7 @@ Full defect, root cause, fix and limitations: `security.md`, "P2H-R".
   failure reason) and the lifecycle trigger; `object_access` rewritten (operation- and token-aware, no time-window insert, no `pending`
   delete). Bucket, three policies, grants and RLS unchanged in shape (23 / 87 / 81). Rehearsed on restored copy `p2hr_restore`
   (operations.md backup log): no drift, all 23 table hashes unchanged, rollback `rollback-p2h-r.sql` restores the exact schema and data.
-  **Not applied**: needs fresh owner approval.
+  Owner-approved and **applied to the official project 2026-12-24** (P2H-R.1, below).
 - **Tests:** DB `files.test.ts` rewritten (31: lifecycle trigger, concurrent claims, pause-point races at validating/written/verified, cancel
   and removal refused during validation, tampered object never published, parent deleted mid-validation, refused content never written,
   2 MB bypass refused, uncertain write and late object cleaned after its deadline, interrupted validation recovered, idempotent reconcile,
@@ -634,7 +634,48 @@ Full defect, root cause, fix and limitations: `security.md`, "P2H-R".
   485 ms, download 111 ms, remove 424 ms, receipt upload 211 ms, certificate save 319 ms. Screenshots: 9 views × light and dark at
   390/768/1440 px in the `authenticated-acceptance` artifact (`p2h/`), no page-level horizontal overflow.
 
+## P2H-R.1: approved migration, release and automated acceptance (2026-12-24)
+
+- **Owner approval:** Option A (server-validated private file storage), migration `20261224100000_private_file_storage` sha256
+  `d70ead9ea8e1b2a76c1dd2fdc05c44b5d9b831b3440002b051a4d9793b2d5d92`, PR #33, private bucket `workspace-files`, project
+  `srrkstlurqsajqsikcwm`. The superseded `584924d9…` was never applied.
+- **Preflight (read-only):** PR head `25d0556`, 8/8 CI; checksum matched; connection user, pooler and API all name the official project;
+  5 migrations applied, only this one pending; 23 RLS tables, 87 policies, 81 `tradeaxis_app` grants, 0 browser grants; `tradeaxis_app` not
+  superuser, no RLS bypass, no create role/database, no TRUNCATE/REFERENCES/TRIGGER; 0 buckets, 0 objects, 0 storage policies. Code review:
+  no upload authorization reaches the browser; the write token lives in one request's memory, only its hash is stored, logs carry only the
+  operation and status; the browser file view has no key or hash; raw request body (no multipart or base64), 3 MB cap under Vercel's 4.5 MB.
+- **Fresh backup and rehearsal:** operations.md backup log, row "before applying P2H-R".
+- **Applied** with `npm run db:deploy`: 6 migrations, recorded checksum `d70ead9e…5d92`, finished, not rolled back; bucket `workspace-files`
+  private, 3,145,728 bytes, PNG/JPEG/WebP/GIF/PDF; 3 policies (select, insert, delete; no update or ALL); 0 public buckets; 0 objects;
+  `files_lifecycle` present; `app_storage.object_access` SECURITY DEFINER with empty search_path; `authenticated` has `app_storage` usage and
+  no `app` usage; 23 / 87 / 81 / 0 unchanged; every existing table hash and the auth hashes identical to before. Anonymous Storage API
+  probes (read-only): list empty, bucket invisible, public URL, authenticated read and signing refused, `app` not exposed by the Data API.
+- **Automated acceptance:** new signed-in spec `tests/auth/workspace-zzzz-file-acceptance.spec.ts` (14 tests, synthetic records in the
+  disposable CI stack only): A journal categories Entry/Exit/Annotated chart/Other, 8-image limit, preview, download hashes, replacement
+  (remove + upload; journal and strategy images have no in-place replace) and deletion with notes and strategy unchanged; B receipt image and
+  invoice PDF with view, download, replace, remove and unchanged amounts and totals; C image and PDF certificates, details edited, replaced,
+  removed; D strategy images saved, reloaded, kept through archive, replaced, removed; E profile photo in profile and sidebar across sign-out
+  and sign-in, replaced, removed; F browser refusals (wrong extension, mismatched type, empty, 2 MB and 3 MB limits, over 16,384 px, damaged
+  PDF, PDF and HTML where images only), server refusals of bytes changed after the browser check, failed replacement keeps the original,
+  duplicate submission stores once, expired reservation cannot complete, validation cut off by a restart expires and is purged; G anonymous
+  (redirect to sign-in) and cross-site uploads refused, replay leaves a ready file unchanged, every stored object hashes to its recorded
+  SHA-256, no orphan objects; 6 widths (320/390/768/1024/1440/1920) x light/dark on journal, receipt, certificate dialog, strategy images and
+  profile photo: no page overflow, no clipped or broken image, no off-screen control, at most one dialog, correct theme and theme control;
+  layout shift while previews load: journal 0, certificates 0.0044.
+- **CI evidence** (head `9555909`, run 51491821926, 8/8): sign-in 85 (71 earlier + 14 new), browser 56 + 44 + 41, database and unit green.
+  Local: typecheck, ESLint, unit 302, database 220, demo browser regression 141/141, demo and personal production builds in a separate
+  worktree (browser bundle free of server settings, write-token header and signed-upload calls). The first CI run (`9920eaa`) failed one
+  acceptance check on the test's own selector (the strategy editor is an inline panel, not a dialog); fixed in the test, no app change.
+- **Timings** (CI runner, personal production build, local Supabase stack, ms): single image upload 183-400 (5 runs), 4 images 1,048,
+  server validation refusal 416 for 2 files, preview open 292, reload with 4 previews 392, download 103-211, receipt replacement 235,
+  certificate replacement 172, journal replacement (remove + upload) 398, strategy replacement 254, deletion 93-162, certificate save
+  295-571, journal navigation 433-473, certificate navigation 220-221. Evidence: CI artifact `authenticated-acceptance`, folder `p2h-r1/`.
+- **Not tested / limitations:** no second user can sign in to the personal app, so two-user isolation is tested at the Storage and database
+  layers (real Storage policy spec, DB suite), not in two browsers; signed-URL expiry is tested on real Storage with a short expiry, not by
+  waiting 5 minutes in the browser; a real server restart is simulated by a row left `validating` past its deadline; no malware scanning;
+  the official project received no synthetic file. Cosmetic: a receipt under 5 KB shows "0.00 MB".
+
 ## Exact next task
 
-Fresh owner approval of the revised P2H-R migration (`d70ead9e…5d92`) and bucket; then apply, merge PR #33, rebuild the personal app and
-verify. P2I and P2J are not started.
+Owner acceptance of P2H/P2H-R on the official project (PR #33 merged, migration applied). Then a closeout docs PR. P2I, P2J and P2K are not
+started; the P2K private-file items are listed in deployment.md.
