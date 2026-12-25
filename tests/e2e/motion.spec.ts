@@ -79,8 +79,14 @@ test("BUY is green and SELL is red in both themes, whatever the result, and each
 
 test("switching the theme eases once and leaves no trace", async ({ page }) => {
   await open(page, "/");
+  // The class lasts a quarter of a second, so the page itself records it.
+  await page.evaluate(() => {
+    const w = window as unknown as { classes: string[] };
+    w.classes = [];
+    new MutationObserver(() => w.classes.push(document.documentElement.className)).observe(document.documentElement, { attributeFilter: ["class"] });
+  });
   await page.getByRole("radio", { name: /light/i }).click();
-  await expect(page.locator("html")).toHaveClass(/theme-fade/);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { classes: string[] }).classes.some((c) => c.includes("theme-fade")))).toBe(true);
   await expect(page.locator("html")).not.toHaveClass(/theme-fade/);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });
