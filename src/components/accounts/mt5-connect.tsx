@@ -129,7 +129,7 @@ export function Mt5ConnectPanel({ onClose, account }: { onClose: () => void; acc
     </a>
   );
   return (
-    <Card className="panel" role="region" aria-label="Connect MetaTrader 5" data-testid="mt5-connect-panel">
+    <Card className="panel connect-panel" role="region" aria-label="Connect MetaTrader 5" data-testid="mt5-connect-panel">
       <PanelHead title="Connect MetaTrader 5" description="Read-only sync of trades, balance and open positions. Your MT5 password is never needed.">
         <Button size="iconSmall" variant="ghost" aria-label="Close" onClick={onClose}><X aria-hidden="true" /></Button>
       </PanelHead>
@@ -302,14 +302,14 @@ function PendingDevice({ device, onDone, onError }: { device: DeviceSummary; onD
 }
 
 /** Sync now and Disconnect for an account with a connector. Shown only for an account that has one. */
-export function ConnectorActions({ account, onMessage, refresh = true }: { account: Account; onMessage: (text: string) => void; refresh?: boolean }) {
+export function ConnectorActions({ account, onMessage, compact = false }: { account: Account; onMessage: (text: string) => void; compact?: boolean }) {
   const [confirming, setConfirming] = useState(false);
   const sync = account.connection?.sync;
   if (!sync || sync.state === "not_connected") return null;
   const live = sync.state !== "disconnected" && sync.state !== "connecting";
   return (
     <>
-      {live && (
+      {live && !(compact && sync.state === "offline") && (
         <Button
           size="small"
           onClick={async () => {
@@ -320,7 +320,7 @@ export function ConnectorActions({ account, onMessage, refresh = true }: { accou
           Sync now
         </Button>
       )}
-      {refresh && <Button size="small" onClick={async () => onMessage((await refreshFromServer()) ? "Updated from the server." : "Could not reach the server.")}>Refresh</Button>}
+      {!compact && <Button size="small" onClick={async () => onMessage((await refreshFromServer()) ? "Updated from the server." : "Could not reach the server.")}>Refresh</Button>}
       {live &&
         (confirming ? (
           <Button

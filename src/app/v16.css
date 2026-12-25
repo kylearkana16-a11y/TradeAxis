@@ -755,6 +755,10 @@ body[data-scroll-locked] .auto-scrollbar:not([data-in-dialog=true]) {
   }
 }
 /* P2J-R1-FIX: Connect MetaTrader 5 panel, one inset for everything in it. */
+.connect-panel > .panel-head {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
 .mt5-connect {
   display: grid;
   gap: 16px;
@@ -973,7 +977,7 @@ body[data-scroll-locked] .auto-scrollbar:not([data-in-dialog=true]) {
 }
 /* Account rows: name, status and actions line up from row to row. */
 .connection-card.account-row {
-  grid-template-columns: auto minmax(0, 1fr) 190px minmax(270px, auto);
+  grid-template-columns: auto minmax(0, 1fr) 210px 480px;
   gap: 6px 16px;
 }
 .account-row-main,
@@ -1004,7 +1008,7 @@ body[data-scroll-locked] .auto-scrollbar:not([data-in-dialog=true]) {
   grid-column: 2 / -1;
   margin: 0;
 }
-@media (max-width: 1180px) {
+@media (max-width: 1400px) {
   .connection-card.account-row {
     grid-template-columns: auto minmax(0, 1fr) auto;
   }

@@ -115,7 +115,7 @@ function ConnectionCard({ account, onMessage, onConnect }: { account: Account; o
             {reconnect ? "Reconnect" : "Connect"}
           </Button>
         )}
-        {PERSONAL && <ConnectorActions account={account} onMessage={onMessage} refresh={false} />}
+        {PERSONAL && <ConnectorActions account={account} onMessage={onMessage} compact />}
         {!demo && (
           <Button size="small" onClick={() => open.financeEntry(account.id)}>
             <Glyph char="+" /> Financial entry
