@@ -20,7 +20,7 @@ limitations.
    SHA-256 in `TradeAxisConnectorSetup.exe.sha256` next to it if you want to be sure.
 
 The panel shows the version, size and SHA-256 of the file this server really offers. **Open Connector** leads after the first authorization
-in this browser, never merely because the installer was downloaded ( the link opens the app through the `tradeaxis-connector://` protocol it registers).
+in this browser, never merely because the installer was downloaded (the link opens the app through the `tradeaxis-connector://` protocol it registers).
 
 **Update:** run the new Setup over the old version, with the connector and MT5 open. Setup closes the connector, updates it and opens it again;
 accounts, sync position, settings and the start-with-Windows choice stay. See "Updating and closing" below.
