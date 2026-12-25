@@ -450,6 +450,7 @@ test("P2J-R1-R: an open page follows live messages within seconds; tab, scroll a
 });
 
 test("P2J-R1-R: a trade the broker closed appears in the open Journal without a reload, once", async () => {
+  const accountPage = page.url();
   await open(page, "/journal");
   await page.getByLabel("Date range", { exact: true }).selectOption("all");
   await page.getByLabel("Journal environment").selectOption("demo");
@@ -464,6 +465,7 @@ test("P2J-R1-R: a trade the broker closed appears in the open Journal without a 
   expect((await sync({ deals: [...liveDeals, ...closing] })).status()).toBe(200);
   expect(await count("SELECT count(*) AS n FROM app.trading_events WHERE deal_ticket = '61012' AND kind IN ('sl_executed', 'full_close')")).toBe(2);
   expect(await count("SELECT count(*) AS n FROM app.trades t JOIN app.accounts a ON a.id = t.account_id WHERE a.login = $1", [LOGIN])).toBe(2);
+  await page.goto(accountPage); // the later tests continue on the account page
 });
 
 test("P2J-R live MT5 data: empty, loading, stale and offline states", async () => {
