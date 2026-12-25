@@ -5,16 +5,16 @@ import {
 } from "@/lib/connector/protocol";
 import type { LiveOrder, LivePicture } from "@/lib/connector/live";
 import {
-  announce, deviceEpoch, dropPicture, forgetDevices, ordersOf, publishPicture, setPicturePaused, trustedDevices, watched, type LiveDevice,
+  announce, changeCount, changedSince, dropPicture, forgetDevices, ordersOf, publishPicture, setPicturePaused, trustedDevices, watched, type LiveDevice,
 } from "@/server/live-hub";
 import { accountSync, OFFLINE_AFTER_MS, type AccountSync, type DeviceState } from "@/lib/connector/state";
 import { isSupportedZone, parseDecimal, reviewDeals, type ExistingRecords, type PositionItem, type TradeDealRow } from "@/lib/mt5-import";
 import { detectAccount } from "@/lib/mt5-report";
 import { Prisma } from "@/generated/prisma/client";
 import { challengeOf, connectCodeHash, desktopClaimHash, newConnectCode, newDeviceToken, newPairingCode, sha256 } from "@/server/connector-auth";
-import { type ConnectorOwner, type VerifiedClaims, withConnector } from "@/server/db";
+import { type ConnectorOwner, livePairings, type VerifiedClaims, withConnector } from "@/server/db";
 import { effectiveSwitches, expireCaptures, withdrawRevokedDevices } from "./captures";
-import { audit, type Db, inWorkspace, RecordError } from "./core";
+import { audit, type Db, EXPIRED, idleTooLong, inWorkspace, inWorkspaceThenRecheck, RecordError } from "./core";
 
 /**
  * P2J automatic MT5 synchronization (docs/backend/mt5-integration.md "P2J"). Owner functions run in the owner's session (`inWorkspace`);
@@ -135,14 +135,6 @@ export function createPairing(viewer: VerifiedClaims) {
   });
 }
 
-/** After the commit, accepted devices are checked again (`forgetDevices`), so an ended connection stops its live figures at once. */
-async function thenForget<T>(work: Promise<T>): Promise<T> {
-  try {
-    return await work;
-  } finally {
-    forgetDevices();
-  }
-}
 /** The accounts whose connection a transaction ended; their pictures are removed once it is committed. */
 type Ended = { workspaceId: string; accountId: string }[];
 const dropEnded = (ended: Ended) => ended.forEach((e) => dropPicture(e.workspaceId, e.accountId));
@@ -152,7 +144,7 @@ const dropEnded = (ended: Ended) => ended.forEach((e) => dropPicture(e.workspace
  * from the browser) and confirms the broker's server time zone. Any other connector of that account is revoked: one reporter per account.
  */
 export function approveDevice(viewer: VerifiedClaims, deviceId: string, zone: string) {
-  return thenForget(inWorkspace(viewer, async (db, workspaceId) => {
+  return inWorkspaceThenRecheck(viewer, async (db, workspaceId) => {
     if (!isSupportedZone(zone)) throw new RecordError("invalid", "Choose the broker server time zone.");
     const device = await db.connectorDevice.findFirst({ where: { id: deviceId, workspaceId }, select: DEVICE });
     if (!device || device.status !== "pending") throw new RecordError("changed", "This connector is no longer waiting for approval. Reload the page.");
@@ -171,13 +163,13 @@ export function approveDevice(viewer: VerifiedClaims, deviceId: string, zone: st
     });
     await audit(db, viewer, workspaceId, "connector.approved", "connector_device", deviceId, { accountId: match.accountId, zone, replaced: others.length });
     return connectorDataOf(db, workspaceId);
-  }));
+  });
 }
 
 /** Revokes one connector (any state). Its token stops working at once; every synchronized record stays. */
 export function revokeDevice(viewer: VerifiedClaims, deviceId: string) {
   const ended: Ended = [];
-  return thenForget(inWorkspace(viewer, async (db, workspaceId) => {
+  return inWorkspaceThenRecheck(viewer, async (db, workspaceId) => {
     const device = await db.connectorDevice.findFirst({ where: { id: deviceId, workspaceId }, select: { id: true, status: true, accountId: true } });
     if (!device) throw new RecordError("missing", "This connector no longer exists.");
     if (device.status !== "revoked") {
@@ -189,7 +181,7 @@ export function revokeDevice(viewer: VerifiedClaims, deviceId: string) {
       if (device.status === "active" && device.accountId) ended.push({ workspaceId, accountId: device.accountId });
     }
     return connectorDataOf(db, workspaceId);
-  })).then((data) => (dropEnded(ended), data));
+  }).then((data) => (dropEnded(ended), data));
 }
 
 async function markDisconnected(db: Db, workspaceId: string, accountId: string) {
@@ -200,7 +192,7 @@ async function markDisconnected(db: Db, workspaceId: string, accountId: string) 
 /** Disconnects an account: every connector of it is revoked. Trades, journal, snapshots and history stay. */
 export function disconnectAccount(viewer: VerifiedClaims, accountId: string) {
   const ended: Ended = [];
-  return thenForget(inWorkspace(viewer, async (db, workspaceId) => {
+  return inWorkspaceThenRecheck(viewer, async (db, workspaceId) => {
     ended.push({ workspaceId, accountId });
     const at = now();
     const { count } = await db.connectorDevice.updateMany({
@@ -211,7 +203,7 @@ export function disconnectAccount(viewer: VerifiedClaims, accountId: string) {
     await withdrawRevokedDevices(db, workspaceId);
     await audit(db, viewer, workspaceId, "connector.disconnected", "account", accountId, { revoked: count });
     return connectorDataOf(db, workspaceId);
-  })).then((data) => (dropEnded(ended), data));
+  }).then((data) => (dropEnded(ended), data));
 }
 
 /** Asks the account's connector for a full resend at its next message (within about a minute). */
@@ -546,13 +538,11 @@ export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error:
     if (!device) return refuse(401, "revoked", "This connector was revoked. Pair it again in TradeAxis.");
     const d = await db.connectorDevice.findUniqueOrThrow({ where: { id: owner.deviceId } });
     const at = now();
-    // P2J-R: a token unused for DESKTOP.idleDays stops working; every accepted message renews it (last_seen_at).
-    const lastUse = d.lastSeenAt ?? d.pairedAt; // an account authorized with a connection code may never have been opened in MT5
-    if (lastUse && at.getTime() - lastUse.getTime() > DESKTOP.idleDays * 86_400_000) {
+    if (idleTooLong(d, at)) {
       await db.connectorDevice.update({ where: { id: d.id }, data: { status: "revoked", tokenHash: null, revokedAt: at } });
       if (d.accountId) await markDisconnected(db, owner.workspaceId, d.accountId);
       await systemAudit(db, owner, "connector.expired", "connector_device", d.id, { idleDays: DESKTOP.idleDays });
-      return refuse(401, "expired", "This connector was not used for 90 days and its authorization expired. Authorize it again.");
+      return refuse(401, "expired", EXPIRED);
     }
     const fail = async (status: 409 | 422, code: string, error: string) => {
       await db.connectorDevice.update({ where: { id: d.id }, data: { lastError: error, lastSeenAt: at } });
@@ -852,9 +842,10 @@ function pictureOf(accountId: string, zone: string, batch: SyncBatch, received: 
 const LIVE_TRUST = { checkMs: 30_000, trustMs: 60_000 } as const;
 
 async function checkLiveDevice(tokenHash: string): Promise<LiveDevice | ConnectorAnswer> {
-  const epoch = deviceEpoch();
+  const before = changeCount();
   const found = await withConnector("device", tokenHash, async (db, owner): Promise<LiveDevice | ConnectorAnswer> => {
     const d = await db.connectorDevice.findUniqueOrThrow({ where: { id: owner.deviceId } });
+    if (idleTooLong(d, now())) return refuse(401, "expired", EXPIRED);
     const account = d.accountId ? await db.account.findFirst({
       where: { id: d.accountId, workspaceId: owner.workspaceId },
       select: { archivedAt: true, login: true, server: true, currency: true, connection: { select: { brokerTimezone: true } } },
@@ -866,7 +857,8 @@ async function checkLiveDevice(tokenHash: string): Promise<LiveDevice | Connecto
     }
     return { workspaceId: owner.workspaceId, accountId: d.accountId, login: d.mt5Login, serverKey: d.mt5ServerKey, currency: d.mt5Currency, zone };
   });
-  if (epoch !== deviceEpoch()) return checkLiveDevice(tokenHash); // a connection changed meanwhile: what was read may be from before it
+  // A connection of this workspace changed meanwhile: what was read may be from before it.
+  if (found && "workspaceId" in found && changedSince(found.workspaceId, before)) return checkLiveDevice(tokenHash);
   const result = found ?? refuse(401, "revoked", "This connector is not paired or was revoked. Pair it again in TradeAxis.");
   if ("body" in result) trustedDevices().delete(tokenHash);
   else trustedDevices().set(tokenHash, { device: result, at: Date.now(), checking: false });
@@ -1052,11 +1044,20 @@ export type DesktopClaimResult =
 export async function claimDesktop(request: DesktopClaim): Promise<DesktopClaimResult[]> {
   const challenge = challengeOf(request.verifier);
   const results: DesktopClaimResult[] = [];
+  const hashOf = (i: DesktopClaim["terminals"][number]["identity"]) => desktopClaimHash(challenge, i.login, serverKeyOf(i.server), i.currency);
+  // The app asks every few seconds until the owner approves: one statement answers for all its terminals.
+  const approved = await livePairings(request.terminals.map((t) => hashOf(t.identity)));
   for (const { identity, terminal } of request.terminals) {
     const base = { login: identity.login, server: identity.server };
+    const hash = hashOf(identity);
+    if (!approved.has(hash)) {
+      results.push({ ...base, status: "waiting" });
+      continue;
+    }
     const token = newDeviceToken();
-    const hash = desktopClaimHash(challenge, identity.login, serverKeyOf(identity.server), identity.currency);
+    let workspaceId = "";
     const outcome = await withConnector("pairing", hash, async (db, owner): Promise<DesktopClaimResult> => {
+      workspaceId = owner.workspaceId;
       const d = await db.connectorDevice.findUniqueOrThrow({ where: { id: owner.deviceId } });
       if (!d.accountId || d.mt5Login !== identity.login || d.mt5ServerKey !== serverKeyOf(identity.server) || d.mt5Currency !== identity.currency) {
         return { ...base, status: "waiting" };
@@ -1091,9 +1092,9 @@ export async function claimDesktop(request: DesktopClaim): Promise<DesktopClaimR
       await systemAudit(db, owner, "connector.desktop_claimed", "connector_device", d.id, { accountId: account.id, replaced: others.count });
       return { ...base, status: "active", token, account: { id: account.id, label: account.label, environment: account.environment } };
     });
+    if (outcome?.status === "active") forgetDevices(workspaceId); // a claim replaces the account's earlier connector
     results.push(outcome ?? { ...base, status: "waiting" });
   }
-  forgetDevices(); // a claim replaces the account's earlier connector
   return results;
 }
 
@@ -1216,8 +1217,9 @@ export async function redeemConnectCode(code: string): Promise<Redeemed | null> 
     return out;
   });
   if (result && owner) {
-    forgetDevices(); // the accounts' earlier connectors are replaced
-    announce((owner as ConnectorOwner).workspaceId, "records");
+    const { workspaceId } = owner as ConnectorOwner;
+    forgetDevices(workspaceId); // the accounts' earlier connectors are replaced
+    announce(workspaceId, "records");
   }
   return result;
 }
@@ -1239,7 +1241,9 @@ function firstContactProblem(batch: SyncBatch, environment: string, zone: string
 /** The connector disconnects itself ("Disconnect" in the app): its token stops working at once; every synchronized record stays. */
 export async function revokeSelf(tokenHash: string): Promise<boolean> {
   const ended: Ended = [];
+  let workspaceId = "";
   const done = await withConnector("device", tokenHash, async (db, owner) => {
+    workspaceId = owner.workspaceId;
     const d = await db.connectorDevice.findUniqueOrThrow({ where: { id: owner.deviceId }, select: { id: true, accountId: true } });
     await db.connectorDevice.update({ where: { id: d.id }, data: { status: "revoked", tokenHash: null, pairingCodeHash: null, revokedAt: now() } });
     if (d.accountId) await markDisconnected(db, owner.workspaceId, d.accountId);
@@ -1247,7 +1251,9 @@ export async function revokeSelf(tokenHash: string): Promise<boolean> {
     if (d.accountId) ended.push({ workspaceId: owner.workspaceId, accountId: d.accountId });
     return true;
   });
-  forgetDevices();
-  if (done) dropEnded(ended);
+  if (done) {
+    forgetDevices(workspaceId);
+    dropEnded(ended);
+  }
   return done === true;
 }

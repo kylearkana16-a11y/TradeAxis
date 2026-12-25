@@ -65,6 +65,9 @@ const SCALE = 100_000_000n;
 const CENT = 1_000_000n;
 const MONEY_LIMIT = 10n ** 18n * SCALE;
 
+/** A value of the file as an error message quotes it: a file can hold a megabyte where a number belongs. */
+export const quoted = (raw: string) => (raw.length > 80 ? `"${raw.slice(0, 80)}…"` : `"${raw}"`);
+
 /** Reads a number written with the chosen decimal mark. Thousands separators are accepted only where they cannot be a decimal mark. */
 export function parseDecimal(raw: string, mark: DecimalMark): bigint | string {
   let text = raw.trim().replace(/\u2212/g, "-").replace(/[\s\u00a0\u202f']/g, "");
@@ -72,12 +75,12 @@ export function parseDecimal(raw: string, mark: DecimalMark): bigint | string {
   const other = mark === "." ? "," : ".";
   if (text.includes(other)) {
     const grouped = mark === "." ? /^[+-]?\d{1,3}(,\d{3})+\.\d+$/ : /^[+-]?\d{1,3}(\.\d{3})+,\d+$/;
-    if (!grouped.test(text)) return `is ambiguous: "${raw.trim()}" (decimal mark is "${mark}")`;
+    if (!grouped.test(text)) return `is ambiguous: ${quoted(raw.trim())} (decimal mark is "${mark}")`;
     text = text.split(other).join("");
   }
   if (mark === ",") text = text.replace(",", ".");
   const match = /^([+-]?)(\d{1,12})(?:\.(\d+))?$/.exec(text);
-  if (!match) return `is not a number: "${raw.trim()}"`;
+  if (!match) return `is not a number: ${quoted(raw.trim())}`;
   const decimals = match[3] ?? "";
   if (decimals.length > 8) return "has more than 8 decimals";
   const value = BigInt(match[2]) * SCALE + BigInt(decimals.padEnd(8, "0") || "0");
@@ -157,6 +160,25 @@ function wallOf(zone: string, ms: number): number {
   return Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute), Number(parts.second));
 }
 
+/**
+ * Offset of a zone from UTC at an instant. Formatting a date is slow and a report asks for thousands, so the answer of a quarter of an hour
+ * is kept, unless the offset changes inside that quarter or has seconds.
+ */
+const QUARTER = 900_000;
+const offsets = new Map<string, number>();
+function offsetAt(zone: string, ms: number): number {
+  const quarter = Math.floor(ms / QUARTER);
+  const key = `${zone}|${quarter}`;
+  const known = offsets.get(key);
+  if (known !== undefined) return known;
+  const start = quarter * QUARTER;
+  const offset = wallOf(zone, start) - start;
+  if (offset % 60_000 !== 0 || wallOf(zone, start + QUARTER - 1000) - (start + QUARTER - 1000) !== offset) return wallOf(zone, ms) - ms;
+  if (offsets.size >= 20_000) offsets.clear();
+  offsets.set(key, offset);
+  return offset;
+}
+
 /** The UTC instant of a wall-clock time in `zone`; "gap" when daylight saving skips it, "repeat" when it happens twice. */
 export function zonedToUtc(wall: Wall, zone: string): number | "gap" | "repeat" {
   const shift = zone === NY_CLOSE_ZONE ? 7 * 3_600_000 : 0;
@@ -165,9 +187,9 @@ export function zonedToUtc(wall: Wall, zone: string): number | "gap" | "repeat" 
   const hour = 3_600_000;
   const candidates = new Set<number>();
   for (const probe of [local - 12 * hour, local + 12 * hour]) {
-    const offset = wallOf(ianaZone, probe) - probe;
+    const offset = offsetAt(ianaZone, probe);
     const instant = local - offset;
-    if (wallOf(ianaZone, instant) === local) candidates.add(instant);
+    if (instant + offsetAt(ianaZone, instant) === local) candidates.add(instant);
   }
   if (candidates.size === 0) return "gap";
   if (candidates.size > 1) return "repeat";
@@ -175,7 +197,8 @@ export function zonedToUtc(wall: Wall, zone: string): number | "gap" | "repeat" 
 }
 
 /** Calendar day of an instant in Asia/Manila: the trading day of a trade closed then (existing rule). */
-export const manilaDay = (ms: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(new Date(ms));
+const manila = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" });
+export const manilaDay = (ms: number) => manila.format(new Date(ms));
 
 /* ---------- reading the file ---------- */
 
@@ -333,7 +356,7 @@ export function parseDeal(line: number, cells: string[], columns: number, mappin
   const rawTime = cell("time");
   const wall = parseWallTime(rawTime, options.dateOrder);
   let executedAt: number | null = null;
-  if (!wall) errors.push(`Time "${rawTime}" does not match the chosen date order.`);
+  if (!wall) errors.push(`Time ${quoted(rawTime)} does not match the chosen date order.`);
   else {
     const instant = zonedToUtc(wall, options.timeZone);
     if (instant === "gap") errors.push(`Time ${rawTime} does not exist in ${options.timeZone} (daylight saving change).`);
@@ -350,7 +373,7 @@ export function parseDeal(line: number, cells: string[], columns: number, mappin
     return { line, kind: "balance", deal, type: cell("type"), executedAt, rawTime, amount: profit };
   }
   if (typeText !== "buy" && typeText !== "sell") {
-    errors.push(`Type "${cell("type")}" is not a supported MT5 deal type.`);
+    errors.push(`Type ${quoted(cell("type"))} is not a supported MT5 deal type.`);
     return { line, kind: "invalid", errors };
   }
   const position = cell("position");
@@ -361,7 +384,7 @@ export function parseDeal(line: number, cells: string[], columns: number, mappin
   if (!SYMBOL.test(symbol)) errors.push("Symbol is missing or not valid.");
   const entryText = cell("entry").toLowerCase().replace(/[^a-z]/g, "");
   const entry = Object.hasOwn(ENTRIES, entryText) ? ENTRIES[entryText] : null;
-  if (!entry) errors.push(`Direction "${cell("entry")}" must be in, out, in/out or out by.`);
+  if (!entry) errors.push(`Direction ${quoted(cell("entry"))} must be in, out, in/out or out by.`);
   const volume = number("volume", "Volume", { positive: true });
   if (volume !== null && volume >= 10_000_000_000n * SCALE) errors.push("Volume is too large.");
   const price = number("price", "Price", { positive: true });
@@ -580,7 +603,15 @@ export function reviewDeals(
   }
 
   const byKey = new Map(existing.trades.filter((t) => t.externalKey).map((t) => [t.externalKey!, t]));
-  const manual = existing.trades.filter((t) => t.manual && !t.voided);
+  const dayKey = (symbol: string, direction: string, day: string) => `${symbol.toUpperCase()}|${direction}|${day}`;
+  const manual = new Map<string, string[]>();
+  for (const t of existing.trades) {
+    if (!t.manual || t.voided) continue;
+    const key = dayKey(t.symbol, t.direction, t.day);
+    const same = manual.get(key);
+    if (same) same.push(t.id);
+    else manual.set(key, [t.id]);
+  }
   const positions: PositionItem[] = [];
   for (const [position, deals] of groups) {
     deals.sort((a, b) => a.executedAt - b.executedAt || a.line - b.line);
@@ -610,9 +641,7 @@ export function reviewDeals(
       item = { ...base, status: "invalid", note: "A deal of this position is already recorded under another trade." };
     } else {
       const t = built.trade;
-      const candidates = manual
-        .filter((m) => m.symbol.toUpperCase() === t.symbol.toUpperCase() && m.direction === t.direction && m.day === t.tradingDay)
-        .map((m) => m.id);
+      const candidates = manual.get(dayKey(t.symbol, t.direction, t.tradingDay)) ?? [];
       item = candidates.length
         ? { ...base, trade: t, candidates, status: "ambiguous", note: `Possible match with ${candidates.length === 1 ? "a historical manual trade" : `${candidates.length} historical manual trades`} on the same day. Choose what to do.` }
         : { ...base, trade: t, status: "new", note: unlinkedNote(deals) };
@@ -643,6 +672,9 @@ export function reviewDeals(
   };
 }
 
+/** A file read and checked without any saved record; `review` compares it with the account's, which is quick. */
+export type PreparedImport = { error: string } | { table: Mt5Table; review: (existing: ExistingRecords) => Mt5Review };
+
 /** The whole check of one file: table, mapping, options and every row. */
 export function checkMt5File(
   text: string,
@@ -651,6 +683,11 @@ export function checkMt5File(
   existing: ExistingRecords,
   now: number,
 ): { error: string } | { table: Mt5Table; review: Mt5Review } {
+  const checked = prepareMt5File(text, mapping, options, now);
+  return "error" in checked ? checked : { table: checked.table, review: checked.review(existing) };
+}
+
+export function prepareMt5File(text: string, mapping: DealMapping, options: Mt5Options, now: number): PreparedImport {
   const optionProblem = optionsError(options);
   if (optionProblem) return { error: optionProblem };
   const table = readTable(text, options.headerLine);
@@ -658,7 +695,7 @@ export function checkMt5File(
   const problem = dealMappingError(mapping, table.headers.length);
   if (problem) return { error: problem };
   const rows = table.rows.map((r) => parseDeal(r.line, r.cells, table.headers.length, mapping, options, now));
-  return { table, review: reviewDeals(rows, existing, mapping.fee !== null) };
+  return { table, review: (existing) => reviewDeals(rows, existing, mapping.fee !== null) };
 }
 
 /** Owner choices for ambiguous positions: import as a separate trade, or keep the historical manual trade and record the match. */

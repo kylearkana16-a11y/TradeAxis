@@ -4,6 +4,9 @@ import { PERSONAL } from "@/lib/mode";
 import { authClient } from "@/server/auth-client";
 import { verifiedViewer } from "@/server/session";
 
+/** Sign-in and recovery forms are a few hundred bytes. Only a signed-in user may send more (reports and files). */
+const VISITOR_BODY = 64_000;
+
 /** Refreshes the session and turns visitors away. Never the only check: pages and data functions call `requireUser`. */
 export async function proxy(request: NextRequest) {
   if (!PERSONAL) return NextResponse.next();
@@ -19,7 +22,11 @@ export async function proxy(request: NextRequest) {
       for (const [name, value] of Object.entries(headers ?? {})) response.headers.set(name, value);
     },
   });
-  if ((await verifiedViewer(client)) || isPublicPath(request.nextUrl.pathname)) return response;
+  if (await verifiedViewer(client)) return response;
+  if (isPublicPath(request.nextUrl.pathname)) {
+    if (Number(request.headers.get("content-length") ?? 0) <= VISITOR_BODY) return response;
+    return new NextResponse(null, { status: 413, headers: { "cache-control": "no-store" } });
+  }
 
   const login = request.nextUrl.clone();
   login.pathname = "/login";

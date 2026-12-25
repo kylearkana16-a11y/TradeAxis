@@ -11,6 +11,7 @@ import type { VerifiedClaims } from "@/server/db";
 import { accountRecords, audit, type Db, inWorkspace, isUniqueViolation, RecordError } from "./core";
 import { FILE_VIEW, readyFile, stageParentFiles } from "./files";
 import { lockedRateFor, type RecordRate } from "./currency";
+import { withDayRate } from "./fx-auto";
 
 /** A form as the browser sends it. Every field is read again as text and validated by the same builders the pages use. */
 export type LedgerDraft = { scope: "general"; fields: GeneralRecordInput; rate?: RecordRate } | { scope: "account"; fields: FinancialRecordInput };
@@ -181,19 +182,19 @@ const changedFields = (before: CashRecord, after: CashRecord) =>
  * nothing, so a double click or a retry after a lost answer never records a payment twice.
  */
 export function createLedgerEntry(viewer: VerifiedClaims, id: string, draft: LedgerDraft, today: string) {
-  return inWorkspace(viewer, async (db, workspaceId) => {
+  return withDayRate((dayRate) => inWorkspace(viewer, async (db, workspaceId) => {
     const { record, amount } = validated(draft, await accountsOf(db, workspaceId), id, today);
     const known = await db.ledgerEntry.findFirst({ where: { id, workspaceId }, select: ENTRY });
     if (known) return { record: toCashRecord(known), repeated: true };
     // The rate is resolved (and a typed one saved) before the record, in the same transaction: both are saved or neither is.
-    const fxRateId = await lockedRateFor(db, viewer, workspaceId, record, draft.scope === "general" ? (draft.rate ?? NO_RATE) : NO_RATE, today);
+    const fxRateId = await lockedRateFor(db, viewer, workspaceId, record, draft.scope === "general" ? (draft.rate ?? NO_RATE) : NO_RATE, today, undefined, dayRate);
     const { count } = await db.ledgerEntry.createMany({ data: [{ id, workspaceId, source: "manual", ...columns(record, amount, fxRateId) }], skipDuplicates: true });
     const row = await db.ledgerEntry.findFirst({ where: { id, workspaceId }, select: ENTRY });
     // The id exists outside this workspace: refuse without saying more.
     if (!row) throw new RecordError("duplicate", "This record could not be saved. Reload the page and enter it again.");
     if (count) await audit(db, viewer, workspaceId, "ledger_entry.created", "ledger_entry", id, { fields: Object.keys(columns(record, amount)) });
     return { record: toCashRecord(row), repeated: count === 0 };
-  });
+  }));
 }
 
 /**
@@ -202,7 +203,7 @@ export function createLedgerEntry(viewer: VerifiedClaims, id: string, draft: Led
  * amount; its date follows to the receipt while the receipt is active. A partial review is checked again against the new amount.
  */
 export function updateLedgerEntry(viewer: VerifiedClaims, id: string, draft: LedgerDraft, today: string) {
-  return inWorkspace(viewer, async (db, workspaceId) => {
+  return withDayRate((dayRate) => inWorkspace(viewer, async (db, workspaceId) => {
     const before = toCashRecord(await lockedEntry(db, workspaceId, id));
     if (isGeneral(before) !== (draft.scope === "general")) throw new RecordError("invalid", "A record cannot move between general and account-specific.");
     // A historical link to a demo account may stay on its own record; a new one is refused.
@@ -222,14 +223,14 @@ export function updateLedgerEntry(viewer: VerifiedClaims, id: string, draft: Led
       if (record.date < since && !linked.reversalKind) throw new RecordError("invalid", `This payout is a receipt of one pending since ${since}. Enter a date from ${since}.`);
     }
     // An unchanged currency and date keep the rate the record was saved with (historical protection).
-    const fxRateId = await lockedRateFor(db, viewer, workspaceId, record, draft.scope === "general" ? (draft.rate ?? NO_RATE) : NO_RATE, today, before);
+    const fxRateId = await lockedRateFor(db, viewer, workspaceId, record, draft.scope === "general" ? (draft.rate ?? NO_RATE) : NO_RATE, today, before, dayRate);
     const saved = toCashRecord(await db.ledgerEntry.update({ where: { id }, data: columns(record, amount, fxRateId), select: ENTRY }));
     if (linked && !linked.reversalKind && saved.date !== before.date) {
       await db.payoutSettlement.update({ where: { id: linked.id }, data: { receivedDate: dateColumn(saved.date) } });
     }
     await audit(db, viewer, workspaceId, "ledger_entry.updated", "ledger_entry", id, { fields: changedFields(before, saved) });
     return { record: saved, settlements: await settlementsOf(db, workspaceId) };
-  });
+  }));
 }
 
 const HISTORY = "This payout has settlement history. Reverse a receipt instead of deleting; the history is kept.";

@@ -5,6 +5,8 @@ import { formatUsd } from "@/lib/format";
 
 export const MAX_IMPORT_MB = 1;
 export const MAX_IMPORT_ROWS = 2000;
+/** P2K.2: what any CSV file may hold, far above the rows and columns an import accepts, so a file of separators cannot fill the memory. */
+export const CSV_LIMITS = { records: 60_000, cells: 1_000_000 } as const;
 
 export interface CsvFile {
   headers: string[];
@@ -35,31 +37,48 @@ export function csvRecords(source: string): { error: string } | { delimiter: str
   let cells: string[] = [];
   let cell = "";
   let quoted = false;
+  /** Whether the cell holds only spaces so far. Asking the text itself at every quote would read it again each time. */
+  let blank = true;
+  let total = 0;
   let line = 1;
   let start = 1;
-  const endRecord = () => {
+  const endCell = () => {
     cells.push(cell.trim());
+    cell = "";
+    blank = true;
+    total++;
+  };
+  const endRecord = () => {
+    endCell();
     if (cells.some(Boolean)) records.push({ line: start, cells });
     cells = [];
-    cell = "";
     start = line;
   };
   for (let i = 0; i < text.length; i++) {
+    if (total > CSV_LIMITS.cells || records.length > CSV_LIMITS.records) return { error: "The file has too many rows or columns to read." };
     const char = text[i];
     const newline = char === "\n" || (char === "\r" && text[i + 1] !== "\n");
     if (newline) line++;
     if (quoted) {
-      if (char !== '"') cell += char;
-      else if (text[i + 1] === '"') cell += text[++i];
-      else quoted = false;
-    } else if (char === '"' && !cell.trim()) {
+      if (char === '"') {
+        if (text[i + 1] !== '"') {
+          quoted = false;
+          continue;
+        }
+        i++;
+      }
+      cell += char;
+      if (blank && char.trim()) blank = false;
+    } else if (char === '"' && blank) {
       quoted = true;
       cell = "";
     } else if (char === delimiter) {
-      cells.push(cell.trim());
-      cell = "";
+      endCell();
     } else if (newline) endRecord();
-    else if (char !== "\r") cell += char;
+    else if (char !== "\r") {
+      cell += char;
+      if (blank && char.trim()) blank = false;
+    }
   }
   if (quoted) return { error: "A quoted value is never closed. Check the file and export it again." };
   endRecord();

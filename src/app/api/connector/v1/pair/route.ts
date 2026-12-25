@@ -1,8 +1,9 @@
 import type { NextRequest } from "next/server";
 import { parsePairRequest } from "@/lib/connector/protocol";
 import { PERSONAL } from "@/lib/mode";
+import { enterInTurn } from "@/server/concurrency";
 import { RATE, withinLimit } from "@/server/connector-auth";
-import { answer, clientKey, readJson, refuse } from "@/server/connector-route";
+import { answer, BODY, clientKey, readJson, refuse, UNKNOWN_CLIENT } from "@/server/connector-route";
 import { pairConnector } from "@/server/dal/connector";
 
 /**
@@ -11,18 +12,28 @@ import { pairConnector } from "@/server/dal/connector";
  */
 export const dynamic = "force-dynamic";
 
+const TOO_MANY = "Too many pairing attempts. Wait 10 minutes.";
+
 export async function POST(request: NextRequest) {
   if (!PERSONAL) return refuse(404, "unavailable", "Connectors pair only with the private workspace.");
-  if (!withinLimit(`pair:${clientKey(request)}`, RATE.pair.limit, RATE.pair.windowMs)) return refuse(429, "rate", "Too many pairing attempts. Wait 10 minutes.");
-  const body = await readJson(request);
+  // As for connection codes: without a known address only a wrong code is refused by the shared count.
+  const client = clientKey(request);
+  const within = withinLimit(`pair:${client}`, RATE.pair.limit, RATE.pair.windowMs);
+  if (!within && client !== UNKNOWN_CLIENT) return refuse(429, "rate", TOO_MANY);
+  const body = await readJson(request, BODY.small);
   if ("error" in body) return refuse(body.status, "invalid", body.error);
   const parsed = parsePairRequest(body.value);
   if ("error" in parsed) return refuse(422, "invalid", parsed.error);
+  const leave = await enterInTurn("connect", 2, 50, 10_000);
+  if (!leave) return refuse(503, "unavailable", "TradeAxis is busy. Try again in a minute.");
   try {
     const result = await pairConnector(parsed);
+    if (result.status === 401 && !within) return refuse(429, "rate", TOO_MANY);
     return answer(result.status, result.body);
   } catch (error) {
     console.error("connector pair failed:", (error as Error).name);
     return refuse(503, "unavailable", "TradeAxis could not pair the connector right now. Try again in a minute.");
+  } finally {
+    leave();
   }
 }

@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { parseCaptureRequest } from "@/lib/connector/capture";
-import { countDenied, deviceGate } from "@/server/connector-gate";
-import { answer, readJson, refuse } from "@/server/connector-route";
+import { deviceAnswer, deviceGate } from "@/server/connector-gate";
+import { BODY, readJson, refuse } from "@/server/connector-route";
 import { authorizeCapture } from "@/server/dal/captures";
 
 /**
@@ -11,18 +11,18 @@ import { authorizeCapture } from "@/server/dal/captures";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
-  const gate = deviceGate(request);
+  const gate = deviceGate(request, { rate: "capture", atOnce: 2 });
   if ("refusal" in gate) return gate.refusal;
-  const body = await readJson(request);
-  if ("error" in body) return refuse(body.status, "invalid", body.error);
-  const parsed = parseCaptureRequest(body.value);
-  if ("error" in parsed) return refuse(422, "invalid", parsed.error);
   try {
-    const result = await authorizeCapture(gate.hash, parsed);
-    if (countDenied(result.status, gate.client)) return refuse(429, "rate", "Too many refused requests. Wait 10 minutes.");
-    return answer(result.status, result.body);
+    const body = await readJson(request, BODY.small);
+    if ("error" in body) return refuse(body.status, "invalid", body.error);
+    const parsed = parseCaptureRequest(body.value);
+    if ("error" in parsed) return refuse(422, "invalid", parsed.error);
+    return deviceAnswer(gate, await authorizeCapture(gate.hash, parsed));
   } catch (error) {
     console.error("capture authorization failed:", (error as Error).name);
     return refuse(503, "unavailable", "TradeAxis could not authorize this screenshot. The connector tries again.");
+  } finally {
+    gate.done();
   }
 }

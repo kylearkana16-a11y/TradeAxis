@@ -1,8 +1,8 @@
 import type { NextRequest } from "next/server";
 import { DESKTOP, parseDesktopClaim } from "@/lib/connector/protocol";
 import { PERSONAL } from "@/lib/mode";
-import { RATE, withinLimit } from "@/server/connector-auth";
-import { answer, clientKey, readJson, refuse } from "@/server/connector-route";
+import { noteToken, RATE, sha256, withinLimit } from "@/server/connector-auth";
+import { answer, BODY, clientKey, readJson, refuse } from "@/server/connector-route";
 import { claimDesktop } from "@/server/dal/connector";
 
 /**
@@ -14,13 +14,16 @@ export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
   if (!PERSONAL) return refuse(404, "unavailable", "Connectors authorize only with the private workspace.");
-  if (!withinLimit(`claim:${clientKey(request)}`, RATE.claim.limit, RATE.claim.windowMs)) return refuse(429, "rate", "Too many requests. Wait 10 minutes.");
-  const body = await readJson(request);
+  const client = clientKey(request);
+  if (!withinLimit(`claim:${client}`, RATE.claim.limit, RATE.claim.windowMs)) return refuse(429, "rate", "Too many requests. Wait 10 minutes.");
+  const body = await readJson(request, BODY.claim);
   if ("error" in body) return refuse(body.status, "invalid", body.error);
   const parsed = parseDesktopClaim(body.value);
   if ("error" in parsed) return refuse(422, "invalid", parsed.error);
   try {
-    return answer(200, { ok: true, terminals: await claimDesktop(parsed), poll: 3, expiresInMinutes: DESKTOP.claimMinutes });
+    const terminals = await claimDesktop(parsed);
+    for (const t of terminals) if (t.status === "active") noteToken(sha256(t.token), true, client);
+    return answer(200, { ok: true, terminals, poll: 3, expiresInMinutes: DESKTOP.claimMinutes });
   } catch (error) {
     console.error("connector claim failed:", (error as Error).name);
     return refuse(503, "unavailable", "TradeAxis could not complete the authorization right now. The connector tries again.");

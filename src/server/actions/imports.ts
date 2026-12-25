@@ -1,8 +1,10 @@
 "use server";
 
 import { PERSONAL } from "@/lib/mode";
-import { DEAL_FIELDS, type DealMapping, type Decisions, MAX_MT5_BYTES, type Mt5Options } from "@/lib/mt5-import";
+import { DEAL_FIELDS, type DealMapping, type Decisions, MAX_MT5_BYTES, MAX_MT5_ROWS, type Mt5Options } from "@/lib/mt5-import";
 import { type ImportFormat, MAX_REPORT_BYTES } from "@/lib/mt5-report";
+import { enter, enterInTurn } from "@/server/concurrency";
+import { withinLimit } from "@/server/connector-auth";
 import { RecordError } from "@/server/dal/core";
 import * as dal from "@/server/dal/imports";
 import { requireUser } from "@/server/session";
@@ -18,6 +20,26 @@ async function run<T>(name: string, work: (viewer: Awaited<ReturnType<typeof req
   }
 }
 
+/** P2K.2: reading a large file keeps the processor busy, so files are read two at a time, one per user, and each user has a limit. */
+const READS = { atOnce: 2, waiting: 20, waitMs: 20_000, perUser: 120, windowMs: 10 * 60_000 } as const;
+
+async function oneFile<T>(viewer: { sub: string }, work: () => Promise<T>): Promise<T> {
+  const leaveOwn = enter(`import:${viewer.sub}`, 1);
+  if (!leaveOwn) throw new RecordError("invalid", "Another file of yours is still being checked or imported. Wait for it, then try again. Nothing was imported.");
+  try {
+    if (!withinLimit(`import:${viewer.sub}`, READS.perUser, READS.windowMs)) throw new RecordError("invalid", "Too many files in a short time. Wait 10 minutes, then try again. Nothing was imported.");
+    const leave = await enterInTurn("import", READS.atOnce, READS.waiting, READS.waitMs);
+    if (!leave) throw new RecordError("invalid", "TradeAxis is reading other files right now. Try again in a moment. Nothing was imported.");
+    try {
+      return await work();
+    } finally {
+      leave();
+    }
+  } finally {
+    leaveOwn();
+  }
+}
+
 const invalid = (error: string): never => {
   throw new RecordError("invalid", error);
 };
@@ -29,7 +51,7 @@ const invalid = (error: string): never => {
 function importInput(raw: unknown): dal.ImportInput {
   const source = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const format: ImportFormat = source.format === "html" || source.format === "xlsx" || source.format === "xml" ? source.format : "csv";
-  const fileName = typeof source.fileName === "string" ? source.fileName : "import.csv";
+  const fileName = typeof source.fileName === "string" ? source.fileName.slice(-1000) : "import.csv";
   if (format !== "csv") {
     // A native MT5 report travels as the file's own bytes and is read again here; nothing the browser read is trusted.
     const data = typeof source.data === "string" ? source.data : invalid("Choose a report file.");
@@ -64,22 +86,22 @@ function importInput(raw: unknown): dal.ImportInput {
 function decisionsOf(raw: unknown): Decisions {
   if (!raw || typeof raw !== "object") return {};
   const out: Decisions = {};
-  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>).slice(0, MAX_MT5_ROWS)) {
     if (/^POSITION:\d{1,20}$/.test(key) && (value === "import" || value === "keep")) out[key] = value;
   }
   return out;
 }
 
 export async function previewImportAction(input: unknown) {
-  return run("preview import", (viewer) => dal.previewImport(viewer, importInput(input)));
+  return run("preview import", (viewer) => oneFile(viewer, () => dal.previewImport(viewer, importInput(input))));
 }
 
 export async function confirmImportAction(input: unknown, digest: unknown, decisions: unknown) {
-  return run("confirm import", (viewer) => {
+  return run("confirm import", (viewer) => oneFile(viewer, async () => {
     const checked = importInput(input);
     if (typeof digest !== "string" || !/^[0-9a-f]{64}$/.test(digest)) invalid("Preview the file again before importing.");
     return dal.confirmImport(viewer, checked, digest as string, decisionsOf(decisions));
-  });
+  }));
 }
 
 export async function listImportsAction() {

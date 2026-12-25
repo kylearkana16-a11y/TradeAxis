@@ -1,4 +1,5 @@
 import { decodeCsv } from "@/lib/imports";
+import { elements, firstElement, openTags, readHtmlRows, withoutTags } from "@/lib/markup";
 import {
   type DealMapping,
   type DealRow,
@@ -10,9 +11,11 @@ import {
   type Mt5Options,
   type Mt5Review,
   type Mt5Table,
+  type PreparedImport,
   parseDeal,
   parseDecimal,
   parseWallTime,
+  quoted,
   reviewDeals,
   type TradeDealRow,
   zonedToUtc,
@@ -37,11 +40,26 @@ export type ImportFormat = "csv" | ReportFormat;
 export const REPORT_FORMATS: Record<ReportFormat, string> = { html: "mt5-report-html-v1", xlsx: "mt5-report-xlsx-v1", xml: "mt5-report-xml-v1" };
 export const MAX_REPORT_MB = 10;
 export const MAX_REPORT_BYTES = MAX_REPORT_MB * 1024 * 1024;
-/** Unpacked size allowed for one part of a workbook, and for all parts together (a compressed file can unpack to far more). */
-const MAX_PART_BYTES = 64 * 1024 * 1024;
-const MAX_UNPACKED_BYTES = 96 * 1024 * 1024;
-const MAX_GRID_ROWS = 60_000;
-const MATCH_BUDGET = 200_000;
+/**
+ * P2K.2 limits of one file. A report with the most rows TradeAxis imports (MAX_MT5_ROWS positions and deals, and their orders) stays well
+ * below each of them. Together with the single-pass reading (src/lib/markup.ts) they bound the time and memory any file can take.
+ */
+export const REPORT_LIMITS = {
+  /** Unpacked size of one part of a workbook, and of all parts together (a compressed file can unpack to far more). */
+  partBytes: 40 * 1024 * 1024,
+  unpackedBytes: 48 * 1024 * 1024,
+  rows: 60_000,
+  columns: 256,
+  /** Cells of the whole report, the empty ones before a filled one included. */
+  cells: 1_000_000,
+  /** Characters of one cell. MT5's longest are a comment or a broker's name. */
+  cellText: 4_000,
+  /** Pairs of a closing deal and a position it may belong to, and steps spent on telling them apart: per group of positions, and in all. */
+  pairs: 2_500_000,
+  matchSteps: 200_000,
+  totalMatchSteps: 2_000_000,
+} as const;
+const MAX_ERROR = 600;
 
 export const FILE_TYPES = ".csv,.html,.htm,.xlsx,.xml";
 
@@ -66,7 +84,8 @@ function decodeEntities(text: string): string {
     return code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff) ? String.fromCodePoint(code) : "";
   });
 }
-const cellText = (html: string) => decodeEntities(html.replace(/<[^>]*>/g, " ")).replace(/[\s\u00a0]+/g, " ").trim();
+const oneLine = (text: string) => text.replace(/[\s\u00a0]+/g, " ").trim();
+const cellText = (html: string) => oneLine(decodeEntities(withoutTags(html)));
 
 /** UTF-16 (MT5 writes its reports and workbook parts as UTF-16 with a byte order mark) or UTF-8. */
 function decodeText(bytes: Uint8Array): string {
@@ -89,37 +108,60 @@ const trimEnd = (cells: string[]) => {
   return cells.slice(0, end);
 };
 
-/** Table rows of an HTML report. Cells MT5 hides (class "hidden") are left out on every row, as a browser shows them. */
-export function htmlGrid(text: string): GridRow[] {
-  const clean = text
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(script|style|noscript|template|iframe|object|svg|math)\b[\s\S]*?<\/\1\s*>/gi, " ");
-  const rows: GridRow[] = [];
-  for (const row of clean.matchAll(/<tr\b[^>]*>([\s\S]*?)(?=<tr\b|<\/table\s*>|$)/gi)) {
-    if (rows.length >= MAX_GRID_ROWS) refuse("The report has too many rows.");
-    const cells: string[] = [];
-    for (const cell of row[1].matchAll(/<(td|th)\b([^>]*)>([\s\S]*?)(?=<\/?(?:td|th|tr)\b|<\/table\s*>|$)/gi)) {
-      const attrs = cell[2];
-      if (/\bclass\s*=\s*["']?[^"'>]*\bhidden\b/i.test(attrs) || /display\s*:\s*none/i.test(attrs)) continue;
-      cells.push(cellText(cell[3]));
-    }
-    rows.push({ line: rows.length + 1, cells: trimEnd(cells) });
+/** Collects a report's rows within REPORT_LIMITS, and refuses a file that exceeds one of them. */
+class Grid {
+  readonly rows: GridRow[] = [];
+  private cells: string[] = [];
+  private total = 0;
+
+  /** Places a cell; the columns skipped before it are empty. */
+  place(index: number, value: string) {
+    if (index >= REPORT_LIMITS.columns) refuse("The report has a row with too many columns.");
+    if (value.length > REPORT_LIMITS.cellText) refuse("The report has a cell with too much text.");
+    this.total += Math.max(1, index + 1 - this.cells.length);
+    if (this.total > REPORT_LIMITS.cells) refuse("The report has too many cells.");
+    while (this.cells.length < index) this.cells.push("");
+    this.cells[index] = value;
   }
-  return rows;
+  get width() {
+    return this.cells.length;
+  }
+  endRow(line = this.rows.length + 1) {
+    if (this.rows.length >= REPORT_LIMITS.rows) refuse("The report has too many rows.");
+    this.rows.push({ line, cells: trimEnd(this.cells) });
+    this.cells = [];
+  }
 }
 
-const attr = (attrs: string, name: string) => new RegExp(`(?:^|\\s)${name}\\s*=\\s*"([^"]*)"`).exec(attrs)?.[1];
+/** A cell that MT5 marks as not shown: a class named "hidden", or display:none. */
+function isHidden(attrs: string): boolean {
+  for (const found of attrs.matchAll(/\bclass\s*=\s*["']?([^"'>]*)/gi)) if (/\bhidden\b/i.test(found[1])) return true;
+  return /display\s*:\s*none/i.test(attrs);
+}
+
+/** Table rows of an HTML report. Cells MT5 hides (class "hidden") are left out on every row, as a browser shows them. */
+export function htmlGrid(text: string): GridRow[] {
+  const grid = new Grid();
+  readHtmlRows(text, {
+    cell: (attrs, content) => {
+      if (!isHidden(attrs)) grid.place(grid.width, cellText(content));
+    },
+    row: () => grid.endRow(),
+  });
+  return grid.rows;
+}
+
+const ATTRIBUTES = new Map<string, RegExp>();
+function attr(attrs: string, name: string): string | undefined {
+  let pattern = ATTRIBUTES.get(name);
+  if (!pattern) ATTRIBUTES.set(name, (pattern = new RegExp(`(?:^|\\s)${name}\\s*=\\s*"([^"]*)"`)));
+  return pattern.exec(attrs)?.[1];
+}
 const columnOf = (ref: string | undefined) => {
   const letters = ref ? /^([A-Z]{1,3})\d+$/.exec(ref)?.[1] : undefined;
   if (!letters) return null;
   return [...letters].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
 };
-
-function placeCell(cells: string[], index: number, value: string) {
-  if (index > 255) refuse("The report has a row with too many columns.");
-  while (cells.length < index) cells.push("");
-  cells[index] = value;
-}
 
 function noDeclarations(xml: string) {
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) refuse("The file declares a document type or entities. TradeAxis does not read such files.");
@@ -134,54 +176,56 @@ export async function xlsxGrid(bytes: Uint8Array): Promise<GridRow[]> {
   let unpacked = 0;
   const part = async (name: string, optional = false) => {
     const entry = entries.get(name);
+    if (entry && unpacked + entry.size > REPORT_LIMITS.unpackedBytes) refuse("The workbook unpacks to more data than TradeAxis reads.");
     if (!entry) return optional ? null : refuse("The workbook is missing a part. Save the report from MT5 again.");
     const data = await readEntry(bytes, entry);
     unpacked += data.length;
-    if (unpacked > MAX_UNPACKED_BYTES) refuse("The workbook unpacks to more data than TradeAxis reads.");
     const xml = decodeText(data);
     noDeclarations(xml);
     return xml;
   };
   const workbook = (await part("xl/workbook.xml"))!;
-  const sheet = /<sheet\b([^>]*)>/.exec(workbook)?.[1] ?? "";
+  const sheet = openTags(workbook, "sheet").next().value ?? "";
   const relId = /\b[A-Za-z]+:id\s*=\s*"([^"]+)"/.exec(sheet)?.[1];
   const rels = (await part("xl/_rels/workbook.xml.rels"))!;
   let target: string | undefined;
-  for (const rel of rels.matchAll(/<Relationship\b([^>]*)>/g)) if (attr(rel[1], "Id") === relId) target = attr(rel[1], "Target");
+  for (const rel of openTags(rels, "Relationship")) if (attr(rel, "Id") === relId) target = attr(rel, "Target");
   if (!target || target.includes("..") || /^[a-z]+:/i.test(target)) refuse("The workbook has no readable first worksheet.");
   const sheetXml = (await part(target!.startsWith("/") ? target!.slice(1) : `xl/${target}`))!;
 
   const shared: string[] = [];
   const strings = await part("xl/sharedStrings.xml", true);
-  for (const si of strings?.matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g) ?? []) {
-    const runs = si[1].replace(/<rPh\b[\s\S]*?<\/rPh>/g, "");
-    shared.push(decodeEntities([...runs.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map((t) => t[1]).join("")));
+  /** The text runs of a string, without its phonetic hints. */
+  const textOf = (body: string) => {
+    let text = "";
+    for (const run of elements(body, "t", "rPh")) if (run.name === "t") text += run.body;
+    return decodeEntities(text);
+  };
+  for (const si of elements(strings ?? "", "si")) {
+    if (shared.length >= REPORT_LIMITS.cells) refuse("The workbook has too many texts.");
+    shared.push(textOf(si.body));
   }
 
-  const rows: GridRow[] = [];
+  const grid = new Grid();
   let previous = 0;
-  for (const row of sheetXml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
-    if (rows.length >= MAX_GRID_ROWS) refuse("The report has too many rows.");
-    const line = Number(attr(row[1], "r") ?? previous + 1);
+  for (const row of elements(sheetXml, "row")) {
+    const line = Number(attr(row.attrs, "r") ?? previous + 1);
     if (!Number.isInteger(line) || line <= previous) refuse("The worksheet rows are out of order.");
     previous = line;
-    const cells: string[] = [];
-    for (const c of (row[2] ?? "").matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
-      const index = columnOf(attr(c[1], "r")) ?? cells.length;
-      const type = attr(c[1], "t");
-      const body = c[2] ?? "";
-      const value = /<v\b[^>]*>([\s\S]*?)<\/v>/.exec(body)?.[1] ?? "";
+    for (const c of elements(row.body, "c")) {
+      const index = columnOf(attr(c.attrs, "r")) ?? grid.width;
+      const type = attr(c.attrs, "t");
+      const value = firstElement(c.body, "v")?.body ?? "";
       let text: string;
       if (type === "s") {
         const at = Number(value);
         text = value !== "" && Number.isInteger(at) && at >= 0 && at < shared.length ? shared[at] : refuse("The workbook refers to a missing text.");
-      } else if (type === "inlineStr") text = decodeEntities([...body.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map((t) => t[1]).join(""));
-      else text = decodeEntities(value);
-      placeCell(cells, index, text.replace(/[\s\u00a0]+/g, " ").trim());
+      } else text = type === "inlineStr" ? textOf(c.body) : decodeEntities(value);
+      grid.place(index, oneLine(text));
     }
-    rows.push({ line, cells: trimEnd(cells) });
+    grid.endRow(line);
   }
-  return rows;
+  return grid.rows;
 }
 
 /** Rows of the first worksheet of an XML Spreadsheet 2003 file (the older Office XML format). */
@@ -190,27 +234,24 @@ export function spreadsheetMlGrid(xml: string): GridRow[] {
   if (!/urn:schemas-microsoft-com:office:spreadsheet/.test(xml)) {
     refuse("This XML file is not an Office spreadsheet. In MT5, Open XML saves an .xlsx file: upload that, or the HTML report.");
   }
-  const sheet = /<(?:ss:)?Worksheet\b[^>]*>([\s\S]*?)<\/(?:ss:)?Worksheet>/.exec(xml)?.[1] ?? "";
-  const rows: GridRow[] = [];
+  const sheet = firstElement(xml, "Worksheet", "ss:Worksheet")?.body ?? "";
+  const grid = new Grid();
   let line = 0;
-  for (const row of sheet.matchAll(/<(?:ss:)?Row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:ss:)?Row>)/g)) {
-    if (rows.length >= MAX_GRID_ROWS) refuse("The report has too many rows.");
-    const index = Number(attr(row[1], "ss:Index") ?? line + 1);
+  for (const row of elements(sheet, "Row", "ss:Row")) {
+    const index = Number(attr(row.attrs, "ss:Index") ?? line + 1);
     if (!Number.isInteger(index) || index <= line) refuse("The worksheet rows are out of order.");
     line = index;
-    const cells: string[] = [];
     let column = 0;
-    for (const c of (row[2] ?? "").matchAll(/<(?:ss:)?Cell\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:ss:)?Cell>)/g)) {
-      const at = attr(c[1], "ss:Index");
+    for (const c of elements(row.body, "Cell", "ss:Cell")) {
+      const at = attr(c.attrs, "ss:Index");
       if (at !== undefined) column = Number(at) - 1;
-      if (!Number.isInteger(column) || column < cells.length) refuse("The worksheet cells are out of order.");
-      const data = /<(?:ss:)?Data\b[^>]*>([\s\S]*?)<\/(?:ss:)?Data>/.exec(c[2] ?? "")?.[1] ?? "";
-      placeCell(cells, column, cellText(data));
-      column += 1 + Number(attr(c[1], "ss:MergeAcross") ?? 0);
+      if (!Number.isInteger(column) || column < grid.width) refuse("The worksheet cells are out of order.");
+      grid.place(column, cellText(firstElement(c.body, "Data", "ss:Data")?.body ?? ""));
+      column += 1 + Number(attr(c.attrs, "ss:MergeAcross") ?? 0);
     }
-    rows.push({ line, cells: trimEnd(cells) });
+    grid.endRow(line);
   }
-  return rows;
+  return grid.rows;
 }
 
 /* ---------- zip (the container of an .xlsx file) ---------- */
@@ -257,7 +298,7 @@ function zipEntries(bytes: Uint8Array): Map<string, ZipEntry> {
 
 async function readEntry(bytes: Uint8Array, entry: ZipEntry): Promise<Uint8Array> {
   if (entry.flags & 1) refuse("The workbook is encrypted. Save the report from MT5 again without a password.");
-  if (entry.size > MAX_PART_BYTES || entry.compressed === 0xffffffff) refuse("The workbook unpacks to more data than TradeAxis reads.");
+  if (entry.size > REPORT_LIMITS.partBytes || entry.compressed === 0xffffffff) refuse("The workbook unpacks to more data than TradeAxis reads.");
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (entry.offset + 30 > bytes.length || view.getUint32(entry.offset, true) !== 0x04034b50) refuse("The workbook is damaged.");
   const start = entry.offset + 30 + view.getUint16(entry.offset + 26, true) + view.getUint16(entry.offset + 28, true);
@@ -269,31 +310,25 @@ async function readEntry(bytes: Uint8Array, entry: ZipEntry): Promise<Uint8Array
   }
   if (entry.method !== 8) refuse("The workbook uses an unsupported compression.");
   const reader = new Blob([data.slice()]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
-  const chunks: Uint8Array[] = [];
+  const out = new Uint8Array(entry.size);
   let total = 0;
   try {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      total += value.length;
       // Stops a part that unpacks to more than it declares.
-      if (total > entry.size) {
+      if (total + value.length > entry.size) {
         await reader.cancel();
         refuse("The workbook is damaged: a part is larger than it declares.");
       }
-      chunks.push(value);
+      out.set(value, total);
+      total += value.length;
     }
   } catch (error) {
     if (error instanceof ReportError) throw error;
     refuse("The workbook is damaged and could not be unpacked.");
   }
   if (total !== entry.size) refuse("The workbook is damaged: a part is shorter than it declares.");
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.length;
-  }
   return out;
 }
 
@@ -417,7 +452,8 @@ export async function parseReport(bytes: Uint8Array, format: ReportFormat): Prom
     }
     return { report: readReport(spreadsheetMlGrid(text), format) };
   } catch (error) {
-    if (error instanceof ReportError) return { error: error.message };
+    // A message can quote the file (its column names): never more than a sentence of it.
+    if (error instanceof ReportError) return { error: error.message.length > MAX_ERROR ? `${error.message.slice(0, MAX_ERROR)}…` : error.message };
     throw error;
   }
 }
@@ -454,7 +490,7 @@ function parsePosition(row: GridRow, timeZone: string, now: number): ReportPosit
   const time = (i: number, label: string) => {
     const wall = parseWallTime(c(i), "ymd");
     const at = wall ? zonedToUtc(wall, timeZone) : null;
-    if (typeof at !== "number" || at > now) errors.push(`${label} "${c(i)}" is not a valid past time in ${timeZone}.`);
+    if (typeof at !== "number" || at > now) errors.push(`${label} ${quoted(c(i))} is not a valid past time in ${timeZone}.`);
     return typeof at === "number" ? at : 0;
   };
   const amount = (i: number, label: string, optional = false) => {
@@ -466,7 +502,7 @@ function parsePosition(row: GridRow, timeZone: string, now: number): ReportPosit
   const id = c(1);
   if (!/^\d{1,20}$/.test(id) || /^0+$/.test(id)) errors.push("Position must be digits only.");
   const side = c(3).toLowerCase();
-  if (side !== "buy" && side !== "sell") errors.push(`Type "${c(3)}" must be buy or sell.`);
+  if (side !== "buy" && side !== "sell") errors.push(`Type ${quoted(c(3))} must be buy or sell.`);
   const openedAt = time(0, "Open time");
   const closedAt = time(8, "Close time");
   const volume = amount(4, "Volume")!;
@@ -482,6 +518,11 @@ function parsePosition(row: GridRow, timeZone: string, now: number): ReportPosit
   return errors.length ? errors.join(" ") : position;
 }
 
+function pushTo<K, V>(map: Map<K, V[]>, key: K, value: V) {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+}
 const sumOf = (values: bigint[]) => values.reduce((a, b) => a + b, 0n);
 
 /** |a - b| within one unit of the last decimal MT5 printed (it rounds an average price to the symbol's digits). */
@@ -506,11 +547,28 @@ interface Group {
   deals: TradeDealRow[];
   candidates: number[];
 }
+/** Deals taken by a position, newest first: a list that shares its tail, so trying another assignment copies nothing. */
+interface Taken {
+  group: Group;
+  count: number;
+  before: Taken | null;
+}
+interface Progress {
+  volume: bigint;
+  profit: bigint;
+  commission: bigint;
+  swap: bigint;
+  last: number;
+  take: Taken | null;
+}
+
+const TOO_MANY = "Too many overlapping positions to match their closing deals reliably. Save a shorter period.";
 
 /**
  * Assigns closing deals to closed positions. Identical closing deals (same symbol, side, time, volume, price and amounts) form one group,
  * so two assignments that differ only by swapping identical deals count as one. Returns, per component, either the single assignment
- * (deal counts per position) or the reason it has none or several.
+ * (deal counts per position) or the reason it has none or several. The search counts its steps (REPORT_LIMITS) and gives up, importing
+ * nothing of the positions concerned, instead of running on.
  */
 function matchClosings(positions: ReportPosition[], inDeals: Map<string, TradeDealRow[]>, outDeals: TradeDealRow[]) {
   const groups = new Map<string, Group>();
@@ -521,17 +579,25 @@ function matchClosings(positions: ReportPosition[], inDeals: Map<string, TradeDe
     groups.set(key, group);
   }
   const list = [...groups.values()].sort((a, b) => a.deals[0].executedAt - b.deals[0].executedAt);
+  const bySymbol = new Map<string, number[]>();
+  positions.forEach((p, i) => pushTo(bySymbol, `${p.symbol.toUpperCase()}|${p.side}`, i));
+  let pairs = 0;
   for (const g of list) {
     const d = g.deals[0];
-    g.candidates = positions.flatMap((p, i) =>
-      p.symbol.toUpperCase() === d.symbol.toUpperCase() && p.side !== d.side && p.openedAt <= d.executedAt && d.executedAt <= p.closedAt ? [i] : [],
-    );
+    for (const i of bySymbol.get(`${d.symbol.toUpperCase()}|${d.side === "buy" ? "sell" : "buy"}`) ?? []) {
+      if (positions[i].openedAt <= d.executedAt && d.executedAt <= positions[i].closedAt) g.candidates.push(i);
+    }
+    pairs += g.candidates.length;
+    if (pairs > REPORT_LIMITS.pairs) refuse(TOO_MANY);
   }
 
   // Components: groups and positions linked by a possible assignment are solved together.
   const parent = positions.map((_, i) => i);
-  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
-  for (const g of list) for (const c of g.candidates.slice(1)) parent[find(c)] = find(g.candidates[0]);
+  const find = (i: number): number => {
+    while (parent[i] !== i) i = parent[i] = parent[parent[i]];
+    return i;
+  };
+  for (const g of list) for (let c = 1; c < g.candidates.length; c++) parent[find(g.candidates[c])] = find(g.candidates[0]);
   const components = new Map<number, { positions: number[]; groups: Group[] }>();
   positions.forEach((_, i) => {
     const root = find(i);
@@ -543,6 +609,7 @@ function matchClosings(positions: ReportPosition[], inDeals: Map<string, TradeDe
 
   const assignment = new Map<number, { group: Group; count: number }[]>();
   const refused = new Map<number, string>();
+  let spent = 0;
   for (const comp of components.values()) {
     const need = comp.positions.map((i) => {
       const p = positions[i];
@@ -557,73 +624,121 @@ function matchClosings(positions: ReportPosition[], inDeals: Map<string, TradeDe
       };
     });
     const slot = new Map(need.map((n, k) => [n.index, k]));
-    const state = need.map(() => ({ volume: 0n, profit: 0n, commission: 0n, swap: 0n, last: -Infinity, take: [] as { group: Group; count: number }[] }));
-    const solutions: { group: Group; count: number }[][][] = [];
-    let nodes = 0;
-    let overBudget = false;
+    const state: Progress[] = need.map(() => ({ volume: 0n, profit: 0n, commission: 0n, swap: 0n, last: -Infinity, take: null }));
+    const solutions: (Taken | null)[][] = [];
+    let steps = 0;
+    let compared = 0;
+    let overBudget = spent >= REPORT_LIMITS.totalMatchSteps;
 
     const done = () =>
       need.every((n, k) => {
+        compared++;
         const s = state[k];
         if (s.volume !== n.volume || s.last !== n.closedAt) return false;
         return !n.complete || (s.profit === n.profit && s.commission === n.commission && s.swap === n.swap);
       });
+
+    /** One choice being tried: how many deals of group `g` its candidate `c` takes. Kept in a list, so a long report cannot exhaust the call stack. */
+    interface Choice {
+      g: number;
+      c: number;
+      left: number;
+      take: number;
+      lowest: number;
+      k: number;
+      saved: Progress | null;
+    }
+    const open: Choice[] = [];
     const place = (g: number, c: number, left: number): void => {
-      if (solutions.length > 1 || overBudget) return;
-      if (++nodes > MATCH_BUDGET) {
-        overBudget = true;
-        return;
-      }
-      const group = comp.groups[g];
-      if (!group) {
-        if (done()) solutions.push(state.map((s) => s.take.map((t) => ({ ...t }))));
-        return;
-      }
-      if (c === group.candidates.length) {
-        if (left === 0) place(g + 1, 0, comp.groups[g + 1]?.deals.length ?? 0);
-        return;
-      }
-      const k = slot.get(group.candidates[c])!;
-      const s = state[k];
-      const d = group.deals[0];
-      const last = c === group.candidates.length - 1;
-      const most = Math.min(left, Number((need[k].volume - s.volume) / d.volume));
-      // The last candidate takes whatever is left of the group.
-      for (let take = last ? left : most; take >= (last ? left : 0); take--) {
-        const n = BigInt(take);
-        if (s.volume + n * d.volume > need[k].volume) continue;
-        const saved = { ...s, take: s.take };
-        if (take) {
-          s.volume += n * d.volume;
-          s.profit += n * d.profit;
-          s.commission += n * d.commission;
-          s.swap += n * d.swap;
-          s.last = Math.max(s.last, d.executedAt);
-          s.take = [...s.take, { group, count: take }];
+      for (;;) {
+        steps++;
+        if (steps > REPORT_LIMITS.matchSteps || compared > REPORT_LIMITS.totalMatchSteps || spent + steps > REPORT_LIMITS.totalMatchSteps) {
+          overBudget = true;
+          return;
         }
-        place(g, c + 1, left - take);
-        Object.assign(s, saved);
-        if (solutions.length > 1 || overBudget) return;
+        const group = comp.groups[g];
+        if (!group) {
+          if (done()) solutions.push(state.map((s) => s.take));
+          return;
+        }
+        if (c < group.candidates.length) {
+          const k = slot.get(group.candidates[c])!;
+          const last = c === group.candidates.length - 1;
+          const most = Math.min(left, Number((need[k].volume - state[k].volume) / group.deals[0].volume));
+          // The last candidate takes whatever is left of the group.
+          open.push({ g, c, left, take: last ? left : most, lowest: last ? left : 0, k, saved: null });
+          return;
+        }
+        if (left > 0) return;
+        g++;
+        c = 0;
+        left = comp.groups[g]?.deals.length ?? 0;
       }
     };
-    place(0, 0, comp.groups[0]?.deals.length ?? 0);
+    if (!overBudget) place(0, 0, comp.groups[0]?.deals.length ?? 0);
+    while (open.length && !overBudget && solutions.length <= 1) {
+      const choice = open[open.length - 1];
+      if (choice.saved) {
+        state[choice.k] = choice.saved;
+        choice.saved = null;
+      }
+      if (choice.take < choice.lowest) {
+        open.pop();
+        continue;
+      }
+      const take = choice.take--;
+      const group = comp.groups[choice.g];
+      const d = group.deals[0];
+      const s = state[choice.k];
+      const n = BigInt(take);
+      if (s.volume + n * d.volume > need[choice.k].volume) continue;
+      choice.saved = s;
+      if (take) {
+        state[choice.k] = {
+          volume: s.volume + n * d.volume, profit: s.profit + n * d.profit, commission: s.commission + n * d.commission, swap: s.swap + n * d.swap,
+          last: Math.max(s.last, d.executedAt), take: { group, count: take, before: s.take },
+        };
+      }
+      place(choice.g, choice.c + 1, choice.left - take);
+    }
+    spent += steps + compared;
 
-    if (solutions.length === 1) solutions[0].forEach((take, k) => assignment.set(need[k].index, take));
-    else {
+    if (solutions.length === 1) {
+      solutions[0].forEach((taken, k) => {
+        const parts: { group: Group; count: number }[] = [];
+        for (let t = taken; t; t = t.before) parts.push({ group: t.group, count: t.count });
+        assignment.set(need[k].index, parts.reverse());
+      });
+    } else {
       const reason = overBudget
-        ? "Too many overlapping positions to match their closing deals reliably. Save a shorter period."
+        ? TOO_MANY
         : solutions.length === 0
           ? "The report's closing deals do not add up to this position's row in the Positions table."
           : "The report's closing deals fit this position in more than one way, so its deals cannot be told apart.";
       for (const i of comp.positions) refused.set(i, reason);
     }
   }
-  const matched = new Set(list.filter((g) => g.candidates.length).flatMap((g) => g.deals));
-  return { assignment, refused, unmatched: outDeals.filter((d) => !matched.has(d)) };
+  const unmatched = new Set(list.filter((g) => !g.candidates.length).flatMap((g) => g.deals));
+  return { assignment, refused, unmatched };
 }
 
 /** The whole check of a report: positions, deals, their links, and the comparison with the destination account's records. */
 export function checkReport(report: Mt5Report, timeZone: string, existing: ExistingRecords, now: number): { error: string } | { table: Mt5Table; review: Mt5Review } {
+  const checked = prepareReport(report, timeZone, now);
+  return "error" in checked ? checked : { table: checked.table, review: checked.review(existing) };
+}
+
+/** Everything about a report that needs no saved record: its rows read and its deals matched. `review` then compares them with the account's. */
+export function prepareReport(report: Mt5Report, timeZone: string, now: number): PreparedImport {
+  try {
+    return readDeals(report, timeZone, now);
+  } catch (error) {
+    if (error instanceof ReportError) return { error: error.message };
+    throw error;
+  }
+}
+
+function readDeals(report: Mt5Report, timeZone: string, now: number): PreparedImport {
   if (!isSupportedZone(timeZone)) return { error: "Choose the time zone of the broker server." };
   const options: Mt5Options = { headerLine: report.dealHeaderLine, timeZone, dateOrder: "ymd", decimal: "." };
   const lines: LineItem[] = [];
@@ -652,7 +767,7 @@ export function checkReport(report: Mt5Report, timeZone: string, existing: Exist
   const byId = new Map(positions.map((p) => [p.id, p]));
   const inDeals = new Map<string, TradeDealRow[]>();
   for (const d of ins) {
-    if (d.order) inDeals.set(d.order, [...(inDeals.get(d.order) ?? []), d]);
+    if (d.order) pushTo(inDeals, d.order, d);
   }
   const { assignment, refused, unmatched } = matchClosings(positions, inDeals, outs);
 
@@ -662,14 +777,11 @@ export function checkReport(report: Mt5Report, timeZone: string, existing: Exist
   const shares = new Map<string, { position: string; count: number }[]>();
   positions.forEach((p, i) => {
     if (refused.has(i)) refusedIds.set(p.id, refused.get(i)!);
-    for (const { group, count } of assignment.get(i) ?? []) shares.set(group.key, [...(shares.get(group.key) ?? []), { position: p.id, count }]);
+    for (const { group, count } of assignment.get(i) ?? []) pushTo(shares, group.key, { position: p.id, count });
   });
   for (const [, parts] of shares) parts.sort((a, b) => (BigInt(a.position) < BigInt(b.position) ? -1 : 1));
   const groupsByKey = new Map<string, TradeDealRow[]>();
-  for (const d of outs) {
-    const key = groupKey(d);
-    groupsByKey.set(key, [...(groupsByKey.get(key) ?? []), d]);
-  }
+  for (const d of outs) pushTo(groupsByKey, groupKey(d), d);
   for (const [key, parts] of shares) {
     const deals = [...groupsByKey.get(key)!].sort((a, b) => (BigInt(a.deal) < BigInt(b.deal) ? -1 : 1));
     let at = 0;
@@ -703,7 +815,7 @@ export function checkReport(report: Mt5Report, timeZone: string, existing: Exist
     }
     const position = positionOf.get(row);
     if (position) out.push({ ...row, position, ...(unlinked.has(row) ? { unlinked: true } : {}) });
-    else if (unmatched.includes(row)) {
+    else if (unmatched.has(row)) {
       lines.push({
         line: row.line, outcome: "open",
         message: "Closes part of a position that is not closed in this report (still open). It is imported from a report that includes the close.",
@@ -713,10 +825,12 @@ export function checkReport(report: Mt5Report, timeZone: string, existing: Exist
   }
 
   // The deals of a matched position must agree with its row in the Positions table.
+  const closings = new Map<string, TradeDealRow[]>();
+  for (const d of outs) if (positionOf.has(d)) pushTo(closings, positionOf.get(d)!, d);
   for (const p of positions) {
     if (refusedIds.has(p.id)) continue;
     const opening = inDeals.get(p.id) ?? [];
-    const closing = outs.filter((d) => positionOf.get(d) === p.id);
+    const closing = closings.get(p.id) ?? [];
     if (!opening.length || !closing.length) continue;
     const problems: string[] = [];
     if (opening.some((d) => d.symbol.toUpperCase() !== p.symbol.toUpperCase() || d.side !== p.side)) problems.push("its opening deal names another symbol or side");
@@ -726,7 +840,6 @@ export function checkReport(report: Mt5Report, timeZone: string, existing: Exist
     if (problems.length) refusedIds.set(p.id, `The deals do not agree with the Positions table: ${problems.join(", ")}.`);
   }
 
-  const review = reviewDeals(out, existing, true, { refused: refusedIds, lines });
   const table: Mt5Table = {
     delimiter: "",
     headers: DEAL_HEADERS,
@@ -734,7 +847,7 @@ export function checkReport(report: Mt5Report, timeZone: string, existing: Exist
     rows: [...report.positionRows, ...report.dealRows].map((r) => ({ line: r.line, cells: r.cells })),
     stoppedAt: null,
   };
-  return { table, review };
+  return { table, review: (existing) => reviewDeals(out, existing, true, { refused: refusedIds, lines }) };
 }
 
 /* ---------- P2I-R2: automatic account detection ---------- */
@@ -752,13 +865,15 @@ const ACCOUNT_LINE = /^(\d{1,20}) ?\(([^)]*)\)$/;
  * CSV by a spreadsheet). MT5 itself writes no CSV history, so most CSV files name no account and cannot be imported automatically.
  */
 export function csvAccount(text: string, headerLine: number): FileAccount | null {
-  const lines = text.split(/\r?\n/).slice(0, Math.max(0, headerLine - 1)).slice(0, 40);
+  const lines = text.split(/\r?\n/, 40).slice(0, Math.max(0, headerLine - 1));
   for (const line of lines) {
     const cells = line.split(/[,;\t]/).map((c) => c.trim().replace(/^"|"$/g, "").trim());
     const at = cells.findIndex((c) => c === "Account:");
     if (at < 0) continue;
     // The value is split by the delimiter when it was not quoted: join the rest of the line back.
-    const value = cells.slice(at + 1).filter(Boolean).join(", ").replace(/\(\s*/, "(").replace(/\s+,/g, ",");
+    const joined = cells.slice(at + 1).filter(Boolean).join(", ");
+    if (joined.length > 500) return null; // no login, currency and server take that much
+    const value = joined.replace(/\(\s*/, "(").replace(/\s+,/g, ",");
     const match = ACCOUNT_LINE.exec(value);
     if (!match) return null;
     const parts = match[2].split(",").map((p) => p.trim());

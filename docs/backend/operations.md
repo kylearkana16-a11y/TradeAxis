@@ -11,6 +11,7 @@ Copy `.env.example` to `.env.local` (ignored by Git) and fill in the values from
 | --- | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Browser and server | Public |
 | `NEXT_PUBLIC_APP_MODE`, `TRADEAXIS_OWNER_ID`, `APP_URL` | The running app | See `.env.example` |
+| `TRADEAXIS_TRUSTED_PROXY` | The running app | Optional. `1` only behind a proxy that writes `X-Forwarded-For` itself. Not needed on localhost or Vercel |
 | `DATABASE_URL` | The running app (`src/server/env.ts` validates it) | `tradeaxis_app`, transaction pooler, port 6543 |
 | `DIRECT_URL` | Prisma CLI only | `postgres`, session pooler, port 5432. A network without IPv6 cannot use the direct address |
 | `TEST_DATABASE_URL` | Database tests only | A local server |

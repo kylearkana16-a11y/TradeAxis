@@ -5,7 +5,7 @@ import { formatRate, isCurrency, parseRate } from "@/lib/finance/currency";
 import type { Prisma } from "@/generated/prisma/client";
 import type { VerifiedClaims } from "@/server/db";
 import { audit, type Db, inWorkspace, isUniqueViolation, RecordError } from "./core";
-import { fetchDayRate } from "./fx-auto";
+import { type DayRate, saveDayRate } from "./fx-auto";
 
 /**
  * P2G-R exchange rates and the reporting currency. Rates belong to one workspace (row level security), are entered by hand with their
@@ -216,10 +216,10 @@ export interface RecordRate {
  * - Otherwise the active rate of that day, in either direction. A different rate typed for that day is refused: the catalog is corrected
  *   in Settings, with its audit history, never overwritten from a form.
  * - No rate yet: a rate typed in the form is saved to the catalog first (with its source) and locked.
- * - Neither (P2I-R2): the provider's rate of that day is fetched, saved to the catalog and locked; without one the record is saved
+ * - Neither (P2I-R2): the provider's rate of that day (`withDayRate`) is saved to the catalog and locked; without one the record is saved
  *   unconverted. A missing rate never prevents saving the original record.
  */
-export async function lockedRateFor(db: Db, viewer: VerifiedClaims, workspaceId: string, record: CashRecord, given: RecordRate, today: string, before?: CashRecord & { fxRateId?: string }) {
+export async function lockedRateFor(db: Db, viewer: VerifiedClaims, workspaceId: string, record: CashRecord, given: RecordRate, today: string, before?: CashRecord & { fxRateId?: string }, dayRate?: DayRate) {
   const from = record.currency ?? "USD";
   const to = await reportingCurrencyOf(db, workspaceId);
   const typed = given.rate.trim();
@@ -235,7 +235,7 @@ export async function lockedRateFor(db: Db, viewer: VerifiedClaims, workspaceId:
     }
     return found.id;
   }
-  if (!typed) return fetchDayRate(db, viewer, workspaceId, from, to, record.date, today);
+  if (!typed) return saveDayRate(db, viewer, workspaceId, from, to, record.date, today, dayRate);
   if (record.date > today) throw new RecordError("invalid", `A rate cannot be dated after ${today}. Save the record without a rate.`);
   const data = parseRateInput({ base: from, quote: to, date: record.date, rate: typed, source: given.source || "Manual entry with a financial record", reference: "" }, today);
   const row = await insertRate(db, workspaceId, crypto.randomUUID(), data);

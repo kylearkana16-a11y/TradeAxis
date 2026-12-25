@@ -14,6 +14,14 @@ from typing import Callable
 from . import __version__
 
 TIMEOUT = 15
+MAX_ANSWER = 2_000_000  # bytes; TradeAxis answers with a few hundred
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """The address the owner entered is the only one that ever receives a token: a redirect is an error answer, never followed."""
+
+    def redirect_request(self, *_args, **_kwargs):
+        return None
 
 
 @dataclass
@@ -33,7 +41,8 @@ class Answer:
 class Client:
     def __init__(self, base_url: str):
         self.base = base_url.rstrip("/")
-        self.context = ssl.create_default_context()  # Windows certificate store; certificates are always verified
+        # Windows certificate store; certificates are always verified.
+        self.opener = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler(context=ssl.create_default_context()))
 
     def post(self, path: str, body: dict, token: str | None = None) -> Answer:
         return self.send("POST", path, json.dumps(body, separators=(",", ":")).encode(), "application/json", token)
@@ -44,10 +53,12 @@ class Client:
             headers["Authorization"] = f"Bearer {token}"
         request = urllib.request.Request(self.base + path, data=data, headers=headers, method=method)
         try:
-            with urllib.request.urlopen(request, timeout=TIMEOUT, context=self.context if self.base.startswith("https") else None) as response:
-                return Answer(response.status, _json(response.read()))
+            with self.opener.open(request, timeout=TIMEOUT) as response:
+                return Answer(response.status, _json(response.read(MAX_ANSWER)))
         except urllib.error.HTTPError as error:
-            return Answer(error.code, _json(error.read()))
+            if 300 <= error.code < 400:
+                return Answer(error.code, {"error": "This address sends the connector somewhere else. Enter the exact TradeAxis address in Settings."})
+            return Answer(error.code, _json(error.read(MAX_ANSWER)))
         except (urllib.error.URLError, TimeoutError, ConnectionError, OSError):
             return Answer(0, {})
 

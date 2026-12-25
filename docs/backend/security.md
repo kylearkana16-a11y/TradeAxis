@@ -352,13 +352,27 @@ PC; it is not multi-factor authentication and replaces no sign-in.
 - **Replaced and cancelled:** a new code, or Cancel, revokes every unused row of the previous one.
 - **Redeemed atomically:** all rows are claimed in one transaction with a conditional update, so two simultaneous requests cannot both win.
   An account's earlier connector is revoked only when the new code is used.
-- **Guessing:** limits per client and on wrong codes overall; wrong, expired, replaced and used codes get the same answer. The limits are held
-  in the server's memory, so hosting with several processes needs a shared store (P2K).
+- **Guessing:** limits per client address, never one limit shared by all users; wrong, expired, replaced and used codes get the same answer.
+  The limits are held in the server's memory, so hosting with several processes needs a shared store (P2K.4).
 - **First contact:** the first message must come from the authorized login, server and currency, with the account's Real/Demo type and a clock
   that agrees with the owner's time zone choice. Otherwise nothing is saved and the reason is shown on both sides.
 - **Token:** as before: shown once, SHA-256 on the server, DPAPI on the PC, revocable per account and per PC, idle expiry 90 days.
 
 Tested in `tests/db/connect-code.test.ts`, `tests/unit/connect-code.test.ts`, `connector-desktop/tests/test_connect_code.py` and the signed-in browser suite.
+
+## Bounded work (P2K.2)
+
+Rules for new code:
+
+- **Request bodies** in route handlers are read only through `readBody` or `readJson`, with the smallest limit that fits the endpoint.
+- **Untrusted files** are parsed with `src/lib/markup.ts` or another single pass. No pattern may search the rest of the file again for every tag.
+- **Order of checks:** format, rate limit, then body, then database.
+- **Limits** are counted per user, device or client address. A limit shared by everybody lets one sender lock out the others.
+- **Client address:** `clientKey` only. It trusts a forwarding header only on Vercel or with `TRADEAXIS_TRUSTED_PROXY=1`.
+- **Transactions** contain database work only: no parsing and no call to another service.
+- **In-memory state** has a maximum size and removes what nobody uses.
+
+Tested in `tests/unit/resource-limits.test.ts`, `tests/db/abuse.test.ts` and `connector-desktop/tests/test_api.py`.
 
 ## Automatic screenshots (P2J-R1)
 
