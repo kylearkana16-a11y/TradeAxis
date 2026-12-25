@@ -765,10 +765,10 @@ body[data-scroll-locked] .auto-scrollbar:not([data-in-dialog=true]) {
     max-height: 360px;
   }
 }
-/* P2J-R1-FIX: Connect MetaTrader 5 panel, one inset for everything in it. */
+/* P2J-R1-FIX: Connect MetaTrader 5 panel, one inset for everything in it. Its head must win over the card header's utilities. */
 .connect-panel > .panel-head {
-  flex-wrap: nowrap;
-  align-items: flex-start;
+  flex-wrap: nowrap !important;
+  align-items: flex-start !important;
 }
 .mt5-connect {
   display: grid;
