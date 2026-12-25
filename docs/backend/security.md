@@ -339,6 +339,27 @@ Sources: [server-side clients](https://supabase.com/docs/guides/auth/server-side
 [storage permissions](https://supabase.com/docs/guides/storage/security/permissions),
 [Prisma and RLS discussion](https://github.com/orgs/supabase/discussions/4051).
 
+## Connection codes (P2J-R2)
+
+A signed-in owner selects saved accounts and gets one code that TradeAxis Connector exchanges for one device token per account. It pairs a
+PC; it is not multi-factor authentication and replaces no sign-in.
+
+- **Code:** 12 characters from a 31-letter alphabet (about 59 bits) from the system's secure random source. 10 minutes, one use.
+- **Stored:** one `connector_devices` row per selected account in state `pairing`, holding `sha256("connect:v1:" + slot + ":" + code)`.
+  The code itself is never stored, logged or audited; the page keeps it in memory only.
+- **Selection is the authorization.** The rows are created under the owner's session and RLS, only for active MT5 accounts of that workspace
+  with a login and server. The connector cannot add an account or see any other.
+- **Replaced and cancelled:** a new code, or Cancel, revokes every unused row of the previous one.
+- **Redeemed atomically:** all rows are claimed in one transaction with a conditional update, so two simultaneous requests cannot both win.
+  An account's earlier connector is revoked only when the new code is used.
+- **Guessing:** limits per client and on wrong codes overall; wrong, expired, replaced and used codes get the same answer. The limits are held
+  in the server's memory, so hosting with several processes needs a shared store (P2K).
+- **First contact:** the first message must come from the authorized login, server and currency, with the account's Real/Demo type and a clock
+  that agrees with the owner's time zone choice. Otherwise nothing is saved and the reason is shown on both sides.
+- **Token:** as before: shown once, SHA-256 on the server, DPAPI on the PC, revocable per account and per PC, idle expiry 90 days.
+
+Tested in `tests/db/connect-code.test.ts`, `tests/unit/connect-code.test.ts`, `connector-desktop/tests/test_connect_code.py` and the signed-in browser suite.
+
 ## Automatic screenshots (P2J-R1)
 
 Design: `automatic-screenshots.md`. No Storage policy, bucket or grant changes; the connector never receives Storage authorization or a

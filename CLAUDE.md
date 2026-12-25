@@ -283,6 +283,16 @@ docs/backend/mt5-connector-guide.md). Contract: docs/backend/mt5-integration.md 
    where MT5 reports Expert Advisors disabled; never bypass a broker restriction; never present a generated chart as an MT5 capture;
    publication only after authorization is re-checked (consent, side, eligibility, active device). Guide: docs/backend/automatic-screenshots.md.
 
+10. Connection codes (P2J-R2, no migration): the main way to authorize TradeAxis Connector. Code = 12 characters, 10 minutes, one use, up to
+   20 owner-selected accounts, stored only as SHA-256 per account row; a new code ends the previous one. One answer for wrong, expired,
+   replaced and used codes; never log a code. The connector sends an account's first synchronization only after the owner clicks
+   Sync This Account, and compares login, server and currency before and after every read. Screenshot settings exist only in the web app.
+   Security: docs/backend/security.md, "Connection codes".
+11. Motion and direction (P2J-R2): durations and rules only in `src/app/motion.css`, components in `src/components/ui/motion.tsx`; move
+   opacity, transform and colours only, everything off under reduced motion, never delay or fake a result. Trading direction is always
+   `SideBadge` (BUY green, SELL red, word and arrow, independent of P&L). Live figures come from `state/live-store.ts` alone: no second
+   poll. Overview's Live MT5 Data stays directly below the Trading Calendar and never adds Real and Demo.
+
 ## Personal Authentication Rules
 
 Flows and reasons: docs/backend/security.md. These rules are permanent.

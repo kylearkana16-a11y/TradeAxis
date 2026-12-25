@@ -96,7 +96,7 @@ export function TradeCorrectionForm({ trade, onSaved, onCancel }: { trade: Trade
           {error}
         </div>
         <div className="strat-actions" style={{ marginTop: 12 }}>
-          <Button type="submit" variant="primary" disabled={saving}>
+          <Button type="submit" variant="primary" busy={saving}>
             {saving ? "Saving…" : "Save correction"}
           </Button>
           <Button onClick={onCancel} disabled={saving}>

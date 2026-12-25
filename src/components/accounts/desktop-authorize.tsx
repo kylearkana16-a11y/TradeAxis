@@ -133,7 +133,7 @@ export function DesktopAuthorize({ challenge, encoded, code, device, items }: { 
       <div role="status">{state.error && <Notice className="warning">{state.error}</Notice>}</div>
       {!eligible.length && <Notice className="warning">No detected account can be connected yet. Fix the notes above, then reload this page.</Notice>}
       <div className="financial-actions">
-        <Button variant="primary" disabled={busy || !chosen.length || missingZone} onClick={authorize}>
+        <Button variant="primary" busy={busy} disabled={!chosen.length || missingZone} onClick={authorize}>
           {busy ? "Authorizing…" : `Authorize ${chosen.length} account${chosen.length === 1 ? "" : "s"}`}
         </Button>
         <Button disabled={busy} onClick={() => setState({ kind: "denied" })}>Deny</Button>

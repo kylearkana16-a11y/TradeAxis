@@ -239,13 +239,183 @@ test("AA: the connector disconnects itself; its token stops at once and the reco
   expect(await count("SELECT count(*) AS n FROM app.connector_devices d JOIN app.accounts a ON a.id = d.account_id WHERE a.login = $1 AND d.status = 'revoked'", [LOGIN])).toBe(1);
 });
 
+/*
+ * P2J-R2: one connection code for several saved accounts, the guided window, and the compact Live MT5 Data on Overview. The connector is
+ * simulated over HTTP with synthetic values; the window's phases must follow what the server recorded.
+ */
+const REAL = { label: "Desktop Real 10K", login: "7006668", server: "Synthetic-Live" };
+const realIdentity = { ...identity, login: REAL.login, server: REAL.server, tradeMode: "real" };
+const R2 = `${SHOTS}/p2j-r2`;
+const tokens: Record<string, string> = {};
+const position = (i: number, over: Record<string, unknown> = {}) => ({
+  ticket: String(82001 + i), symbol: i % 2 ? "XAUUSD" : "EURUSD", type: i % 3 ? "buy" : "sell", volume: "0.10", priceOpen: i % 2 ? "2650.00" : "1.10000",
+  time: `2026.12.20 08:${String(i).padStart(2, "0")}:00`, priceCurrent: i % 2 ? "2651.00" : "1.10100", sl: null, tp: null, profit: i % 3 ? "-1.00" : "2.00", swap: "0.00", ...over,
+});
+const batch = (who: typeof identity, positions: unknown[], over: Record<string, unknown> = {}) => ({
+  v: 1, batchId: randomUUID(), seq: ++seq, sentAt: new Date().toISOString(), identity: who, terminal,
+  account: { balance: "10000.00", equity: "10010.00", profit: "10.00", margin: "40.00", freeMargin: "9970.00", marginLevel: "25025.00", credit: "0.00" },
+  positions, orders: [], deals: [], history: { from: "1970.01.01 00:00:00", to: "2026.12.20 09:00:00", complete: true }, ...over,
+});
+const send = (kind: "sync" | "live", login: string, data: unknown) => api.post(`/api/connector/v1/${kind}`, { headers: { authorization: `Bearer ${tokens[login]}` }, data });
+
+test("P2J-R2: Select All, one code for two accounts, used once; the window follows the server to Successfully synchronized", async () => {
+  mkdirSync(R2, { recursive: true });
+  await open(page, "/accounts/connections");
+  await page.getByRole("button", { name: "Add connection" }).click();
+  await page.getByLabel("Account type").selectOption("live");
+  await page.getByLabel("Prop firm or broker name").fill(FIRM);
+  await page.getByLabel("Account name / plan").fill(REAL.label);
+  await page.getByLabel("MT5 account number").fill(REAL.login);
+  await page.getByLabel("Exact broker server").fill(REAL.server);
+  await page.getByRole("button", { name: "Save account" }).click();
+  await expect(page.locator(".connection-card").filter({ hasText: REAL.label })).toBeVisible();
+
+  await page.getByRole("button", { name: "+ Connect MT5", exact: true }).click();
+  const panel = page.getByTestId("mt5-connect-panel");
+  const generate = panel.getByRole("button", { name: "Generate Connection Code" });
+  await expect(panel.getByTestId("connect-account")).toHaveCount(2);
+  await expect(generate).toBeDisabled();
+  await panel.getByLabel("Select All").check();
+  await expect(panel).toContainText("2 of 2 selected");
+  // The server zone is asked once per account and never guessed.
+  for (const zone of await panel.getByLabel("Broker server time zone").all()) await zone.selectOption("UTC");
+  await panel.screenshot({ path: `${R2}/1-select.png` });
+  await generate.click();
+  const shown = panel.getByTestId("connection-code");
+  await expect(shown).toHaveText(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  const first = (await shown.textContent())!;
+  await expect(panel).toContainText("Waiting for connector");
+  await expect(panel).not.toContainText("Successfully synchronized");
+  expect(await count("SELECT count(*) AS n FROM app.connector_devices WHERE pairing_code_hash LIKE '%' || $1 || '%'", [first.replaceAll("-", "")])).toBe(0); // only its hash is stored
+
+  // A new code replaces the first, which no longer works.
+  await panel.getByRole("button", { name: "Generate New Code" }).click();
+  await expect(shown).not.toHaveText(first);
+  const current = (await shown.textContent())!;
+  await panel.screenshot({ path: `${R2}/2-code.png` });
+  const redeem = (value: string) => api.post("/api/connector/v1/connect", { data: { v: 1, code: value } });
+  expect((await redeem(first)).status()).toBe(410);
+  const answer = await redeem(current.toLowerCase());
+  expect(answer.status()).toBe(200);
+  const given = (await answer.json()).accounts as { login: string; token: string; environment: string }[];
+  expect(given.map((a) => a.login).sort()).toEqual([LOGIN, REAL.login]);
+  for (const a of given) tokens[a.login] = a.token;
+  expect((await redeem(current)).status()).toBe(410); // single use
+
+  await expect(panel).toContainText("Detecting MT5 account", { timeout: 15_000 });
+  // Another MT5 account than the authorized one is refused, whatever the token.
+  expect((await send("sync", LOGIN, batch(realIdentity, []))).status()).toBe(409);
+  expect((await send("sync", LOGIN, batch(identity, [position(0)]))).status()).toBe(200);
+  await expect(panel).toContainText("1 of 2 accounts synchronized", { timeout: 15_000 });
+  await expect(panel).not.toContainText("Successfully synchronized");
+  await panel.screenshot({ path: `${R2}/3-progress.png` });
+  expect((await send("sync", REAL.login, batch(realIdentity, Array.from({ length: 28 }, (_, i) => position(i))))).status()).toBe(200);
+  await expect(panel).toContainText("Successfully synchronized", { timeout: 15_000 });
+  await expect(panel).toContainText("2 of 2 accounts synchronized");
+  await panel.screenshot({ path: `${R2}/4-success.png` });
+  await panel.getByRole("button", { name: "Done" }).click();
+  await expect(panel).toHaveCount(0);
+});
+
+test("P2J-R2: Overview shows compact live data under the calendar: scope, pages that stay, totals of every position, direction colours", async () => {
+  await open(page, "/");
+  const live = page.getByTestId("live-overview");
+  await expect(live.locator("tbody tr")).toHaveCount(5, { timeout: 20_000 });
+  expect(await page.locator(".trading-calendar").evaluate((el) => el.closest("[data-slot=card]")!.nextElementSibling?.getAttribute("data-testid"))).toBe("live-overview");
+  const choice = live.getByLabel("Live MT5 account");
+  await expect(choice.locator("option")).toHaveText([`${REAL.label} · Real`]); // Real view: no demo account
+  const pager = live.getByTestId("pager");
+  const tickets = () => live.locator("tbody tr").evaluateAll((rows) => rows.map((r) => r.getAttribute("data-ticket")));
+  await expect(pager).toContainText("Showing 1–5 of 28 positions");
+  await expect(live.getByTestId("positions-total")).toHaveText("+$2.00"); // 10 × 2.00 − 18 × 1.00, not only the page
+  await live.scrollIntoViewIfNeeded();
+  await live.screenshot({ path: `${R2}/5-overview.png` });
+
+  // BUY green and SELL red whatever the result: the losing buys stay green, the winning sells red.
+  const colour = (side: string) => live.locator(`[data-side=${side}]`).first().evaluate((el) => getComputedStyle(el).color);
+  const reference = (name: string) => page.evaluate((n) => {
+    const el = document.body.appendChild(document.createElement("i"));
+    el.style.color = `var(--${n})`;
+    const value = getComputedStyle(el).color;
+    el.remove();
+    return value;
+  }, name);
+  expect(await colour("buy")).toBe(await reference("positive"));
+  expect(await colour("sell")).toBe(await reference("negative"));
+  await expect(live.locator("tbody tr", { has: page.locator("[data-side=buy]") }).first().locator("td.negative")).toHaveCount(1);
+
+  // A live message changes figures, not the page; closing positions clamps it.
+  await pager.getByRole("button", { name: "Page 3" }).click();
+  const page3 = await tickets();
+  const moved = (n: number) => batch(realIdentity, Array.from({ length: n }, (_, i) => position(i, { profit: "3.00" })), { history: undefined, seq: 1 });
+  expect((await send("live", REAL.login, moved(28))).status()).toBe(200);
+  await expect(live.getByTestId("positions-total")).toHaveText("+$84.00", { timeout: 5_000 });
+  await expect(pager).toContainText("Showing 11–15 of 28 positions");
+  expect(await tickets()).toEqual(page3);
+  expect((await send("live", REAL.login, moved(7))).status()).toBe(200);
+  await expect(pager).toContainText("Showing 6–7 of 7 positions", { timeout: 5_000 });
+
+  // Demo view: only the demo account, its own figures and a fresh first page.
+  await page.getByLabel("Overview environment").selectOption("demo");
+  await expect(choice.locator("option")).toHaveText([`${LABEL} · Demo`]);
+  await expect(live.locator("tbody tr")).toHaveCount(1);
+  await expect(live.getByTestId("positions-total")).toHaveText("+$2.00");
+  await page.getByLabel("Overview environment").selectOption("real");
+
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
+    for (const width of [320, 390, 768, 1024, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${theme} ${width}`).toBeLessThanOrEqual(0);
+      await live.screenshot({ path: `${R2}/overview-${theme}-${width}.png` });
+    }
+  }
+  // A phone keeps the main columns; the rest is one button away.
+  await page.setViewportSize({ width: 390, height: 900 });
+  await expect(live.getByRole("columnheader", { name: "Stop loss" })).toBeHidden();
+  for (const width of [390, 320]) { // the result is on screen without scrolling the table
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(() => live.locator("[data-slot=table-container]").evaluate((el) => el.scrollWidth - el.clientWidth), { message: `table at ${width}` }).toBeLessThanOrEqual(0);
+  }
+  await expect(live.locator(".live-figure-value.negative, .live-figure-value.positive")).toHaveCount(1);
+  await live.getByRole("button", { name: /^Show details of/ }).first().click();
+  await expect(live.locator(".row-details")).toContainText("Stop loss");
+  await page.setViewportSize({ width: 1440, height: 900 });
+});
+
+test("P2J-R2: automatic screenshots are off by default and need consent; the free trial restriction stays", async () => {
+  await open(page, "/accounts/connections");
+  await page.locator(".connection-card").filter({ hasText: REAL.label }).getByRole("button", { name: "Overview" }).click();
+  await page.getByRole("button", { name: "Connection", exact: true }).click();
+  const card = page.getByTestId("capture-settings");
+  const main = card.getByRole("switch", { name: /^Automatic screenshot capture/ });
+  await expect(main).not.toBeChecked();
+  await expect(card.getByRole("switch", { name: /^Entry screenshots/ })).toBeDisabled();
+  await expect(card.getByTestId("capture-counts").locator("dt")).toHaveText(["Captured", "Pending upload", "Pending publication", "Published", "Unavailable", "Failed"]);
+  await main.check();
+  await card.getByRole("switch", { name: /^Entry screenshots/ }).check();
+  const save = card.getByRole("button", { name: "Allow and save" });
+  await expect(save).toBeDisabled(); // no consent, no capture
+  await card.getByRole("checkbox", { name: /^I allow automatic chart screenshots/ }).check();
+  await card.screenshot({ path: `${R2}/6-capture-consent.png` });
+  await save.click();
+  await expect(card.getByRole("status")).toContainText("Saved. Automatic screenshots are on for this account");
+  expect(await count("SELECT count(*) AS n FROM app.account_connections WHERE capture_enabled AND capture_entry AND NOT capture_exit AND capture_consent_at IS NOT NULL")).toBe(1);
+  await card.getByRole("button", { name: "Revoke consent" }).click();
+  await expect(card.getByRole("status")).toContainText("Consent revoked.");
+  expect(await count("SELECT count(*) AS n FROM app.account_connections WHERE capture_enabled OR capture_consent_at IS NOT NULL")).toBe(0);
+  for (const login of [LOGIN, REAL.login]) expect((await api.post("/api/connector/v1/revoke", { headers: { authorization: `Bearer ${tokens[login]}` }, data: { v: 1 } })).status()).toBe(200);
+});
+
 test("cleanup through the app", async () => {
   await open(page, "/accounts");
-  await page.getByRole("button", { name: `Delete ${LABEL}` }).click();
-  const confirm = page.getByRole("alertdialog", { name: "Delete account permanently?" });
-  await confirm.getByLabel("Enter this text exactly to confirm").fill(`DELETE ${LABEL}`);
-  await confirm.getByRole("button", { name: "Delete account" }).click();
-  await expect(page.locator("#account-notice")).toContainText(`${LABEL} was deleted.`);
+  for (const label of [LABEL, REAL.label]) {
+    await page.getByRole("button", { name: `Delete ${label}` }).click();
+    const confirm = page.getByRole("alertdialog", { name: "Delete account permanently?" });
+    await confirm.getByLabel("Enter this text exactly to confirm").fill(`DELETE ${label}`);
+    await confirm.getByRole("button", { name: "Delete account" }).click();
+    await expect(page.locator("#account-notice")).toContainText(`${label} was deleted.`);
+  }
   await open(page, "/prop-firms");
   await page.getByRole("button", { name: `Delete ${FIRM}` }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete firm" }).click();

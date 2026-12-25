@@ -209,6 +209,9 @@ test("an expired session cannot open a page from inside the app", async () => {
   await overview(page);
   await context.clearCookies();
   await page.locator("#sidebar").getByRole("link", { name: "Settings" }).or(page.getByRole("link", { name: "Reports" })).first().click();
+  // The app itself reaches the sign-in page and loads it anew, which drops the records in memory. A reload before that has finished collides with it.
+  await expect(page.locator("html[data-hydrated]:not([data-workspace])")).toBeAttached();
+  await expect(page).toHaveURL("/login");
   await page.reload();
   await expect(page).toHaveURL("/login");
   await expect(page.locator("#sidebar")).toHaveCount(0);

@@ -30,7 +30,7 @@ export function LoginForm({ notice, next }: { notice?: string; next?: string | n
         />
         <PasswordField id="password" label="Password" autoComplete="current-password" />
         <AuthMessage error={state.error} notice={notice} />
-        <Button type="submit" variant="primary" className="w-full" disabled={pending} aria-busy={pending}>
+        <Button type="submit" variant="primary" className="w-full" busy={pending}>
           {pending ? "Signing in…" : "Sign in"}
         </Button>
       </form>

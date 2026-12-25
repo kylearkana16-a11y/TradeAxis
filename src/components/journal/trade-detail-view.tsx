@@ -1,11 +1,13 @@
 "use client";
 
+import { SideBadge } from "@/components/common/side-badge";
+import { SuccessCheck } from "@/components/ui/motion";
 import { Label, Textarea } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Glyph } from "@/components/ui/glyph";
 import { useEffect, useState, type FormEvent } from "react";
 import { Metric, MetricGrid } from "@/components/common/metrics";
-import { Badge, PageFooter, PageHeader, StatLine } from "@/components/common/primitives";
+import { PageFooter, PageHeader, StatLine } from "@/components/common/primitives";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { Account, JournalImage, Trade } from "@/lib/domain/types";
@@ -270,7 +272,8 @@ function EditJournal({ trade, account, onDirty }: { trade: Trade; account: Accou
             <h3 className="mt-4">Risk annotations</h3>
             <RiskAnnotationFields draft={form} disabled={saving} currency={trade.currency} mt5Risk={trade.riskSource === "mt5" ? trade.initialRisk : null} onChange={(risk) => set(risk)} />
             <div className="journal-actions">
-              <span role={message.error ? "alert" : "status"} className={message.error ? "text-xs text-negative" : "text-xs text-muted-foreground"}>
+              <span role={message.error ? "alert" : "status"} className={`notice-result text-xs ${message.error ? "text-negative" : "text-muted-foreground"}`}>
+                {!message.error && message.text === "Journal saved." && !dirty && <SuccessCheck size={16} />}
                 {message.text || (dirty ? "Unsaved changes." : `${journalKind(trade)} trade · execution values are protected`)}
               </span>
               <div className="strat-actions">
@@ -284,7 +287,7 @@ function EditJournal({ trade, account, onDirty }: { trade: Trade; account: Accou
                 >
                   Cancel
                 </Button>
-                <Button type="submit" variant="primary" disabled={saving}>
+                <Button type="submit" variant="primary" busy={saving}>
                   {saving ? "Saving…" : "Save journal"}
                 </Button>
               </div>
@@ -312,17 +315,7 @@ function EditJournal({ trade, account, onDirty }: { trade: Trade; account: Accou
         <TradeInformation trade={trade} account={account} />
         <RiskCalculations trade={trade} account={account} />
         {trade.source !== "Manual" && <NetCorrectionForm trade={trade} />}
-        <Card className="panel info-card page-panel">
-          <h2>Automatic screenshots</h2>
-          <p>Entry and exit charts are captured automatically once MT5 synchronization exists. Automatic capture is not available yet.</p>
-          <Badge label="Not available yet" tone="neutral" />
-          {["Entry chart", "Exit chart"].map((title) => (
-            <div key={title} className="step-box">
-              <h3>{title}</h3>
-              <p>Not captured</p>
-            </div>
-          ))}
-        </Card>
+        <AutomaticScreenshots account={account} />
       </div>
     </div>
   );
@@ -331,6 +324,25 @@ function EditJournal({ trade, account, onDirty }: { trade: Trade; account: Accou
 /** Two prices, or "Not supplied" when the source has neither. */
 const pair = (a: number | undefined, b: number | undefined) =>
   a === undefined && b === undefined ? "Not supplied" : [a, b].map((v) => (v === undefined ? "—" : formatPrice(v))).join(" / ");
+
+/** Whether this account captures its charts. It is switched on and off only in the account's Connection tab. */
+function AutomaticScreenshots({ account }: { account: Account }) {
+  const capture = account.connection?.capture;
+  const on = capture?.enabled ? [capture.entry && "entry", capture.exit && "exit"].filter(Boolean).join(" and ") : "";
+  return (
+    <Card className="panel info-card page-panel">
+      <h2>Automatic screenshots</h2>
+      <p>
+        {on
+          ? `On for ${on}. A captured chart appears under Trade screenshots; when MT5 could not capture it, the reason is written there.`
+          : account.connection?.method === "agent"
+            ? "Off for this account. Trades made while it is off get no automatic chart."
+            : "Only for accounts synchronized by TradeAxis Connector. Upload charts by hand under Trade screenshots."}
+      </p>
+      {account.connection?.method === "agent" && <ButtonLink size="small" href={`/accounts/${account.id}?tab=connection`}>Screenshot settings <Glyph char="›" /></ButtonLink>}
+    </Card>
+  );
+}
 
 /** Read-only execution record. Nothing here is edited by Save Journal. */
 function TradeInformation({ trade, account }: { trade: Trade; account: Account }) {
@@ -344,7 +356,7 @@ function TradeInformation({ trade, account }: { trade: Trade; account: Account }
       <StatLine label="Trade ID" value={trade.id} />
       <StatLine label="Broker ticket" value={trade.ticket ?? "Not supplied"} />
       <StatLine label="Instrument" value={trade.symbol} />
-      <StatLine label="Direction" value={trade.direction} />
+      <StatLine label="Direction" value={<SideBadge side={trade.direction} />} />
       <StatLine label="Position volume" value={trade.lots === undefined ? "Not supplied" : `${formatNumber(trade.lots)} lots`} />
       <StatLine
         label="Open / close time"

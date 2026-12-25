@@ -35,6 +35,8 @@ export interface UiState {
   explorers: Record<string, ExplorerView>;
   overviewType: FinanceType;
   overviewAccount: string;
+  /** Account of the compact live section; "" = the first one the filters allow. */
+  liveAccount: string;
   /** "all", "unassigned" or a strategy id. */
   overviewStrategy: string;
   overviewChart: ChartMetric;
@@ -69,6 +71,7 @@ const initial: UiState = {
   explorers: {},
   overviewType: "all",
   overviewAccount: "all",
+  liveAccount: "",
   overviewStrategy: "all",
   overviewChart: "profit",
   overviewBreakdown: "profit",
@@ -151,8 +154,13 @@ export function hydratePreferences() {
   }
 }
 
+let themeFade: number | undefined;
 export function setTheme(theme: Theme) {
   remember(THEME_KEY, theme);
+  // Colours ease for a moment (motion.css). The class is there only during a switch, so nothing else on the page slows down.
+  document.documentElement.classList.add("theme-fade");
+  window.clearTimeout(themeFade);
+  themeFade = window.setTimeout(() => document.documentElement.classList.remove("theme-fade"), 260);
   applyPreferences({ theme });
 }
 

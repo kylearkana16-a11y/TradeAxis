@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Glyph } from "@/components/ui/glyph";
+import { useFadeOn } from "@/components/ui/motion";
 import { Checkbox, Input } from "@/components/ui/input";
 import { NativeSelect, toOptions, type SelectOption } from "@/components/ui/native-select";
 import { UNAVAILABLE } from "@/lib/analytics/availability";
@@ -96,6 +97,8 @@ export function TradeExplorer({ id, title, description, trades, aside, emptyText
   const sorted = columns.find((c) => c.header === view.sort) ?? base[0];
   const found = sortRows(exploreTrades(trades, view, workspace), sorted.sortBy!, view.desc);
   const { rows, page, pages, from, to } = pageOf(found, view.page, view.pageSize);
+  // Turning the page, sorting and filtering fade the new rows in; the frame and the pager stay.
+  const table = useFadeOn<HTMLDivElement>(`${page}|${JSON.stringify(view)}`);
   const filter = (label: string, key: FilterKey, options: SelectOption[]) => (
     <NativeSelect aria-label={label} className="h-8 text-xs" value={view[key]} options={options} onValueChange={(v) => update({ [key]: v })} />
   );
@@ -134,6 +137,7 @@ export function TradeExplorer({ id, title, description, trades, aside, emptyText
           Has images
         </label>
       </div>
+      <div ref={table}>
       <DataTable
         columns={columns}
         rows={rows}
@@ -144,6 +148,7 @@ export function TradeExplorer({ id, title, description, trades, aside, emptyText
         sort={{ header: sorted.header, desc: view.desc }}
         onSort={(header) => update({ sort: header, desc: header === sorted.header ? !view.desc : true })}
       />
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-muted-foreground min-[851px]:px-5">
         <span aria-live="polite">
           {`${from}–${to} of ${found.length} trades${found.length < trades.length ? ` (${trades.length} before filters)` : ""}`}

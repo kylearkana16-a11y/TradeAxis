@@ -19,6 +19,8 @@ import type { ChartMetric } from "@/lib/analytics/series";
 import { isDemo } from "@/lib/accounts/environment";
 import { TRADING_MONTHLY } from "@/lib/analytics/monthly";
 import { isActive } from "@/lib/domain/types";
+import { PERSONAL } from "@/lib/mode";
+import { LiveOverview } from "./live-overview";
 import { overviewData, type FinanceType, type OverviewData } from "@/lib/finance/overview";
 import { setFinanceType, setUi, useUi } from "@/state/ui-store";
 import { useOpen } from "@/state/use-open";
@@ -138,6 +140,8 @@ export function OverviewView() {
         <PanelHead title="Trading calendar">{!demo && <CalendarModeButtons />}</PanelHead>
         <ActivityCalendar scope={data.scope} type={type} strategyId={strategyId} tradingOnly={demo} />
       </Card>
+      {/* P2J-R2: the live picture follows the trading calendar, for the accounts the filters above allow. */}
+      {PERSONAL && <LiveOverview accounts={data.accounts} />}
       <MonthlyChart
         key={demo ? "demo" : "real"}
         title="Monthly Analytics"

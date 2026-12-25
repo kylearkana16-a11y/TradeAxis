@@ -61,7 +61,7 @@ function FirmForm({ firm, onClose }: { firm?: FirmRecord; onClose: () => void })
       </div>
       <div className="mt-2 flex justify-end gap-2">
         <Button onClick={onClose}>Cancel</Button>
-        <Button variant="primary" type="submit" disabled={saving}>
+        <Button variant="primary" type="submit" busy={saving}>
           {saving ? "Saving…" : firm ? "Save changes" : "Add prop firm"}
         </Button>
       </div>
@@ -113,7 +113,7 @@ export function FirmActions({ firm, accounts }: { firm: FirmRecord; accounts: nu
               <Button>{accounts ? "Close" : "Cancel"}</Button>
             </AlertDialogCancel>
             {!accounts && (
-              <Button variant="destructive" disabled={deleting} onClick={remove}>
+              <Button variant="destructive" busy={deleting} onClick={remove}>
                 {deleting ? "Deleting…" : "Delete firm"}
               </Button>
             )}

@@ -1,6 +1,6 @@
 "use server";
 
-import { DESKTOP, parseDetected } from "@/lib/connector/protocol";
+import { CONNECT_CODE, DESKTOP, parseDetected } from "@/lib/connector/protocol";
 import { PERSONAL } from "@/lib/mode";
 import { RecordError } from "@/server/dal/core";
 import * as captures from "@/server/dal/captures";
@@ -88,6 +88,23 @@ export async function authorizeDesktopAction(challenge: string, encoded: string,
     });
     return dal.authorizeDesktop(viewer, typeof challenge === "string" ? challenge : "", detected, list);
   });
+}
+
+/** P2J-R2: one short-lived connection code for the accounts the owner selected; it replaces any code still waiting. */
+export async function createConnectCodeAction(picks: unknown) {
+  return run("create connection code", (viewer) => {
+    if (!Array.isArray(picks)) throw new RecordError("invalid", "Select at least one account.");
+    // One more than allowed, so a longer list is refused instead of shortened.
+    const list = picks.slice(0, CONNECT_CODE.maxAccounts + 1).map((p: unknown) => {
+      const pick = (typeof p === "object" && p !== null ? p : {}) as Record<string, unknown>;
+      return { accountId: id(pick.accountId), zone: String(pick.zone ?? "").slice(0, 64) };
+    });
+    return dal.createConnectCode(viewer, list);
+  });
+}
+
+export async function cancelConnectCodeAction() {
+  return run("cancel connection code", (viewer) => dal.cancelConnectCode(viewer));
 }
 
 /**

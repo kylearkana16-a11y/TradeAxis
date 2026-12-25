@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { LegendItem } from "@/components/charts/chart-panel";
 import { Button } from "@/components/ui/button";
 import { Glyph } from "@/components/ui/glyph";
+import { useFadeOn } from "@/components/ui/motion";
 import { NativeSelect, type SelectOption } from "@/components/ui/native-select";
 import { monthWeeks, type CalendarWeek, type MonthTotals, type SpanResult } from "@/lib/analytics/calendar";
 import { DEMO_TODAY, isoDate, monthLayout, monthTitle, shortDate, WEEKDAYS } from "@/lib/dates";
@@ -188,6 +189,7 @@ const CELL = "flex min-h-[76px] min-w-0 flex-col items-start justify-start gap-0
 export function TradingCalendar({ year, month, onMoveMonth, controls, summary, note, renderDay, renderWeek, onOpenDay, dayIntent }: TradingCalendarProps) {
   const { leadingBlanks, days } = monthLayout(year, month);
   const title = monthTitle(year, month);
+  const grid = useFadeOn<HTMLDivElement>(title);
   const dayCell = (day: number) => {
     if (day < 1 || day > days) return <div key={`blank-${day}`} aria-hidden="true" className={cn(CELL, "bg-subtle/40")} />;
     const date = isoDate(year, month, day);
@@ -247,7 +249,7 @@ export function TradingCalendar({ year, month, onMoveMonth, controls, summary, n
               </div>
             ))}
           </div>
-          <div className={cn("calendar-grid auto-rows-fr", COLUMNS)}>
+          <div ref={grid} className={cn("calendar-grid auto-rows-fr", COLUMNS)}>
             {monthWeeks(year, month).flatMap((week, row) => {
               const { label, content } = renderWeek(week);
               const span = `${shortDate(week.from)} to ${shortDate(week.to)}`;

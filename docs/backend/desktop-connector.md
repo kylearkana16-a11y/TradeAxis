@@ -31,6 +31,19 @@ uninstall keeps them). MT5 terminals set up by the connector are never deleted. 
 
 ## Connect (first time)
 
+**With a connection code (P2J-R2, the usual way):**
+
+1. In TradeAxis open **Accounts → Connections → Connect MT5**, tick one or several saved accounts (or **Select All**), confirm the broker server
+   time zone where it is asked, and click **Generate Connection Code**.
+2. Type or paste the code in the connector and click **Connect**. It works once and for 10 minutes; a newer code replaces it.
+3. The connector lists exactly the accounts you selected. Open one in MT5 and click **Sync This Account**. For the next one, sign in to it in the same
+   MT5 (you do this yourself, the connector never switches accounts) or in another terminal, and click **Sync This Account** there.
+4. The window in TradeAxis follows each account and shows success only after the server accepted its complete synchronization.
+
+No new code is needed for later synchronizations. **Pause All**, **Resume All** and **Disconnect This PC** act on every account.
+
+**With browser approval (Other ways to connect):**
+
 1. Open MT5 and sign in to the account as you always do. TradeAxis never asks for, reads or stores a broker password.
 2. In the connector click **Add MT5 account**. It lists every running terminal and the account it is signed in to (login is masked:
    `••••5096`). Tick the accounts to connect (**Select all eligible** ticks every signed-in one) and click **Connect selected**; the connector shows a match code and opens your browser.
@@ -84,7 +97,7 @@ TradeAxis address (default `http://localhost:3000`; plain `http` only for this P
 account interval (5–30 s, default 10), low-resource mode (10 s / 30 s; live figures every 2 s). These
 intervals apply only while TradeAxis does not accept live figures: otherwise prices move every second and are saved every 31 s (mt5-integration.md,
 "P2J-R1-R"), automatic reconnect, start with Windows (writes or removes the
-`HKCU\...\Run` entry only when you change it), chart screenshots (shown, **always off**: see Limitations). Saved in
+`HKCU\...\Run` entry only when you change it), theme. Chart screenshots are set only in the web app. Saved in
 `%LOCALAPPDATA%\TradeAxis Connector\settings.json`.
 
 ## Troubleshooting
@@ -218,10 +231,19 @@ The version has one source, `tradeaxis_connector/__init__.py`; `build/version.tx
 - Device grouping is local: the web revokes per account; "Disconnect this PC…" in the connector revokes all of its accounts.
 - Unsigned installer, no auto-update, Windows only.
 
+## Account states in the connector (1.3.0)
+
+| State | Meaning |
+|---|---|
+| Ready to sync | The account is open in MT5; click Sync This Account |
+| Waiting for MT5 | No running terminal is signed in to it; its last data stays in TradeAxis |
+| Synchronizing, Connected | As reported by TradeAxis, not by the connector alone |
+| Paused, Stale, Offline | Paused by you; no confirmed synchronization for 3 minutes; terminal closed |
+
 ## Automatic screenshots (P2J-R1, version 1.1.0)
 
-Optional and off by default. Consent is given in the web (Account Details > Connection). Then **Screenshots…** > **Install** copies the
-capture-only EA into the selected terminal's `MQL5\Experts\TradeAxis`; the user attaches it to one chart. The Screenshots column shows
+Optional and off by default. Consent is given in the web (Account Details > Connection). Then **More > Install the screenshot component…** copies the
+capture-only EA into the selected terminal's `MQL5\Experts\TradeAxis`; the user attaches it to one chart. The account shows
 Off, Not installed, Ready, Capturing, Uploading, Saved, Unavailable, Failed or Not permitted by the broker. Pause also stops capture. Each
 account has its own control file, queue (`%LOCALAPPDATA%\TradeAxis\captures`, 50 images + 2,000 records, 7 days) and errors.
 

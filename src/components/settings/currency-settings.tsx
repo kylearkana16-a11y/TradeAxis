@@ -86,7 +86,7 @@ function ReportingCurrency({ current }: { current: string }) {
           <NativeSelect id="reportingCurrency" value={chosen} options={CODES} onValueChange={setChosen} />
         </Field>
         <div className="full financial-actions">
-          <Button variant="primary" onClick={save} disabled={saving || chosen === current}>
+          <Button variant="primary" onClick={save} busy={saving} disabled={chosen === current}>
             {saving ? "Saving…" : "Save reporting currency"}
           </Button>
         </div>
@@ -147,7 +147,7 @@ function RateForm() {
         <TextField id="rateSource" label="Source" required maxLength={120} placeholder="Bank statement, broker, central bank" />
         <TextField id="rateReference" label="Reference (optional)" maxLength={160} placeholder="Statement or document reference" />
         <div className="full financial-actions">
-          <Button variant="primary" type="submit" disabled={saving}>
+          <Button variant="primary" type="submit" busy={saving}>
             {saving ? "Saving…" : "Save exchange rate"}
           </Button>
         </div>
@@ -303,7 +303,7 @@ function CorrectionForm({ rate, locked, followingTrades, followingCash, onDone }
           </label>
         )}
         <div className="full financial-actions">
-          <Button variant="primary" type="submit" disabled={saving}>
+          <Button variant="primary" type="submit" busy={saving}>
             {saving ? "Saving…" : "Save correction"}
           </Button>
           <Button onClick={onDone}>Cancel</Button>

@@ -61,6 +61,10 @@ class Client:
     def claim(self, verifier: str, terminals: list[dict]) -> Answer:
         return self.post("/api/connector/v1/desktop/claim", {"v": 1, "verifier": verifier, "terminals": terminals})
 
+    def connect(self, code: str) -> Answer:
+        """P2J-R2: redeems a connection code from the dashboard. The answer names only the accounts the owner selected for it."""
+        return self.post("/api/connector/v1/connect", {"v": 1, "code": code})
+
     def revoke(self, token: str) -> Answer:
         return self.post("/api/connector/v1/revoke", {"v": 1}, token)
 

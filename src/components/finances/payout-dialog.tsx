@@ -64,7 +64,7 @@ function ReversalForm({ progress, view, onDone, onCancel }: { progress: PayoutPr
       )}
       <TextField id="reversalReason" label="Reason" maxLength={500} required />
       <div className="financial-actions mt-2">
-        <Button variant="primary" type="submit" disabled={saving}>
+        <Button variant="primary" type="submit" busy={saving}>
           {saving ? "Saving…" : `Confirm reversal of ${nativeMoney(progress, view.amount)}`}
         </Button>
         <Button onClick={onCancel}>Cancel</Button>

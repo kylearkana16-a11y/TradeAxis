@@ -1,12 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { ChevronRight } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Badge, Notice } from "@/components/common/primitives";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/input";
+import { SuccessCheck } from "@/components/ui/motion";
+import { Skeleton } from "@/components/ui/skeleton";
 import { CAPTURE_STAGES, CAPTURE_STAGE_LABEL, type CaptureEligibility, type CaptureStage } from "@/lib/connector/capture";
+import { syncTime } from "@/lib/connector/state";
 import type { Account } from "@/lib/domain/types";
 import { captureCountsAction, revokeCaptureConsentAction, setCaptureSettingsAction } from "@/server/actions/connector";
+import { useCaptureVersion } from "@/state/live-store";
 import { refreshFromServer } from "./mt5-connect";
 
 const COMPONENT: Record<string, string> = {
@@ -27,11 +33,13 @@ const masked = (login: string) => `••••${login.slice(-4)}`;
 export function CaptureSettings({ account }: { account: Account }) {
   const capture = account.connection?.capture;
   const [draft, setDraft] = useState({ enabled: capture?.enabled ?? false, entry: capture?.entry ?? false, exit: capture?.exit ?? false });
+  const [opened, setOpened] = useState(false);
   const [agreed, setAgreed] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState({ error: false, text: "" });
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<{ counts: Partial<Record<CaptureStage, number>>; eligibility: CaptureEligibility } | null>(null);
+  const [status, setStatus] = useState<{ counts: Partial<Record<CaptureStage, number>>; captured: number; lastCapturedAt: string | null; eligibility: CaptureEligibility } | null>(null);
   const agent = account.connection?.method === "agent";
+  const version = useCaptureVersion();
   useEffect(() => {
     if (!agent) return;
     let cancelled = false;
@@ -39,7 +47,7 @@ export function CaptureSettings({ account }: { account: Account }) {
     return () => {
       cancelled = true;
     };
-  }, [account.id, agent, capture?.enabled, capture?.consentAt]);
+  }, [account.id, agent, capture?.enabled, capture?.consentAt, version]);
   if (!capture || !agent) return null;
   const blocked = status && !status.eligibility.ok ? status.eligibility.reason : null;
   const consented = Boolean(capture.consentAt);
@@ -51,58 +59,82 @@ export function CaptureSettings({ account }: { account: Account }) {
     setBusy(true);
     const result = await setCaptureSettingsAction(account.id, { ...draft, consent: agreed });
     setBusy(false);
-    if (!result.ok) return setMessage(result.error);
+    if (!result.ok) return setMessage({ error: true, text: `Not saved. ${result.error}` });
     await refreshFromServer();
     setAgreed(false);
-    setMessage(result.data.enabled ? "Saved. Automatic screenshots are on for this account; the connector follows within a minute." : "Saved. Automatic screenshots are off for this account.");
+    setMessage({ error: false, text: result.data.enabled ? "Saved. Automatic screenshots are on for this account; the connector follows within a minute." : "Saved. Automatic screenshots are off for this account." });
   }
 
   async function revoke() {
     setBusy(true);
     const result = await revokeCaptureConsentAction(account.id);
     setBusy(false);
-    if (!result.ok) return setMessage(result.error);
+    if (!result.ok) return setMessage({ error: true, text: result.error });
     setDraft({ enabled: false, entry: false, exit: false });
     await refreshFromServer();
-    setMessage("Consent revoked. No new screenshot is captured or uploaded for this account. Saved screenshots stay until you delete them.");
+    setMessage({ error: false, text: "Consent revoked. No new screenshot is captured or uploaded for this account. Saved screenshots stay until you delete them." });
   }
 
-  const box = (key: "enabled" | "entry" | "exit", label: string, disabled = false) => (
-    <label className="strategy-check">
-      <input type="checkbox" checked={draft[key]} disabled={disabled || busy} onChange={(e) => setDraft({ ...draft, [key]: e.currentTarget.checked })} />
+  const row = (key: "enabled" | "entry" | "exit", label: string, help: string, disabled = false) => (
+    <label className="switch-row" data-disabled={disabled || undefined}>
       <span>
-        <strong>{label}</strong>
+        <b>{label}</b>
+        <small>{help}</small>
       </span>
+      <input
+        type="checkbox"
+        role="switch"
+        className="toggle-switch"
+        checked={draft[key]}
+        disabled={disabled || busy}
+        onChange={(e) => {
+          setDraft({ ...draft, [key]: e.currentTarget.checked });
+          setMessage({ error: false, text: "" });
+        }}
+      />
     </label>
   );
 
   const state = capture.enabled ? [capture.entry && "entry", capture.exit && "exit"].filter(Boolean).join(" and ") : "";
+  const count = (stage: CaptureStage) => (stage === "captured" ? status?.captured : status?.counts[stage]) ?? 0;
+  const facts: [string, ReactNode][] = [
+    ["Broker compatibility", !status ? "Checking…" : blocked ? <Badge label="Not available" tone="breached" /> : <Badge label="No known restriction" tone="neutral" />],
+    ["Consent", consented ? <Badge label={`Given ${syncTime(capture.consentAt)}`} tone="received" /> : <Badge label="Not given" tone="neutral" />],
+    ["Capture component", capture.status ? <Badge label={COMPONENT[capture.status] ?? capture.status} tone={capture.status === "ready" ? "received" : "neutral"} /> : "Not reported yet"],
+    ["Last successful capture", !status ? "Checking…" : status.lastCapturedAt ? syncTime(status.lastCapturedAt) : "None yet"],
+  ];
   return (
-    <Card className="panel info-card" data-testid="capture-settings">
-      <h2>Automatic screenshots</h2>
-      <p>
-        {capture.enabled ? `On for ${state} screenshots.` : "Off."}{" "}
-        {capture.status && <Badge label={COMPONENT[capture.status] ?? capture.status} tone={capture.status === "ready" ? "received" : "neutral"} />}
-      </p>
+    <Card className="panel info-card capture-card" data-testid="capture-settings">
+      <div className="capture-head">
+        <h2>Automatic screenshots</h2>
+        <Badge label={capture.enabled ? `On for ${state}` : "Off"} tone={capture.enabled ? "received" : "neutral"} />
+      </div>
       {blocked && (
         <div data-testid="capture-not-available">
           <Notice className="warning">{blocked} Synchronization, Live MT5 Data and manual screenshot upload are not affected.</Notice>
         </div>
       )}
-      {status && CAPTURE_STAGES.some((st) => status.counts[st]) && (
-        <p className="muted" data-testid="capture-counts">
-          {CAPTURE_STAGES.filter((st) => status.counts[st]).map((st) => `${CAPTURE_STAGE_LABEL[st]}: ${status.counts[st]}`).join(" · ")}
-        </p>
-      )}
-      <div className="strategy-checks">
-        {box("enabled", "Automatic screenshot capture", Boolean(blocked) && !draft.enabled)}
-        {box("entry", "Entry screenshots", !draft.enabled)}
-        {box("exit", "Exit screenshots", !draft.enabled)}
+      <div className="switch-list">
+        {row("enabled", "Automatic screenshot capture", "One image of the traded symbol's MT5 chart, straight into the trade's journal.", Boolean(blocked) && !draft.enabled)}
+        {row("entry", "Entry screenshots", "Right after a position opens.", !draft.enabled)}
+        {row("exit", "Exit screenshots", "Right after a position closes.", !draft.enabled)}
       </div>
-      {(needsConsent || !consented) && (
-        <div className="notice" data-testid="capture-consent">
+      <dl className="capture-facts">
+        {facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
+      </dl>
+      {status ? (
+        <dl className="capture-counts" data-testid="capture-counts">
+          {CAPTURE_STAGES.map((stage) => (
+            <div key={stage} data-stage={stage} data-some={count(stage) > 0 || undefined}><dt>{CAPTURE_STAGE_LABEL[stage]}</dt><dd>{count(stage)}</dd></div>
+          ))}
+        </dl>
+      ) : <Skeleton className="h-[58px]" />}
+      <div className="mt5-more">
+        <details open={needsConsent || opened} onToggle={(e) => setOpened(e.currentTarget.open)}>
+          <summary><ChevronRight aria-hidden="true" />How automatic screenshots work</summary>
+        <div className="capture-consent" data-testid="capture-consent">
           <p>
-            <strong>Before you switch this on</strong>
+            <strong>{consented ? "What you allowed" : "Before you switch this on"}</strong>
           </p>
           <ul>
             <li>
@@ -135,9 +167,12 @@ export function CaptureSettings({ account }: { account: Account }) {
               broker disabled Expert Advisors in MT5. On those, use manual screenshot upload in the journal. TradeAxis never makes up a chart image.
             </li>
           </ul>
+        </div>
+        </details>
+      </div>
           {needsConsent && (
             <label className="strategy-check">
-              <input type="checkbox" checked={agreed} disabled={busy} onChange={(e) => setAgreed(e.currentTarget.checked)} />
+              <Checkbox className="mt-0.5" checked={agreed} disabled={busy} onChange={(e) => setAgreed(e.currentTarget.checked)} />
               <span>
                 <strong>
                   I allow automatic chart screenshots for this account as described, and I confirm that my broker permits the TradeAxisCapture
@@ -146,20 +181,19 @@ export function CaptureSettings({ account }: { account: Account }) {
               </span>
             </label>
           )}
-        </div>
-      )}
-      <div role="status">{message && <Notice>{message}</Notice>}</div>
+      <div role="status">
+        {message.text && <Notice className={message.error ? "warning" : undefined}><span className="notice-result">{!message.error && <SuccessCheck />}{message.text}</span></Notice>}
+      </div>
       <div className="financial-actions" style={{ marginTop: 15 }}>
-        <Button variant="primary" disabled={busy || !changed || (needsConsent && !agreed) || (Boolean(blocked) && wantsOn)} onClick={save}>
+        <Button variant="primary" busy={busy} disabled={!changed || (needsConsent && !agreed) || (Boolean(blocked) && wantsOn)} onClick={save}>
           {needsConsent ? "Allow and save" : "Save screenshot settings"}
         </Button>
         {consented && (
-          <Button variant="destructive" disabled={busy} onClick={revoke}>
+          <Button variant="destructive" busy={busy} onClick={revoke}>
             Revoke consent
           </Button>
         )}
       </div>
-      {consented && capture.consentAt && <p className="muted">Consent given {new Date(capture.consentAt).toISOString().slice(0, 16).replace("T", " ")} UTC.</p>}
     </Card>
   );
 }

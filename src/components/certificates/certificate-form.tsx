@@ -113,7 +113,7 @@ export function CertificateForm({ accounts, onSaved, onCancel }: CertificateForm
           </Field>
           <div className="profile-field full">
             <div className="report-actions">
-              <Button type="submit" variant="primary" disabled={saving}>
+              <Button type="submit" variant="primary" busy={saving}>
                 {saving ? "Saving…" : "Save certificate"}
               </Button>
               <Button onClick={onCancel}>Cancel</Button>

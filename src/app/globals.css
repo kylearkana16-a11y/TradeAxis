@@ -3,6 +3,7 @@
 @import "./v13.css" layer(components);
 @import "./shell.css" layer(components);
 @import "./v16.css" layer(components);
+@import "./motion.css" layer(components);
 @import "tailwindcss/utilities.css" layer(utilities);
 
 /* Preflight is omitted on purpose: the V13 stylesheet carries its own base rules. */

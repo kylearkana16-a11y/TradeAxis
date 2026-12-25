@@ -29,7 +29,7 @@ export function ForgotForm({ notice }: { notice?: string }) {
         {state.sentAt ? (
           <ResendButton key={state.sentAt} sentAt={state.sentAt} pending={pending} />
         ) : (
-          <Button type="submit" variant="primary" className="w-full" disabled={pending} aria-busy={pending}>
+          <Button type="submit" variant="primary" className="w-full" busy={pending}>
             {pending ? "Sending…" : "Send reset link"}
           </Button>
         )}

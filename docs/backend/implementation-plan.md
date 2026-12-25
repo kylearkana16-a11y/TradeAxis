@@ -1016,7 +1016,43 @@ Owner phase "P2J-R1 — MIGRATION, RELEASE AND FINAL VERIFICATION". Approved: mi
 - **Open:** acceptance with moving prices and owner-made opens/closes (market closed on 2026-12-25). P2K: live figures are held in one
   server process, so hosting with several processes needs a shared transport.
 
+## P2J-R2: connection codes, guided connection, live Overview and the motion system (2026-12-26, PR #49)
+
+- **Connection codes** (`src/server/dal/connector.ts`, `POST /api/connector/v1/connect`): the owner ticks saved accounts, gets one code
+  (12 characters, 10 minutes, one use, hash only, up to 20 accounts) and types it into the connector. No migration: a code is a set of
+  `connector_devices` rows. Rules and limits: `security.md`, "Connection codes".
+- **Connector 1.3.0:** redesigned window; an account starts after "Sync This Account" while it is open in MT5, so accounts of one terminal
+  are done one after another and accounts of several terminals side by side. Login, server and currency are checked before and after every
+  read. It upgrades 1.2.0 in place and keeps authorizations and settings. Browser authorization and the older pairing still work.
+- **Overview:** compact Live MT5 Data directly below the Trading Calendar, one account at a time within the page's Real/Demo view,
+  numbered pages of 5, 10 or 20, totals from every position. It shares the live stream and the tables of Account Details; no new polling.
+- **Whole app:** durations only in `src/app/motion.css`, reduced motion respected, one busy state per action, BUY green / SELL red as an
+  icon with a word, independent of the P&L colour.
+- **Automatic screenshots card:** redesigned, off by default, settings only in the web app.
+- No permission, RLS, calculation or stored-data change.
+
+Measured on this PC with synthetic accounts (medians; the live rows with 234 ms added to every database round trip, three terminals):
+
+| | Before | After |
+|---|---|---|
+| Overview load / largest paint | 772 / 204 ms | 792 / 228 ms |
+| Analytics / Journal load | 390 / 220 ms | 423 / 232 ms |
+| Sidebar click to page | 81 ms | 92 ms |
+| Filter / edit drawer | 65 / 47 ms | 62 / 47 ms |
+| MT5 to screen, median / p95 | 0.28 / 0.68 s | 0.30 / 0.68 s |
+| Connector CPU / RAM per terminal | 0.3 to 0.5 % / 26 MB | 0.3 to 0.5 % / 21 MB |
+| Connector traffic per terminal | 82 to 85 KB/min | 77 to 80 KB/min |
+| Database write statements, three terminals | 247/min | 243/min |
+
+Layout shift stayed at 0 on page loads and below 0.02 while live figures moved; charts were not redrawn by live messages.
+
+- **Verified with synthetic MT5 terminals only:** code flow, sequential and side-by-side synchronization, pause, resume, live figures.
+- **Open:** owner acceptance with real terminals, moving prices and a second real account; real screenshot capture (needs a broker-approved
+  account). The installer is unsigned, so Windows SmartScreen warns. Live figures are held in one server process (P2K).
+- Installer version, size and checksum are in `public/connector/TradeAxisConnectorSetup.json` after each build and on PR #49.
+
 ## Exact next task
 
-Owner verification of P2J-R1 and P2J-R1-R on the existing ACG Free Trial account (no capture EA there; market open), then a closeout PR. P2J, P2J-R and P2J-R1 stay
+Owner verification of P2J-R2 together with P2J-R1 and P2J-R1-R: install connector 1.3.0 over 1.2.0, connect with a code, watch the live
+figures with the market open (existing ACG Free Trial account; no capture EA there), then a closeout PR. P2J, P2J-R, P2J-R1 and P2J-R2 stay
 "ready for owner verification" until owner acceptance. P2K is not started and needs separate owner approval.

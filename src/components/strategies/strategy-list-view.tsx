@@ -130,7 +130,7 @@ function StrategyRow({ strategy, onEdit, onStatus }: { strategy: Strategy; onEdi
           Edit
         </Button>
         {PERSONAL && (
-          <Button size="small" aria-label={`${strategy.archivedAt ? "Restore" : "Archive"} ${name}`} onClick={toggleArchive} disabled={working}>
+          <Button size="small" aria-label={`${strategy.archivedAt ? "Restore" : "Archive"} ${name}`} onClick={toggleArchive} busy={working}>
             {strategy.archivedAt ? "Restore" : "Archive"}
           </Button>
         )}

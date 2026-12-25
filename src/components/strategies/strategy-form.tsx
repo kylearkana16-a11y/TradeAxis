@@ -192,7 +192,7 @@ export function StrategyForm({ strategy, onSaved, onCancel }: StrategyFormProps)
             </Field>
           )}
           <div className="full strat-actions">
-            <Button variant="primary" type="submit" disabled={saving}>
+            <Button variant="primary" type="submit" busy={saving}>
               Save strategy
             </Button>
             <Button onClick={onCancel}>Cancel</Button>

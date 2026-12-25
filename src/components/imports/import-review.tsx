@@ -1,5 +1,6 @@
 "use client";
 
+import { SideBadge } from "@/components/common/side-badge";
 import { Checkbox } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { useState } from "react";
@@ -24,7 +25,7 @@ const columns: Column<ReviewRow>[] = [
   { header: "Close date", cell: (r) => r.source.date || "—" },
   { header: "Trade ID", cell: (r) => r.source.ticket || "—" },
   { header: "Symbol", cell: (r) => r.source.symbol || "—" },
-  { header: "Side", cell: (r) => r.source.direction || "—" },
+  { header: "Side", cell: (r) => (r.source.direction ? <SideBadge side={r.source.direction} /> : "—") },
   { header: "Costs", numeric: true, cell: (r) => r.source.fees || "—" },
   { header: "Net P&L (USD)", numeric: true, tone: (r) => toneOf(r.draft?.net), cell: (r) => r.source.net || "—" },
   { header: "Note", tone: () => "import-note", cell: (r) => r.note || "—" },

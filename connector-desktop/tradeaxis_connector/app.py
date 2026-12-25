@@ -10,6 +10,7 @@ import threading
 import time
 import tkinter as tk
 import webbrowser
+from tkinter import font as tkfont
 from tkinter import messagebox, ttk
 
 from . import APP_NAME, __version__
@@ -18,13 +19,10 @@ from .store import Settings, home, load_accounts, load_settings, mask, save_sett
 from .detect import terminals
 from .supervisor import Authorization, Detected, Supervisor
 from .terminals import SetupError, create, create_shortcuts, is_managed, launch, target_of
+from .view import CODE_LENGTH, DARK, LIGHT, clean_code, grouped, last_sync, summary, view
 from .worker import same_path
 
-INK, MUTED, LINE, BG, ACCENT = "#18181b", "#71717a", "#e4e4e7", "#fafafa", "#2563eb"
-STATUS = {
-    "connected": "Connected", "synchronizing": "Synchronizing", "waiting": "Starting", "retrying": "Retrying", "failed": "Sync failed",
-    "offline": "MT5 closed", "paused": "Paused", "other_account": "Other account signed in", "revoked": "Not authorized",
-}
+P = dict(DARK)  # the palette in use (Settings > Appearance)
 SHOW_FLAG = "show.flag"
 QUIT_EVENT = "Local\\TradeAxisConnector.Quit"  # set by the installer and the uninstaller (build/installer.iss)
 MT5_DOWNLOAD = "https://www.metatrader5.com/en/download"
@@ -100,6 +98,213 @@ def tray_image():
     return image
 
 
+# ---------- drawing ----------
+
+def title_bar(window: tk.Misc) -> None:
+    """The Windows title bar in the palette's brightness (Windows 10 20H1 and later; ignored elsewhere)."""
+    if sys.platform != "win32":
+        return
+    try:
+        window.update_idletasks()
+        handle = ctypes.windll.user32.GetParent(window.winfo_id())
+        dark = ctypes.c_int(int(P["canvas"] == DARK["canvas"]))
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(handle, 20, ctypes.byref(dark), ctypes.sizeof(dark))
+    except (OSError, AttributeError):
+        pass
+
+
+def dialog(parent: tk.Misc, title: str, size: str) -> tk.Toplevel:
+    top = tk.Toplevel(parent)
+    top.title(title)
+    top.geometry(size)
+    top.configure(bg=P["canvas"])
+    title_bar(top)
+    return top
+
+
+def logo(parent: tk.Misc, size: int = 30) -> tk.Canvas:
+    """The dashboard's mark (src/app/icon.svg)."""
+    c = tk.Canvas(parent, width=size, height=size, bg=P["canvas"], highlightthickness=0)
+    k, r_ = size / 30, 8 * size / 30
+    n = size - 1
+    c.create_polygon(r_, 0, n - r_, 0, n, 0, n, r_, n, n - r_, n, n, n - r_, n, r_, n, 0, n, 0, n - r_, 0, r_, 0, 0, smooth=True, fill=P["primary"])
+    c.create_line(7.9 * k, 7 * k, 7.9 * k, 22.1 * k, 23 * k, 22.1 * k, fill=P["primaryText"], width=1.8 * k)
+    line = (10, 16.5, 15, 11.7, 18.1, 14, 24, 7.6, 24, 11.9, 22.3, 10.9, 18.4, 17.1, 15, 14.6, 12, 19)
+    c.create_polygon(*[v * k for v in line], fill=P["primaryText"])
+    return c
+
+
+class Mark(tk.Canvas):
+    """The state of one thing: a dot, a turning ring while the connector really works on it, or a check after TradeAxis confirmed it.
+    Nothing is drawn while the window is hidden."""
+
+    SIZE = 16
+
+    def __init__(self, parent: tk.Misc, bg: str):
+        super().__init__(parent, width=self.SIZE, height=self.SIZE, bg=bg, highlightthickness=0)
+        self.shape, self.color, self.frame, self.job = "", "", 0, None
+
+    def set(self, shape: str, color: str) -> None:
+        if (shape, color) == (self.shape, self.color):
+            return
+        self.shape, self.color, self.frame = shape, color, 0
+        if self.job:
+            self.after_cancel(self.job)
+            self.job = None
+        self.draw()
+
+    def draw(self) -> None:
+        self.job = None
+        self.delete("all")
+        s, color = self.SIZE, P[self.color]
+        if self.shape == "dot":
+            self.create_oval(5, 5, s - 5, s - 5, fill=color, outline=color)
+        elif self.shape == "ring":
+            self.create_oval(2, 2, s - 3, s - 3, outline=P["line"], width=2)
+            self.create_arc(2, 2, s - 3, s - 3, start=-self.frame * 30 % 360, extent=100, style="arc", outline=color, width=2)
+            self.frame += 1
+            self.job = self.after(80 if self.winfo_viewable() else 1000, self.draw)
+        elif self.shape == "check":  # drawn in about half a second, then still
+            part = min(1.0, (self.frame + 1) / 9)
+            self.create_arc(1, 1, s - 2, s - 2, start=90, extent=-359.9 * min(1.0, part * 1.6), style="arc", outline=color, width=2)
+            points = [(4.5, 8), (7, 10.5), (11.5, 5.5)]
+            drawn = max(0.0, (part - 0.5) * 2)
+            if drawn > 0:
+                (x0, y0), (x1, y1), (x2, y2) = points
+                a = min(1.0, drawn * 2)
+                line = [x0, y0, x0 + (x1 - x0) * a, y0 + (y1 - y0) * a]
+                if drawn > 0.5:
+                    b = (drawn - 0.5) * 2
+                    line += [x1 + (x2 - x1) * b, y1 + (y2 - y1) * b]
+                self.create_line(*line, fill=color, width=2, capstyle="round", joinstyle="round")
+            self.frame += 1
+            if part < 1:
+                self.job = self.after(60, self.draw)
+
+
+class Scroll(ttk.Frame):
+    """A column that scrolls when it does not fit; the wheel works anywhere over it."""
+
+    def __init__(self, parent: tk.Misc):
+        super().__init__(parent)
+        self.canvas = tk.Canvas(self, bg=P["canvas"], highlightthickness=0)
+        self.bar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
+        self.body = ttk.Frame(self.canvas)
+        self.item = self.canvas.create_window(0, 0, window=self.body, anchor="nw")
+        self.canvas.configure(yscrollcommand=self.moved)
+        self.canvas.pack(side="left", fill="both", expand=True)
+        self.body.bind("<Configure>", lambda _e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
+        self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(self.item, width=e.width))
+        self.bind("<Enter>", lambda _e: self.canvas.bind_all("<MouseWheel>", self.wheel))
+        self.bind("<Leave>", lambda _e: self.canvas.unbind_all("<MouseWheel>"))
+
+    def moved(self, first: str, last: str) -> None:
+        self.bar.set(first, last)
+        if float(first) <= 0 and float(last) >= 1:
+            self.bar.pack_forget()
+        elif not self.bar.winfo_ismapped():
+            self.bar.pack(side="right", fill="y", before=self.canvas)
+
+    def wheel(self, event: tk.Event) -> None:
+        if self.bar.winfo_ismapped():
+            self.canvas.yview_scroll(int(-event.delta / 120), "units")
+
+
+class Card:
+    """One authorized account. Widgets are made once and only changed texts are written, so nothing flickers."""
+
+    def __init__(self, app: "App", key: str):
+        self.app, self.key, self.shown, self.words, self.checked = app, key, {}, "", 0.0
+        bg = P["surface"]
+        self.outer = tk.Frame(app.list.body, bg=P["line"])
+        self.outer.pack(fill="x", pady=(0, 10))
+        box = tk.Frame(self.outer, bg=bg, padx=16, pady=12)
+        box.pack(fill="both", expand=True, padx=1, pady=1)
+        label = lambda parent, **k: tk.Label(parent, bg=bg, fg=k.pop("fg", P["text"]), anchor="w", justify="left", **k)  # noqa: E731
+        top = tk.Frame(box, bg=bg)
+        top.pack(fill="x")
+        self.name = label(top, font=("Segoe UI Semibold", 11))
+        self.name.pack(side="left")
+        self.mode = tk.Label(top, font=("Segoe UI Semibold", 8), padx=7, pady=1)
+        self.mode.pack(side="left", padx=8)
+        self.state = label(top, font=("Segoe UI Semibold", 9))
+        self.state.pack(side="right")
+        self.mark = Mark(top, bg)
+        self.mark.pack(side="right", padx=(0, 5))
+        self.where = label(box, fg=P["muted"], font=("Segoe UI", 9))
+        self.where.pack(fill="x", pady=(2, 0))
+        self.figures = label(box, font=("Segoe UI", 9))
+        self.figures.pack(fill="x", pady=(6, 0))
+        self.detail = label(box, fg=P["muted"], font=("Segoe UI", 9), wraplength=600)
+        box.bind("<Configure>", lambda e: self.detail.configure(wraplength=max(240, e.width - 40)))
+        self.bar = bar = tk.Frame(box, bg=bg)
+        bar.pack(fill="x", pady=(10, 0))
+        self.main = ttk.Button(bar, text="Sync Now", command=self.act)
+        self.main.pack(side="left")
+        self.pause = ttk.Button(bar, text="Pause", command=self.toggle)
+        self.pause.pack(side="left", padx=6)
+        ttk.Button(bar, text="Disconnect", command=lambda: app.disconnect(key)).pack(side="left")
+        self.more = ttk.Button(bar, text="More", command=self.menu)
+        self.more.pack(side="right")
+
+    def put(self, widget: tk.Widget, **values) -> None:
+        for name, value in values.items():
+            if self.shown.get((widget, name)) != value:
+                self.shown[(widget, name)] = value
+                widget.configure(**{name: value})
+
+    def update(self, row: dict, now: float) -> None:
+        self.row = row
+        v = view(row, now)
+        if v.words == "Connected" and self.words in ("Synchronizing", "Ready to sync"):
+            self.checked = now  # TradeAxis accepted the synchronization
+        self.words = v.words
+        done = now - self.checked < 4 and v.words == "Connected"
+        self.put(self.name, text=row["label"] or mask(row["login"]))
+        real = row["environment"] == "real"
+        self.put(self.mode, text={"real": "REAL", "demo": "DEMO"}.get(row["environment"], "MT5"), bg=P["yellowBg"] if real else P["subtle"],
+                 fg=P["warn"] if real else P["muted"])
+        self.put(self.state, text="Synchronized" if done else v.words, fg=P[v.color])
+        self.mark.set("check" if done else "ring" if v.busy else "dot", v.color)
+        self.put(self.where, text=f"MT5 {mask(row['login'])} · {row['server']}")
+        line = last_sync(row.get("lastSuccess") or row.get("savedSync") or 0, now)
+        if v.live and row.get("floating") is not None:
+            count = row.get("positions", 0)
+            line += f"   ·   {count} open position{'' if count == 1 else 's'}   ·   Floating P&L {row['floating']} {row['currency']}"
+        self.put(self.figures, text=line)
+        self.put(self.detail, text=v.detail)
+        if v.detail and not self.detail.winfo_ismapped():
+            self.detail.pack(fill="x", pady=(4, 0), before=self.bar)
+        elif not v.detail:
+            self.detail.pack_forget()
+        self.put(self.main, text=v.action, style="Accent.TButton" if v.can_act and v.action != "Sync Now" else "TButton")
+        self.main.state(["!disabled"] if v.can_act else ["disabled"])
+        self.put(self.pause, text="Resume" if row["paused"] else "Pause")
+        self.pause.state(["disabled"] if row.get("status") == "revoked" else ["!disabled"])
+
+    def act(self) -> None:
+        if self.row.get("status") == "revoked":
+            self.app.entry.focus_set()
+            return
+        self.main.state(["disabled"])  # until the next status: one click, one synchronization
+        self.app.supervisor.command(self.key, "sync")
+
+    def toggle(self) -> None:
+        self.app.supervisor.command(self.key, "resume" if self.row["paused"] else "pause")
+
+    def menu(self) -> None:
+        menu = tk.Menu(self.app.root, tearoff=False, bg=P["surface"], fg=P["text"], activebackground=P["subtle"], activeforeground=P["text"], bd=0)
+        where = f"/accounts/{self.row['accountId']}" if self.row.get("accountId") else "/accounts"
+        menu.add_command(label="Open in TradeAxis", command=lambda: webbrowser.open(self.app.settings.server_url + where))
+        menu.add_command(label="Reconnect to MT5", command=lambda: self.app.supervisor.command(self.key, "reconnect"))
+        if self.row.get("capture", "disabled") not in ("disabled", "not_permitted"):  # switched on in TradeAxis, where all its settings are
+            menu.add_command(label="Install the screenshot component…", command=lambda: ScreenshotDialog(self.app, self.row))
+        menu.tk_popup(self.more.winfo_rootx(), self.more.winfo_rooty() + self.more.winfo_height() + 2)
+
+    def destroy(self) -> None:
+        self.outer.destroy()
+
+
 # ---------- the window ----------
 
 class App:
@@ -108,9 +313,8 @@ class App:
         self.supervisor = Supervisor(self.settings)
         self.root = tk.Tk()
         self.root.title(APP_NAME)
-        self.root.geometry("980x560")
-        self.root.minsize(900, 460)
-        self.root.configure(bg=BG)
+        self.root.geometry("760x640")
+        self.root.minsize(620, 480)
         if getattr(sys, "frozen", False):
             try:
                 self.root.iconbitmap(default=sys.executable)
@@ -120,8 +324,9 @@ class App:
         self.tray = None
         self.closing = False
         self.hinted = False
-        self.auth: Authorization | None = None
-        self.style()
+        self.redeeming = False
+        self.summary_text = "Starting"
+        self.cards: dict[str, Card] = {}
         self.build()
         self.supervisor.start()
         self.start_tray()
@@ -131,83 +336,172 @@ class App:
         self.root.after(500, self.tick)
 
     def style(self) -> None:
+        P.update(LIGHT if self.settings.theme == "light" else DARK)
+        self.root.configure(bg=P["canvas"])
+        for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont"):
+            tkfont.nametofont(name).configure(family="Segoe UI", size=10)
         style = ttk.Style(self.root)
         style.theme_use("clam")
-        style.configure(".", background=BG, foreground=INK, font=("Segoe UI", 10))
-        style.configure("Muted.TLabel", foreground=MUTED)
-        style.configure("Title.TLabel", font=("Segoe UI Semibold", 15))
-        style.configure("Treeview", rowheight=32, fieldbackground="white", background="white", bordercolor=LINE, lightcolor="white", darkcolor="white")
-        style.map("Treeview", background=[("selected", "#e8eefc")], foreground=[("selected", INK)])
-        style.configure("Treeview.Heading", font=("Segoe UI Semibold", 9), foreground=MUTED, background=BG, relief="flat", padding=(4, 6))
-        style.configure("TButton", background="white", bordercolor=LINE, lightcolor="white", darkcolor="white", focuscolor=MUTED, padding=(12, 6))
-        style.map("TButton", background=[("active", "#f4f4f5"), ("disabled", BG)], foreground=[("disabled", "#a1a1aa")])
-        style.configure("Accent.TButton", foreground="white", background=ACCENT, bordercolor=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT, focuscolor="white")
-        style.configure("Horizontal.TProgressbar", troughcolor=LINE, background=ACCENT, bordercolor=LINE, lightcolor=ACCENT, darkcolor=ACCENT, thickness=6)
-        style.map("Accent.TButton", background=[("active", "#1d4ed8"), ("disabled", "#93c5fd")])
+        flat = lambda c: {"bordercolor": c, "lightcolor": c, "darkcolor": c}  # noqa: E731
+        style.configure(".", background=P["canvas"], foreground=P["text"], font=("Segoe UI", 10), troughcolor=P["subtle"], **flat(P["line"]))
+        style.configure("Muted.TLabel", foreground=P["muted"], font=("Segoe UI", 9))
+        style.configure("Title.TLabel", font=("Segoe UI Semibold", 14))
+        style.configure("Section.TLabel", font=("Segoe UI Semibold", 11))
+        style.configure("TLabelframe", background=P["canvas"], **flat(P["line"]))
+        style.configure("TLabelframe.Label", background=P["canvas"], foreground=P["text"], font=("Segoe UI Semibold", 10))
+        style.configure("Treeview", rowheight=30, fieldbackground=P["surface"], background=P["surface"], foreground=P["text"], **flat(P["line"]))
+        style.map("Treeview", background=[("selected", P["hover"])], foreground=[("selected", P["text"])])
+        style.configure("Treeview.Heading", font=("Segoe UI Semibold", 9), foreground=P["muted"], background=P["canvas"], relief="flat", padding=(4, 6))
+        style.map("Treeview.Heading", background=[("active", P["canvas"])])
+        style.configure("TButton", background=P["surface"], foreground=P["text"], focuscolor=P["muted"], padding=(12, 5), **flat(P["line"]))
+        style.map("TButton", background=[("disabled", P["canvas"]), ("pressed", P["hover"]), ("active", P["subtle"])], foreground=[("disabled", P["faint"])],
+                  bordercolor=[("focus", P["muted"])])
+        style.configure("Accent.TButton", background=P["primary"], foreground=P["primaryText"], focuscolor=P["primaryText"], **flat(P["primary"]))
+        style.map("Accent.TButton", background=[("disabled", P["subtle"]), ("pressed", P["muted"]), ("active", P["primaryHover"])],
+                  foreground=[("disabled", P["faint"])], bordercolor=[("disabled", P["line"])], lightcolor=[("disabled", P["subtle"])], darkcolor=[("disabled", P["subtle"])])
+        style.configure("Link.TButton", background=P["canvas"], foreground=P["muted"], padding=(4, 2), font=("Segoe UI", 9), **flat(P["canvas"]))
+        style.map("Link.TButton", background=[("active", P["canvas"])], foreground=[("active", P["text"])], bordercolor=[("focus", P["muted"])])
+        for name in ("TEntry", "TSpinbox", "TCombobox"):
+            style.configure(name, fieldbackground=P["surface"], foreground=P["text"], insertcolor=P["text"], background=P["surface"], arrowcolor=P["muted"],
+                            selectbackground=P["hover"], selectforeground=P["text"], padding=6, **flat(P["line"]))
+            style.map(name, bordercolor=[("focus", P["muted"])], fieldbackground=[("readonly", P["surface"])], foreground=[("readonly", P["text"])])
+        for option, color in (("background", P["surface"]), ("foreground", P["text"]), ("selectBackground", P["hover"]), ("selectForeground", P["text"])):
+            self.root.option_add(f"*TCombobox*Listbox.{option}", color)
+        for name in ("TCheckbutton", "TRadiobutton"):
+            style.configure(name, indicatorbackground=P["surface"], indicatorforeground=P["primaryText"], upperbordercolor=P["muted"], lowerbordercolor=P["muted"])
+            style.map(name, background=[("active", P["canvas"])], indicatorbackground=[("selected", P["primary"])])
+        style.configure("Horizontal.TProgressbar", troughcolor=P["subtle"], background=P["primary"], thickness=6, **flat(P["subtle"]))
+        style.configure("Vertical.TScrollbar", troughcolor=P["canvas"], background=P["hover"], arrowcolor=P["muted"], width=10, **flat(P["canvas"]))
 
     def build(self) -> None:
-        top = ttk.Frame(self.root, padding=(18, 14, 18, 6))
+        for child in self.root.winfo_children():
+            child.destroy()
+        self.cards = {}
+        self.style()
+        title_bar(self.root)
+        top = ttk.Frame(self.root, padding=(20, 16, 20, 12))
         top.pack(fill="x")
-        ttk.Label(top, text=APP_NAME, style="Title.TLabel").pack(side="left")
+        logo(top).pack(side="left", padx=(0, 10))
+        names = ttk.Frame(top)
+        names.pack(side="left")
+        ttk.Label(names, text="TradeAxis Connector", style="Title.TLabel").pack(anchor="w")
+        self.summary = ttk.Label(names, style="Muted.TLabel")
+        self.summary.pack(anchor="w")
         ttk.Button(top, text="Help", command=self.help).pack(side="right")
         ttk.Button(top, text="Settings", command=self.open_settings).pack(side="right", padx=6)
-        ttk.Button(top, text="Add MT5 account", style="Accent.TButton", command=self.add_accounts).pack(side="right")
-        self.summary = ttk.Label(self.root, style="Muted.TLabel", padding=(18, 0))
-        self.summary.pack(fill="x")
 
         # Closing the window and exiting are different things: both are named here, and Exit is in the tray menu as well.
-        foot = ttk.Frame(self.root, padding=(18, 8, 18, 12))
+        foot = ttk.Frame(self.root, padding=(20, 8, 20, 12))
         foot.pack(side="bottom", fill="x")
         ttk.Separator(self.root).pack(side="bottom", fill="x")
-        ttk.Label(foot, style="Muted.TLabel", text="Closing this window keeps synchronization running in the tray.").pack(side="left")
+        ttk.Label(foot, style="Muted.TLabel", text="Closing this window keeps synchronization\nrunning in the tray.").pack(side="left")
         ttk.Button(foot, text="Exit connector", command=self.exit).pack(side="right")
         ttk.Button(foot, text="Run in background", command=self.hide).pack(side="right", padx=6)
+        self.leave = ttk.Button(foot, text="Disconnect This PC", command=lambda: self.disconnect_pc(self.root))
+        self.leave.pack(side="right")
 
-        self.welcome = ttk.Frame(self.root, padding=40)
-        ttk.Label(self.welcome, text="Connect your MT5 accounts", style="Title.TLabel").pack(anchor="w")
-        ttk.Label(self.welcome, style="Muted.TLabel", wraplength=640, justify="left", text=(
-            "1.  Open MetaTrader 5 and sign in as usual.\n"
-            "2.  Choose the accounts the connector finds.\n"
-            "3.  Approve them in your browser.\n\n"
-            "Reporting-only: it never asks for your MT5 password and never places, changes or closes a trade.")).pack(anchor="w", pady=(8, 16))
-        ttk.Button(self.welcome, text="Find my MT5 accounts", style="Accent.TButton", command=self.add_accounts).pack(anchor="w")
+        edge = tk.Frame(self.root, bg=P["line"])
+        edge.pack(fill="x", padx=20)
+        box = tk.Frame(edge, bg=P["surface"], padx=16, pady=12)
+        box.pack(fill="x", padx=1, pady=1)
+        tk.Label(box, text="Connection code", bg=P["surface"], fg=P["text"], font=("Segoe UI Semibold", 11)).pack(anchor="w")
+        tk.Label(box, text="In TradeAxis, open Accounts > Connect MT5, select your accounts and choose Generate Connection Code.", bg=P["surface"], fg=P["muted"],
+                 font=("Segoe UI", 9)).pack(anchor="w", pady=(1, 8))
+        line = tk.Frame(box, bg=P["surface"])
+        line.pack(fill="x")
+        self.code = tk.StringVar()
+        self.entry = ttk.Entry(line, textvariable=self.code, width=17, font=("Consolas", 15))
+        self.entry.pack(side="left")
+        self.entry.bind("<KeyRelease>", self.typed)
+        self.entry.bind("<<Paste>>", lambda _e: self.root.after_idle(self.typed))
+        self.entry.bind("<Return>", lambda _e: self.connect())
+        self.connect_button = ttk.Button(line, text="Connect", style="Accent.TButton", command=self.connect, state="disabled")
+        self.connect_button.pack(side="left", padx=8, fill="y")
+        self.connect_mark = Mark(line, P["surface"])
+        other = ttk.Button(line, text="Other ways to connect", command=self.add_accounts)
+        other.pack(side="right")
+        self.connect_note = tk.Label(box, bg=P["surface"], fg=P["muted"], font=("Segoe UI", 9), anchor="w", justify="left", wraplength=660)
 
-        self.table_frame = ttk.Frame(self.root, padding=(18, 10, 18, 0))
-        columns = ("account", "broker", "type", "login", "status", "last", "positions", "floating", "screenshots")
-        self.table = ttk.Treeview(self.table_frame, columns=columns, show="headings", selectmode="browse", height=4)
-        for col, title, width in zip(columns, ("Account", "Broker · Platform", "Type", "Login", "Status", "Last sync", "Open", "Floating P&L", "Screenshots"),
-                                     (150, 155, 50, 75, 125, 75, 45, 105, 160)):
-            self.table.heading(col, text=title, anchor="w" if col not in ("positions", "floating") else "e")
-            self.table.column(col, width=width, anchor="w" if col not in ("positions", "floating") else "e")
-        self.table.bind("<<TreeviewSelect>>", lambda _e: self.update_detail())
-        self.detail = ttk.Label(self.table_frame, style="Muted.TLabel", wraplength=900, justify="left", padding=(0, 8))
-        # Placed from the bottom up: in a small window the table gives way, never the actions.
-        bar = ttk.Frame(self.table_frame)
-        bar.pack(side="bottom", fill="x", pady=(0, 12))
-        self.detail.pack(side="bottom", fill="x")
-        self.table.pack(fill="both", expand=True)
-        self.buttons = {
-            "sync": ttk.Button(bar, text="Sync now", command=lambda: self.selected_command("sync")),
-            "pause": ttk.Button(bar, text="Pause", command=self.toggle_pause),
-            "reconnect": ttk.Button(bar, text="Reconnect", command=lambda: self.selected_command("reconnect")),
-            "disconnect": ttk.Button(bar, text="Disconnect", command=self.disconnect_selected),
-            "screenshots": ttk.Button(bar, text="Screenshots…", command=self.screenshots_selected),
-        }
-        for button in self.buttons.values():
-            button.pack(side="left", padx=(0, 6))
-        self.all_bar = ttk.Frame(bar)  # shown with two or more accounts only
-        ttk.Button(self.all_bar, text="Pause all", command=lambda: self.supervisor.all("pause")).pack(side="right")
-        ttk.Button(self.all_bar, text="Resume all", command=lambda: self.supervisor.all("resume")).pack(side="right", padx=6)
+        bar = ttk.Frame(self.root, padding=(20, 14, 20, 8))
+        bar.pack(fill="x")
+        ttk.Label(bar, text="Accounts", style="Section.TLabel").pack(side="left")
+        self.all_buttons = [
+            ttk.Button(bar, text="Resume All", command=lambda: self.supervisor.all("resume")),
+            ttk.Button(bar, text="Pause All", command=lambda: self.supervisor.all("pause")),
+        ]
+        for button in self.all_buttons:
+            button.pack(side="right", padx=(6, 0))
+        self.ready_button = ttk.Button(bar, text="Sync all open accounts", style="Accent.TButton", command=lambda: self.supervisor.sync_ready())
+
+        self.list = Scroll(self.root)
+        self.list.pack(fill="both", expand=True, padx=20)
+        self.welcome = ttk.Label(self.list.body, style="Muted.TLabel", justify="left", text=(
+            "No account is connected yet.\n\n"
+            "1.  Enter the code from TradeAxis above.\n"
+            "2.  Open MetaTrader 5 and sign in to the first account.\n"
+            "3.  Click Sync This Account here. For the next account, sign in to it in MT5 and repeat.\n\n"
+            "Reporting-only: the connector never asks for your MT5 password and never places, changes or closes a trade."))
+
+    # ---------- the connection code ----------
+
+    def typed(self, _event=None) -> None:
+        code = clean_code(self.code.get())
+        if self.code.get() != grouped(code):
+            self.code.set(grouped(code))
+            self.entry.icursor("end")
+        self.connect_button.state(["!disabled"] if len(code) == CODE_LENGTH and not self.redeeming else ["disabled"])
+
+    def say(self, text: str, color: str = "muted") -> None:
+        self.connect_note.configure(text=text, fg=P[color])
+        if text:
+            self.connect_note.pack(fill="x", pady=(8, 0))
+        else:
+            self.connect_note.pack_forget()
+
+    def connect(self) -> None:
+        code = clean_code(self.code.get())
+        if len(code) != CODE_LENGTH or self.redeeming:
+            return
+        self.redeeming = True
+        self.connect_button.state(["disabled"])
+        self.connect_mark.pack(side="left")
+        self.connect_mark.set("ring", "text")
+        self.say("Checking the code with TradeAxis…")
+
+        def work():
+            result = self.supervisor.redeem(code)
+            self.root.after(0, lambda: self.connected(*result))
+        threading.Thread(target=work, daemon=True).start()
+
+    def connected(self, accounts: list[dict], refused: list[dict], error: str) -> None:
+        self.redeeming = False
+        if error or not accounts:
+            self.connect_mark.pack_forget()
+            self.connect_mark.set("", "text")
+            self.say(error or "TradeAxis connected no account with this code. " + " ".join(f"{x.get('label', '')}: {x.get('error', '')}" for x in refused), "negative")
+            self.typed()
+            return
+        try:
+            self.supervisor.adopt(accounts)
+        except OSError as problem:
+            self.connect_mark.pack_forget()
+            self.say(f"The authorization could not be saved on this PC ({problem.strerror}). Generate a new code and try again.", "negative")
+            return
+        self.code.set("")
+        self.connect_mark.set("check", "positive")
+        names = f"{len(accounts)} account{'' if len(accounts) == 1 else 's'} authorized. Open each one in MT5, then click Sync This Account."
+        self.say(names + "".join(f"\n{x.get('label', '')}: {x.get('error', '')}" for x in refused), "warn" if refused else "positive")
+        self.refresh()
 
     # ---------- refresh ----------
 
     def rows(self) -> list[dict]:
-        states = {s.key: s for s in load_accounts()}
         out = []
-        for key, state in states.items():
-            status = self.supervisor.status.get(key, {})
-            out.append({**status, "key": key, "label": state.label or status.get("label", ""), "login": state.login, "server": state.server,
-                        "company": state.company, "environment": state.environment, "currency": state.currency, "paused": state.paused})
+        for state in load_accounts():
+            status = self.supervisor.status.get(state.key, {})
+            out.append({**status, "key": state.key, "label": state.label or status.get("label", ""), "login": state.login, "server": state.server,
+                        "company": state.company, "environment": state.environment, "currency": state.currency, "paused": state.paused,
+                        "awaiting": state.awaiting, "accountId": state.account_id, "savedSync": float(state.extra.get("lastSuccess") or 0)})
         return out
 
     def tick(self) -> None:
@@ -224,81 +518,57 @@ class App:
         if (home() / SHOW_FLAG).exists():
             (home() / SHOW_FLAG).unlink(missing_ok=True)
             self.show()
-        rows = self.rows()
+        rows, now = self.rows(), time.time()
+        text = summary(rows, now)
+        if text != self.summary_text:
+            self.summary_text = text
+            if self.tray is not None:
+                self.tray.title = f"{APP_NAME}: {text}"[:120]
+        if self.root.state() == "withdrawn":
+            return  # in the tray: nothing to draw
+        self.summary.configure(text=text)
+        for key in set(self.cards) - {r["key"] for r in rows}:
+            self.cards.pop(key).destroy()
+        for row in rows:
+            if row["key"] not in self.cards:
+                self.cards[row["key"]] = Card(self, row["key"])
+            self.cards[row["key"]].update(row, now)
         if rows:
             self.welcome.pack_forget()
-            self.table_frame.pack(fill="both", expand=True)
-            if len(rows) > 1:
-                self.all_bar.pack(side="right")
-            else:
-                self.all_bar.pack_forget()
         else:
-            self.table_frame.pack_forget()
-            self.welcome.pack(fill="both", expand=True)
-        selected = self.table.selection()
-        existing = set(self.table.get_children())
-        for row in rows:
-            last = row.get("lastSuccess") or 0
-            values = (
-                row["label"] or "—", f"{row['company'] or row['server']} · MT5", {"demo": "Demo", "real": "Real"}.get(row["environment"], "—"),
-                mask(row["login"]), "Paused" if row["paused"] else STATUS.get(row.get("status", ""), "Starting"),
-                time.strftime("%H:%M:%S", time.localtime(last)) if last else "never", row.get("positions", "—"),
-                f"{row['floating']} {row['currency']}" if row.get("floating") is not None else "N/A",
-                shots.describe(row.get("capture", "disabled")).removesuffix(" by the broker"),
-            )
-            if row["key"] in existing:
-                self.table.item(row["key"], values=values)
-            else:
-                self.table.insert("", "end", iid=row["key"], values=values)
-        for gone in existing - {r["key"] for r in rows}:
-            self.table.delete(gone)
-        if selected and selected[0] in self.table.get_children():
-            self.table.selection_set(selected)
-        live = sum(1 for r in rows if r.get("status") in ("connected", "synchronizing") and not r["paused"])
-        self.summary.configure(text=f"{live} of {len(rows)} account{'s' if len(rows) != 1 else ''} synchronizing with {self.settings.server_url} · "
-                                    f"version {__version__} · reporting-only" if rows else f"Not connected yet · {self.settings.server_url}")
-        self.update_detail()
-        if self.tray is not None:
-            self.tray.title = f"{APP_NAME}: {live} of {len(rows)} synchronizing"
-
-    def selected(self) -> dict | None:
-        chosen = self.table.selection()
-        return next((r for r in self.rows() if chosen and r["key"] == chosen[0]), None)
-
-    def update_detail(self) -> None:
-        row = self.selected()
-        for button in self.buttons.values():
-            button.state(["!disabled"] if row else ["disabled"])
-        if not row:
-            self.detail.configure(text="Select an account for details and actions.")
-            return
-        self.buttons["pause"].configure(text="Resume" if row["paused"] else "Pause")
-        extra = f" Balance {row['balance']} · equity {row['equity']} {row['currency']}." if row.get("balance") else ""
-        capture = f" Screenshots: {row['captureDetail']}" if row.get("captureDetail") else ""
-        self.detail.configure(text=f"MT5 {mask(row['login'])} on {row['server']} ({row['currency']}). {row.get('detail', '')}{extra}{capture}")
+            self.welcome.pack(anchor="w", pady=8)
+        for button in (*self.all_buttons, self.leave):
+            button.state(["!disabled"] if rows else ["disabled"])
+        if sum(r.get("status") == "ready" and not r["paused"] for r in rows) > 1:
+            self.ready_button.pack(side="right", padx=(6, 0))
+        else:
+            self.ready_button.pack_forget()
 
     # ---------- actions ----------
 
-    def selected_command(self, name: str) -> None:
-        row = self.selected()
-        if row:
-            self.supervisor.command(row["key"], name)
-
-    def toggle_pause(self) -> None:
-        row = self.selected()
-        if row:
-            self.supervisor.command(row["key"], "resume" if row["paused"] else "pause")
-
-    def disconnect_selected(self) -> None:
-        row = self.selected()
+    def disconnect(self, key: str) -> None:
+        row = next((r for r in self.rows() if r["key"] == key), None)
         if row and messagebox.askyesno(APP_NAME, f"Disconnect {row['label'] or mask(row['login'])}?\n\nSynchronization stops and this PC's "
                                        "authorization for it is revoked. Every synchronized trade, journal note and snapshot stays in TradeAxis."):
-            messagebox.showinfo(APP_NAME, self.supervisor.disconnect(row["key"]))
+            token = self.supervisor.release(key)
+            self.refresh()
+            self.in_background(lambda: self.supervisor.revoke(token), lambda text: self.say(text))
 
-    def screenshots_selected(self) -> None:
-        row = self.selected()
-        if row:
-            ScreenshotDialog(self, row)
+    def disconnect_pc(self, parent: tk.Misc) -> None:
+        if messagebox.askyesno(APP_NAME, "Disconnect every account on this PC?\n\nTradeAxis revokes this PC's authorizations; every synchronized "
+                               "record stays. You can connect again later with a new code.", parent=parent):
+            tokens = [self.supervisor.release(state.key) for state in load_accounts()]
+            self.refresh()
+            self.in_background(lambda: [self.supervisor.revoke(t) for t in tokens],
+                               lambda texts: self.say(next((t for t in texts if "could not" in t), "Every account on this PC is disconnected.")))
+
+    def in_background(self, work, done) -> None:
+        """Network requests never freeze the window."""
+        def run():
+            result = work()
+            if not self.closing:
+                self.root.after(0, lambda: done(result))
+        threading.Thread(target=run, daemon=True).start()
 
     def add_accounts(self) -> None:
         DetectDialog(self)
@@ -355,7 +625,7 @@ class App:
         later = lambda f: (lambda *_: self.root.after(0, f))  # noqa: E731 - tray callbacks run on the tray's thread
         menu = pystray.Menu(
             pystray.MenuItem("Open TradeAxis Connector", later(self.show), default=True),
-            pystray.MenuItem(lambda _i: self.summary.cget("text")[:60] or "Starting", None, enabled=False),
+            pystray.MenuItem(lambda _i: self.summary_text[:60], None, enabled=False),
             pystray.MenuItem("Pause all", later(lambda: self.supervisor.all("pause"))),
             pystray.MenuItem("Resume all", later(lambda: self.supervisor.all("resume"))),
             pystray.MenuItem("Settings", later(lambda: (self.show(), self.open_settings()))),
@@ -373,10 +643,7 @@ class DetectDialog:
 
     def __init__(self, app: App):
         self.app = app
-        self.top = tk.Toplevel(app.root)
-        self.top.title("Add MT5 accounts")
-        self.top.geometry("860x460")
-        self.top.configure(bg=BG)
+        self.top = dialog(app.root, "Add MT5 accounts", "860x460")
         self.found: list[Detected] = []
         frame = ttk.Frame(self.top, padding=16)
         frame.pack(fill="both", expand=True)
@@ -447,10 +714,7 @@ class DetectDialog:
 class AuthorizeDialog:
     def __init__(self, app: App, auth: Authorization):
         self.app, self.auth = app, auth
-        self.top = tk.Toplevel(app.root)
-        self.top.title("Authorize in your browser")
-        self.top.geometry("620x320")
-        self.top.configure(bg=BG)
+        self.top = dialog(app.root, "Authorize in your browser", "620x320")
         frame = ttk.Frame(self.top, padding=20)
         frame.pack(fill="both", expand=True)
         ttk.Label(frame, text="Approve in your browser", style="Title.TLabel").pack(anchor="w")
@@ -474,7 +738,7 @@ class AuthorizeDialog:
         if not self.top.winfo_exists():
             return
         if self.auth.expired:
-            self.state.configure(text="The approval was not completed within 10 minutes. Close this and choose Add MT5 account again.")
+            self.state.configure(text="The approval was not completed within 10 minutes. Close this and try again.")
             return
         if not self.busy:
             self.busy = True
@@ -518,10 +782,7 @@ class SetupWizard:
         self.exe: str | None = None
         self.found: Detected | None = None
         self.watching = False
-        top = self.top = tk.Toplevel(parent)
-        top.title("Set up another MT5 terminal")
-        top.geometry("700x520")
-        top.configure(bg=BG)
+        top = self.top = dialog(parent, "Set up another MT5 terminal", "700x520")
         frame = ttk.Frame(top, padding=20)
         frame.pack(fill="both", expand=True)
         ttk.Label(frame, text="Set up another MT5 terminal", style="Title.TLabel").pack(anchor="w")
@@ -658,10 +919,7 @@ class ScreenshotDialog:
 
     def __init__(self, app: App, row: dict):
         self.app, self.row = app, row
-        top = self.top = tk.Toplevel(app.root)
-        top.title("Automatic screenshots")
-        top.geometry("620x430")
-        top.configure(bg=BG)
+        top = self.top = dialog(app.root, "Automatic screenshots", "620x430")
         frame = ttk.Frame(top, padding=20)
         frame.pack(fill="both", expand=True)
         ttk.Label(frame, text=f"Screenshots for {row.get('label') or mask(row['login'])}", style="Title.TLabel").pack(anchor="w")
@@ -728,10 +986,7 @@ class SettingsDialog:
     def __init__(self, app: App):
         self.app = app
         s = app.settings
-        top = self.top = tk.Toplevel(app.root)
-        top.title("Settings")
-        top.geometry("560x470")
-        top.configure(bg=BG)
+        top = self.top = dialog(app.root, "Settings", "580x520")
         frame = ttk.Frame(top, padding=20)
         frame.pack(fill="both", expand=True)
         ttk.Label(frame, text="TradeAxis address").pack(anchor="w")
@@ -751,13 +1006,18 @@ class SettingsDialog:
         ttk.Label(row, text="Balance and equity every (s)").pack(side="left")
         self.acc = tk.IntVar(value=s.account_seconds)
         ttk.Spinbox(row, from_=5, to=30, textvariable=self.acc, width=4).pack(side="left", padx=6)
+        look = ttk.Frame(frame)
+        look.pack(anchor="w", pady=(12, 0))
+        ttk.Label(look, text="Appearance").pack(side="left", padx=(0, 10))
+        self.theme = tk.StringVar(value=s.theme)
+        ttk.Radiobutton(look, text="Dark", value="dark", variable=self.theme).pack(side="left", padx=(0, 10))
+        ttk.Radiobutton(look, text="Light", value="light", variable=self.theme).pack(side="left")
         ttk.Label(frame, style="Muted.TLabel", wraplength=500, justify="left", text=(
-            "Automatic chart screenshots are set per account in TradeAxis (account page > Connection > Automatic screenshots) and are off "
-            "until you consent there. Select an account and choose Screenshots… to install the optional capture component.")).pack(anchor="w", pady=(12, 0))
+            "Automatic screenshots are set in TradeAxis only: account page > Connection.")).pack(anchor="w", pady=(12, 0))
         ttk.Label(frame, style="Muted.TLabel", text=f"Data folder: {home()}").pack(anchor="w", pady=(12, 0))
         bar = ttk.Frame(frame)
         bar.pack(fill="x", side="bottom")
-        ttk.Button(bar, text="Disconnect this PC…", command=self.revoke).pack(side="left")
+        ttk.Button(bar, text="Disconnect This PC", command=lambda: self.app.disconnect_pc(self.top)).pack(side="left")
         ttk.Button(bar, text="Save", style="Accent.TButton", command=self.save).pack(side="right")
         ttk.Button(bar, text="Cancel", command=top.destroy).pack(side="right", padx=6)
 
@@ -771,7 +1031,7 @@ class SettingsDialog:
             return
         try:
             settings = Settings(server_url=url, start_with_windows=self.autostart.get(), auto_reconnect=self.reconnect.get(),
-                                positions_seconds=int(self.pos.get()), account_seconds=int(self.acc.get()), low_resource=self.low.get()).bounded()
+                                positions_seconds=int(self.pos.get()), account_seconds=int(self.acc.get()), low_resource=self.low.get(), theme=self.theme.get()).bounded()
         except (tk.TclError, ValueError):
             messagebox.showerror(APP_NAME, "Enter whole seconds.", parent=self.top)
             return
@@ -781,38 +1041,33 @@ class SettingsDialog:
             messagebox.showerror(APP_NAME, f"Windows refused the startup setting ({error.strerror}).", parent=self.top)
             return
         save_settings(settings)
+        changed = settings.theme != self.app.settings.theme
         self.app.settings = settings
         self.app.supervisor.apply_settings(settings)
         self.top.destroy()
-
-    def revoke(self) -> None:
-        if messagebox.askyesno(APP_NAME, "Disconnect every account on this PC?\n\nTradeAxis revokes this PC's authorizations; every synchronized "
-                               "record stays. You can connect again later.", parent=self.top):
-            messagebox.showinfo(APP_NAME, self.app.supervisor.disconnect_device(), parent=self.top)
-            self.app.supervisor = Supervisor(self.app.settings)
+        if changed:
+            self.app.build()
+            self.app.refresh()
 
 
 class HelpDialog:
     TEXT = (
-        ("MT5 closed", "Open the terminal and sign in. The connector reconnects within a minute; nothing is lost while it is closed."),
-        ("Other account signed in", "That terminal now shows another account. The connector never switches accounts: sign the connected account "
-         "back in, or connect the new one with Add MT5 account."),
-        ("Sync failed", "TradeAxis refused a message. The account row explains why (for example the saved account's server or currency changed "
-         "in TradeAxis). Correct it, then press Sync now."),
-        ("Not authorized", "The account was disconnected in TradeAxis or its authorization expired after 90 days unused. Use Add MT5 account."),
-        ("TradeAxis unreachable", "Check the address in Settings and your internet connection. The connector retries with growing pauses and "
-         "resends everything it missed when TradeAxis answers again."),
-        ("Several accounts", "One MT5 terminal is signed in to one account at a time. For more accounts at once, install MT5 again into another "
-         "folder (Add MT5 account › Set up another MT5 terminal) and sign each one in."),
-        ("Safety", "Reporting-only: no trading, no passwords, no account switching. You may also tick MT5 › Tools › Options › Expert Advisors › "
+        ("Connection code", "Made in TradeAxis under Accounts > Connect MT5 for the accounts you select there. It works once, for 10 minutes. "
+         "Each account it names stays authorized on this PC until you disconnect it, so routine synchronization needs no new code."),
+        ("Ready to sync / Sync This Account", "The account is open in MT5 now. Its first synchronization starts when you click; after that it goes on by itself."),
+        ("Waiting for MT5", "The account is not open in any MT5 terminal on this PC. TradeAxis keeps its last synchronized data. Sign in to it in MT5; the "
+         "connector notices it and never switches accounts itself."),
+        ("Offline or Stale", "MT5 was closed, or TradeAxis has not confirmed a synchronization for some minutes. Nothing is lost: everything missed is sent later."),
+        ("Sync failed", "The account's card explains why, for example a server or currency changed in TradeAxis. Correct it, then click Sync Now."),
+        ("Not authorized", "The account was disconnected in TradeAxis, or its authorization ended after 90 days without use. Enter a new code."),
+        ("Several accounts at once", "One MT5 terminal is signed in to one account at a time. For more at the same time, use Other ways to connect > Set up "
+         "another MT5 terminal; every running terminal is synchronized on its own."),
+        ("Safety", "Reporting-only: no trading, no passwords, no account switching. You may also tick MT5 > Tools > Options > Expert Advisors > "
          "'Disable automatic trading via external Python API'; the connector keeps working."),
     )
 
     def __init__(self, parent: tk.Misc):
-        top = tk.Toplevel(parent)
-        top.title("Help and troubleshooting")
-        top.geometry("640x520")
-        top.configure(bg=BG)
+        top = dialog(parent, "Help and troubleshooting", "660x620")
         frame = ttk.Frame(top, padding=20)
         frame.pack(fill="both", expand=True)
         for title, text in self.TEXT:

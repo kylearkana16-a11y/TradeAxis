@@ -9,7 +9,7 @@ import { byDateDesc } from "@/lib/finance/trading";
 import { useOpen } from "@/state/use-open";
 import { emptyJournal, useWorkspace } from "@/state/workspace-store";
 import { DataTable, type Column } from "./data-table";
-import { Badge } from "./primitives";
+import { SideBadge } from "./side-badge";
 
 /** Columns of every trade list. */
 export function useTradeColumns(): Column<Trade>[] {
@@ -18,7 +18,7 @@ export function useTradeColumns(): Column<Trade>[] {
   return [
     { header: "Date / Trade ID", sortBy: (t) => `${t.date} ${t.closedAt ?? ""}`, cell: (t) => <>{t.date}<span className="subcell">{t.id}</span></> },
     { header: "Symbol", sortBy: (t) => t.symbol, cell: (t) => <strong>{t.symbol}</strong> },
-    { header: "Side", sortBy: (t) => t.direction, cell: (t) => <Badge label={t.direction} tone={t.direction === "Buy" ? "info" : "neutral"} /> },
+    { header: "Side", sortBy: (t) => t.direction, cell: (t) => <SideBadge side={t.direction} /> },
     { header: "Strategy", sortBy: (t) => strategyName(strategies, t.strategyId), cell: (t) => strategyName(strategies, t.strategyId) },
     { header: "Account", sortBy: (t) => accounts.find((a) => a.id === t.account)?.label, cell: (t) => accounts.find((a) => a.id === t.account)?.label },
     {

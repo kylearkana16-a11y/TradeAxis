@@ -47,7 +47,7 @@ So the EA design stays, gated as follows:
 - **MT5 only.**
 - **Owner confirmation.** On any other account, consent includes the owner's confirmation that the broker permits TradeAxisCapture on
   that account and approved it where approval is required. It is recorded in the audit as `brokerPermissionConfirmed`.
-- **Disclosure.** The consent card and the connector's Screenshots dialog list the unsupported accounts and point to manual upload.
+- **Disclosure.** The consent card and the connector's screenshot component dialog list the unsupported accounts and point to manual upload.
 
 Nothing bypasses a broker restriction. The owner's ACG Free Trial terminal has no TradeAxisCapture files, and no saved chart profile
 attaches any TradeAxis EA (checked 2026-12-25).
@@ -207,7 +207,7 @@ It reports the component state to the server (`POST /state`), and the web shows 
 ## Setup (user)
 
 1. In TradeAxis, open Account Details > Connection, switch on Automatic screenshots and give consent.
-2. In TradeAxis Connector, select the account and click **Screenshots…** > **Install**. This copies the EA into that terminal's
+2. In TradeAxis Connector, open the account's **More > Install the screenshot component…** and click **Install capture component**. This copies the EA into that terminal's
    `MQL5\Experts\TradeAxis`.
 3. In MT5, drag **TradeAxis\TradeAxisCapture** from the Navigator onto any one chart and click OK. One instance per terminal is enough.
 

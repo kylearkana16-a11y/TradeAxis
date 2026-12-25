@@ -1,6 +1,6 @@
 import "server-only";
 import {
-  CADENCE, CHALLENGE, DESKTOP, PAIRING, brokerInstant, serverKeyOf, suggestZone, toTradeDealRow, type DesktopClaim, type DetectedAccount, type PairRequest,
+  CADENCE, CHALLENGE, CONNECT_CODE, DESKTOP, PAIRING, brokerInstant, mt5Wall, serverKeyOf, suggestZone, toTradeDealRow, type DesktopClaim, type DetectedAccount, type PairRequest,
   type SyncBatch, type SyncDeal,
 } from "@/lib/connector/protocol";
 import type { LiveOrder, LivePicture } from "@/lib/connector/live";
@@ -11,7 +11,7 @@ import { accountSync, OFFLINE_AFTER_MS, type AccountSync, type DeviceState } fro
 import { isSupportedZone, parseDecimal, reviewDeals, type ExistingRecords, type PositionItem, type TradeDealRow } from "@/lib/mt5-import";
 import { detectAccount } from "@/lib/mt5-report";
 import { Prisma } from "@/generated/prisma/client";
-import { challengeOf, desktopClaimHash, newDeviceToken, newPairingCode, sha256 } from "@/server/connector-auth";
+import { challengeOf, connectCodeHash, desktopClaimHash, newConnectCode, newDeviceToken, newPairingCode, sha256 } from "@/server/connector-auth";
 import { type ConnectorOwner, type VerifiedClaims, withConnector } from "@/server/db";
 import { effectiveSwitches, expireCaptures, withdrawRevokedDevices } from "./captures";
 import { audit, type Db, inWorkspace, RecordError } from "./core";
@@ -53,6 +53,7 @@ export interface DeviceSummary extends DeviceState {
   tradeMode: string | null;
   marginMode: string | null;
   terminalBuild: number | null;
+  createdAt: string;
   pairedAt: string | null;
   approvedAt: string | null;
   revokedAt: string | null;
@@ -64,7 +65,7 @@ export interface DeviceSummary extends DeviceState {
 const DEVICE = {
   id: true, accountId: true, status: true, pairingExpiresAt: true, mt5Login: true, mt5Server: true, mt5Company: true, mt5Currency: true,
   mt5TradeMode: true, mt5MarginMode: true, serverOffsetMinutes: true, terminalBuild: true, terminalConnected: true, lastSeenAt: true,
-  lastSuccessAt: true, lastError: true, backfillDone: true, pairedAt: true, approvedAt: true, revokedAt: true, pausedAt: true,
+  lastSuccessAt: true, lastError: true, backfillDone: true, pairedAt: true, approvedAt: true, revokedAt: true, pausedAt: true, createdAt: true,
 } as const satisfies Prisma.ConnectorDeviceSelect;
 type DeviceRow = Prisma.ConnectorDeviceGetPayload<{ select: typeof DEVICE }>;
 
@@ -106,7 +107,7 @@ export async function connectorDataOf(db: Db, workspaceId: string): Promise<Conn
   const live = rows.filter((d) => d.status !== "pairing" || (d.pairingExpiresAt?.getTime() ?? 0) > t);
   const devices = live.map((d) => ({
     ...toState(d), id: d.id, accountId: d.accountId, login: d.mt5Login, server: d.mt5Server, company: d.mt5Company, currency: d.mt5Currency,
-    tradeMode: d.mt5TradeMode, marginMode: d.mt5MarginMode, terminalBuild: d.terminalBuild, pairedAt: iso(d.pairedAt), approvedAt: iso(d.approvedAt),
+    tradeMode: d.mt5TradeMode, marginMode: d.mt5MarginMode, terminalBuild: d.terminalBuild, createdAt: d.createdAt.toISOString(), pairedAt: iso(d.pairedAt), approvedAt: iso(d.approvedAt),
     revokedAt: iso(d.revokedAt), match: matchOf(d, accounts),
     suggestedZone: d.status === "pending" && d.serverOffsetMinutes !== null ? suggestZone(d.serverOffsetMinutes) : null,
   }));
@@ -546,7 +547,8 @@ export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error:
     const d = await db.connectorDevice.findUniqueOrThrow({ where: { id: owner.deviceId } });
     const at = now();
     // P2J-R: a token unused for DESKTOP.idleDays stops working; every accepted message renews it (last_seen_at).
-    if (d.lastSeenAt && at.getTime() - d.lastSeenAt.getTime() > DESKTOP.idleDays * 86_400_000) {
+    const lastUse = d.lastSeenAt ?? d.pairedAt; // an account authorized with a connection code may never have been opened in MT5
+    if (lastUse && at.getTime() - lastUse.getTime() > DESKTOP.idleDays * 86_400_000) {
       await db.connectorDevice.update({ where: { id: d.id }, data: { status: "revoked", tokenHash: null, revokedAt: at } });
       if (d.accountId) await markDisconnected(db, owner.workspaceId, d.accountId);
       await systemAudit(db, owner, "connector.expired", "connector_device", d.id, { idleDays: DESKTOP.idleDays });
@@ -576,7 +578,7 @@ export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error:
       return { status: 202, body: { ok: true, status: "pending", ack: 0, poll: CADENCE.heartbeat } } as ConnectorAnswer;
     }
     const accountId = d.accountId!;
-    const account = await db.account.findFirst({ where: { id: accountId, workspaceId: owner.workspaceId }, select: { login: true, server: true, currency: true, archivedAt: true } });
+    const account = await db.account.findFirst({ where: { id: accountId, workspaceId: owner.workspaceId }, select: { login: true, server: true, currency: true, archivedAt: true, environment: true } });
     if (!account || account.archivedAt) return fail(409, "account", "The TradeAxis account is archived or deleted. Nothing was synchronized.");
     if (account.login.trim() !== d.mt5Login || serverKeyOf(account.server) !== d.mt5ServerKey || account.currency !== d.mt5Currency) {
       return fail(409, "account", "The TradeAxis account's login, server or currency no longer matches this connector. Nothing was synchronized.");
@@ -584,6 +586,16 @@ export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error:
     const connection = await db.accountConnection.findUnique({ where: { workspaceId_accountId: { workspaceId: owner.workspaceId, accountId } } });
     const zone = connection?.brokerTimezone;
     if (!zone) return fail(409, "zone", "The broker time zone is not confirmed. Approve the connector again in TradeAxis.");
+    // P2J-R2: a connection code authorizes a saved account before any terminal was seen. Its first message is checked against what the
+    // owner chose, before anything is stored: Real/Demo and the broker's clock.
+    if (d.mt5TradeMode === null) {
+      const problem = firstContactProblem(batch, account.environment, zone, at.getTime());
+      if (problem) return fail(409, problem.code, problem.error);
+      await db.connectorDevice.update({
+        where: { id: d.id },
+        data: { mt5TradeMode: batch.identity.tradeMode, mt5MarginMode: batch.identity.marginMode, mt5Company: batch.identity.company || null, mt5Server: batch.identity.server },
+      });
+    }
 
     const where = { workspaceId: owner.workspaceId, accountId };
     const counts: SyncCounts = { deals: batch.deals.length, newDeals: 0, balanceDeals: 0, invalidDeals: 0, dealConflicts: 0, positions: null, orders: null, snapshot: 0 };
@@ -1083,6 +1095,145 @@ export async function claimDesktop(request: DesktopClaim): Promise<DesktopClaimR
   }
   forgetDevices(); // a claim replaces the account's earlier connector
   return results;
+}
+
+/* ---------------- P2J-R2: the dashboard's connection code ---------------- */
+
+export interface ConnectPick { accountId: string; zone: string }
+
+const onlyDigits = /^\d{1,20}$/;
+/** Serializes creating, cancelling and redeeming connection codes of one workspace, so a code is replaced or used, never both. */
+const lockCodes = (db: Db, workspaceId: string) =>
+  db.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtextextended(${`connect_code:${workspaceId}`}, 0))) AS l`;
+/** Rows of a connection code nobody redeemed: they name an account but, unlike a browser authorization, no detected MT5 login. */
+const unredeemed = (workspaceId: string) => ({ workspaceId, status: "pairing", accountId: { not: null }, mt5Login: null }) as const;
+
+/**
+ * One connection code for the accounts the owner selected. Only per-account hashes are stored; the code is returned once. Every earlier
+ * code of the workspace that was not redeemed stops working. A connection that works now is kept until the code is redeemed.
+ */
+export function createConnectCode(viewer: VerifiedClaims, picks: readonly ConnectPick[]) {
+  return inWorkspace(viewer, async (db, workspaceId) => {
+    if (!picks.length) throw new RecordError("invalid", "Select at least one account.");
+    if (picks.length > CONNECT_CODE.maxAccounts) throw new RecordError("invalid", `Select at most ${CONNECT_CODE.maxAccounts} accounts for one code.`);
+    if (new Set(picks.map((p) => p.accountId)).size !== picks.length) throw new RecordError("invalid", "An account is selected twice.");
+    await lockCodes(db, workspaceId);
+    const accounts = await db.account.findMany({ where: { workspaceId }, select: { id: true, label: true, login: true, server: true, currency: true, platform: true, archivedAt: true } });
+    const zones = new Map((await db.accountConnection.findMany({ where: { workspaceId }, select: { accountId: true, brokerTimezone: true, lastSuccessAt: true } })).map((c) => [c.accountId, c]));
+    const at = now();
+    const expiresAt = new Date(at.getTime() + CONNECT_CODE.minutes * 60_000);
+    await db.connectorDevice.deleteMany({ where: { OR: [unredeemed(workspaceId), { workspaceId, status: "pairing", pairingExpiresAt: { lte: at } }] } });
+    const code = newConnectCode();
+    const devices: { deviceId: string; accountId: string }[] = [];
+    for (const [slot, pick] of picks.entries()) {
+      const account = accounts.find((a) => a.id === pick.accountId);
+      if (!account || account.archivedAt) throw new RecordError("changed", "A selected account is archived or no longer exists. Reload the page.");
+      const same = accounts.filter((a) => !a.archivedAt && a.login.trim() === account.login.trim() && serverKeyOf(a.server) === serverKeyOf(account.server));
+      if (account.platform !== "MT5" || !onlyDigits.test(account.login.trim()) || !serverKeyOf(account.server)) {
+        throw new RecordError("invalid", `${account.label} has no complete MT5 login and server. Correct it in Accounts first.`);
+      }
+      if (same.length > 1) throw new RecordError("invalid", `More than one saved account uses the MT5 login of ${account.label}. Keep one in Accounts first.`);
+      // A zone that already dated synchronized records is never changed here: those times would no longer agree with new ones.
+      const known = zones.get(account.id);
+      const zone = known?.lastSuccessAt && known.brokerTimezone ? known.brokerTimezone : pick.zone;
+      if (!isSupportedZone(zone)) throw new RecordError("invalid", `Choose the broker server time zone of ${account.label}.`);
+      // An older browser authorization of this account that was never claimed is replaced as well.
+      await db.connectorDevice.deleteMany({ where: { workspaceId, accountId: account.id, status: "pairing" } });
+      const device = await db.connectorDevice.create({
+        data: { workspaceId, accountId: account.id, status: "pairing", pairingCodeHash: connectCodeHash(code, slot), pairingExpiresAt: expiresAt, approvedAt: at },
+        select: { id: true },
+      });
+      await db.accountConnection.upsert({
+        where: { workspaceId_accountId: { workspaceId, accountId: account.id } },
+        create: { workspaceId, accountId: account.id, method: "manual", status: "never", brokerTimezone: zone },
+        update: { brokerTimezone: zone },
+      });
+      await audit(db, viewer, workspaceId, "connector.code_created", "connector_device", device.id, { accountId: account.id, zone });
+      devices.push({ deviceId: device.id, accountId: account.id });
+    }
+    return { code, expiresAt: expiresAt.toISOString(), devices };
+  });
+}
+
+/** The owner cancels the waiting code. A code that was redeemed meanwhile is not touched. */
+export function cancelConnectCode(viewer: VerifiedClaims) {
+  return inWorkspace(viewer, async (db, workspaceId) => {
+    await lockCodes(db, workspaceId);
+    const { count } = await db.connectorDevice.deleteMany({ where: unredeemed(workspaceId) });
+    if (count) await audit(db, viewer, workspaceId, "connector.code_cancelled", "workspace", workspaceId, { accounts: count });
+    return connectorDataOf(db, workspaceId);
+  });
+}
+
+export interface ConnectedAccount { id: string; label: string; environment: string; login: string; server: string; currency: string; token: string }
+export interface Redeemed { accounts: ConnectedAccount[]; refused: { label: string; error: string }[] }
+
+/**
+ * TradeAxis Connector redeems a connection code: in one transaction every account of the code becomes an active device with its own token
+ * (returned once, stored as a hash) and its earlier connector is revoked; or, for a wrong, expired, replaced or used code, nothing happens
+ * and the answer is null for all four alike. An account that changed since the code was made is refused by name; the others connect.
+ */
+export async function redeemConnectCode(code: string): Promise<Redeemed | null> {
+  const hashes = Array.from({ length: CONNECT_CODE.maxAccounts }, (_, slot) => connectCodeHash(code, slot));
+  let owner: ConnectorOwner | null = null;
+  const result = await withConnector("pairing", hashes[0], async (db, found): Promise<Redeemed | null> => {
+    owner = found;
+    const { workspaceId } = found;
+    await lockCodes(db, workspaceId);
+    // Read again under the lock: a second redemption or a new code may have won meanwhile.
+    const rows = await db.connectorDevice.findMany({ where: { ...unredeemed(workspaceId), pairingCodeHash: { in: hashes }, pairingExpiresAt: { gt: now() } } });
+    if (!rows.length) return null;
+    rows.sort((a, b) => hashes.indexOf(a.pairingCodeHash!) - hashes.indexOf(b.pairingCodeHash!));
+    const all = await db.account.findMany({ where: { workspaceId, archivedAt: null }, select: { id: true, label: true, login: true, server: true, currency: true, environment: true } });
+    const out: Redeemed = { accounts: [], refused: [] };
+    const at = now();
+    for (const row of rows) {
+      const account = all.find((a) => a.id === row.accountId);
+      const login = account?.login.trim() ?? "";
+      const twins = all.filter((a) => a.login.trim() === login && serverKeyOf(a.server) === serverKeyOf(account?.server ?? ""));
+      if (!account || !onlyDigits.test(login) || twins.length !== 1) {
+        await db.connectorDevice.delete({ where: { id: row.id } });
+        out.refused.push({ label: account?.label ?? "An archived account", error: "It changed in TradeAxis after the code was made. Check it under Accounts, then make a new code." });
+        continue;
+      }
+      const token = newDeviceToken();
+      const others = await db.connectorDevice.updateMany({
+        where: { workspaceId, accountId: account.id, status: { in: ["pending", "active"] }, id: { not: row.id } },
+        data: { status: "revoked", tokenHash: null, revokedAt: at },
+      });
+      // No terminal was seen yet: trade mode, company and last_seen_at stay empty until the account's first message (ingestBatch).
+      await db.connectorDevice.update({
+        where: { id: row.id },
+        data: {
+          status: "active", pairingCodeHash: null, pairingExpiresAt: null, tokenHash: sha256(token), pairedAt: at, lastError: null,
+          mt5Login: login, mt5Server: account.server, mt5ServerKey: serverKeyOf(account.server), mt5Currency: account.currency,
+        },
+      });
+      await db.accountConnection.update({ where: { workspaceId_accountId: { workspaceId, accountId: account.id } }, data: { method: "agent", status: "never" } });
+      await systemAudit(db, found, "connector.code_redeemed", "connector_device", row.id, { accountId: account.id, replaced: others.count });
+      out.accounts.push({ id: account.id, label: account.label, environment: account.environment, login, server: account.server, currency: account.currency, token });
+    }
+    return out;
+  });
+  if (result && owner) {
+    forgetDevices(); // the accounts' earlier connectors are replaced
+    announce((owner as ConnectorOwner).workspaceId, "records");
+  }
+  return result;
+}
+
+/** Why the first message of an account authorized by a connection code cannot be accepted; null when it matches what the owner chose. */
+function firstContactProblem(batch: SyncBatch, environment: string, zone: string, at: number): { code: string; error: string } | null {
+  const real = batch.identity.tradeMode === "real";
+  if (real !== (environment === "real")) {
+    return { code: "mode", error: `MT5 reports a ${real ? "Real" : "Demo"} account, but it is saved as ${real ? "Demo" : "Real"} in TradeAxis. Correct it under Accounts, then sync again. Nothing was synchronized.` };
+  }
+  const { offsetMinutes } = batch.terminal;
+  if (offsetMinutes === null) return null; // closed market: the clock cannot be observed, so the owner's choice stands
+  const shown = brokerInstant(mt5Wall(at + offsetMinutes * 60_000), zone);
+  if (typeof shown === "number" && Math.abs(shown - at) <= 10 * 60_000) return null;
+  const hours = `UTC${offsetMinutes < 0 ? "-" : "+"}${Math.abs(offsetMinutes) / 60}`;
+  return { code: "zone", error: `The MT5 server clock is at ${hours}, which is not the broker time zone chosen in TradeAxis. Make a new connection code and choose another time zone. Nothing was synchronized.` };
 }
 
 /** The connector disconnects itself ("Disconnect" in the app): its token stops working at once; every synchronized record stays. */

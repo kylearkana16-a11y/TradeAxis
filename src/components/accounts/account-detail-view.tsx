@@ -22,7 +22,8 @@ import { syncTime } from "@/lib/connector/state";
 import { syncSecond } from "@/lib/connector/live-format";
 import { LiveBroker } from "./live-broker";
 import { CaptureSettings } from "./capture-settings";
-import { canConnect, ConnectorActions, Mt5ConnectPanel } from "./mt5-connect";
+import { Mt5ConnectDialog } from "./connect-mt5";
+import { canConnect, ConnectorActions } from "./mt5-connect";
 import { connectionLabel, isDemo } from "@/lib/accounts/environment";
 import { PERSONAL } from "@/lib/mode";
 import { accountData, type AccountData } from "@/lib/finance/account";
@@ -300,7 +301,7 @@ function ConnectionTab({ account, connectOpen, onConnectOpen }: { account: Accou
           </ButtonLink>
         </div>
       </Card>
-      {connectOpen && <Mt5ConnectPanel account={account} onClose={() => onConnectOpen(false)} />}
+      {connectOpen && <Mt5ConnectDialog account={account} onClose={() => onConnectOpen(false)} />}
       {PERSONAL && <CaptureSettings account={account} />}
     </>
   );

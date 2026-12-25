@@ -2,7 +2,7 @@
 
 import { Card } from "@/components/ui/card";
 import { Glyph } from "@/components/ui/glyph";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { FirmIcon } from "@/components/common/firm-icon";
 import { Badge, Notice, PageFooter, PageHeader, PanelHead } from "@/components/common/primitives";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -13,8 +13,9 @@ import { useOpen } from "@/state/use-open";
 import { PERSONAL } from "@/lib/mode";
 import { useWorkspace, useWorkspaceStatus } from "@/state/workspace-store";
 import { WorkspaceEmpty } from "./workspace-empty";
+import { Mt5ConnectDialog } from "./connect-mt5";
 import { ConnectionForm } from "./connection-form";
-import { canConnect, ConnectorActions, maskedLogin, Mt5ConnectPanel, refreshFromServer, syncTone } from "./mt5-connect";
+import { canConnect, ConnectorActions, maskedLogin, refreshFromServer, syncTone } from "./mt5-connect";
 import { syncTime } from "@/lib/connector/state";
 
 export function ConnectionsView() {
@@ -23,10 +24,6 @@ export function ConnectionsView() {
   const [adding, setAdding] = useState(false);
   // false = closed; true = opened from the header; an account id = opened for that saved account.
   const [connecting, setConnecting] = useState<boolean | string>(false);
-  const panel = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (connecting) panel.current?.scrollIntoView({ block: "start", behavior: "smooth" });
-  }, [connecting]);
   // The rows show what the server knows: read again every minute while the page is in view, so no Refresh button is needed.
   useEffect(() => {
     if (!PERSONAL) return;
@@ -63,15 +60,13 @@ export function ConnectionsView() {
         }
       />
       <div role="status">{message && <Notice>{message}</Notice>}</div>
-      <div ref={panel}>
-        {connecting && (
-          <Mt5ConnectPanel
-            key={String(connecting)}
-            account={typeof connecting === "string" ? accounts.find((a) => a.id === connecting) : undefined}
-            onClose={() => setConnecting(false)}
-          />
-        )}
-      </div>
+      {connecting && (
+        <Mt5ConnectDialog
+          key={String(connecting)}
+          account={typeof connecting === "string" ? accounts.find((a) => a.id === connecting) : undefined}
+          onClose={() => setConnecting(false)}
+        />
+      )}
       {adding && <ConnectionForm onSaved={onSaved} onCancel={() => setAdding(false)} />}
       {PERSONAL && (
         <WorkspaceEmpty status={status} empty={!accounts.filter(isActive).length} text="No account connections yet. Add one with Add connection." />

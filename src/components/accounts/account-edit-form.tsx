@@ -142,7 +142,7 @@ export function AccountEditForm({ account, onClose }: { account: Account; onClos
       </div>
       <div className="mt-2 flex justify-end gap-2">
         <Button onClick={onClose}>Cancel</Button>
-        <Button variant="primary" type="submit" disabled={saving}>
+        <Button variant="primary" type="submit" busy={saving}>
           {saving ? "Saving…" : "Save changes"}
         </Button>
       </div>

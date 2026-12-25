@@ -1,4 +1,8 @@
-"""The connector's manager process: one worker process per MT5 terminal, detection probes, browser authorization and disconnects.
+"""The connector's manager process: one worker process per MT5 terminal, detection probes, connection codes and disconnects.
+
+P2J-R2: an account belongs to whichever terminal the owner opens it in. While an authorized account is not open anywhere the connector
+knows, a worker without accounts watches each other running terminal; as soon as one of them is signed in to an authorized account, that
+account is handed to that terminal's worker. The owner switches accounts in MT5; the connector only notices.
 
 Concurrency is bounded: at most MAX_TERMINALS worker processes and MAX_PROBES probes at once. A worker that dies is restarted with backoff;
 the others keep running. Every account is independent: its own token, sequence, cursor, retries and status.
@@ -17,17 +21,20 @@ import secrets
 import time
 import urllib.parse
 import webbrowser
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from .api import Client
-from .detect import Terminal, terminals
+from .detect import Terminal, running_paths, terminals
 from .store import AccountState, Settings, account_key, forget_account, load_accounts, protect
 from .worker import probe, run_terminal, same_path
 
 MAX_TERMINALS = 8  # measured on the test PC; see docs/backend/desktop-connector.md "Resources"
 MAX_PROBES = 4
 CLAIM_MINUTES = 10
+LOOK_EVERY = 3  # seconds between looks for terminals that opened or closed
+WATCH_IDLE = 30  # a watching worker ends this long after every account has its terminal
+NOT_OPEN = "Open this account in MT5. The connector notices it by itself and never switches accounts."
 
 
 @dataclass
@@ -38,6 +45,8 @@ class Worker:
     keys: set[str]
     started: float
     restarts: int = 0
+    stopping: bool = False
+    idle_since: float = 0.0
 
 
 @dataclass
@@ -64,78 +73,234 @@ class Supervisor:
         self.status: dict[str, dict] = {}
         self.signed_in: dict[str, dict] = {}  # terminal key -> identity its worker sees signed in
         self.client = Client(settings.server_url)
+        self.moving: dict[str, tuple[str, float]] = {}  # account key -> (terminal it goes to, since)
+        self.forgotten: dict[str, AccountState] = {}  # disconnected, its worker has not confirmed yet
+        self.running: dict[str, str] = {}
+        self.next_place = 0.0
+        self.next_look = 0.0
 
     # ---------- workers ----------
 
     def start(self) -> None:
-        groups: dict[str, list[str]] = {}
         for state in load_accounts():
             if state.device_token():
-                groups.setdefault(same_path(state.terminal_path), []).append(state.key)
-                self.status.setdefault(state.key, {"key": state.key, "status": "waiting", "detail": "Starting.", "label": state.label,
-                                                   "login": state.login, "server": state.server, "company": state.company,
-                                                   "environment": state.environment, "currency": state.currency, "paused": state.paused})
+                self.status.setdefault(state.key, {**self.about(state), "status": "waiting", "detail": "Starting."})
             else:
-                self.status[state.key] = {"key": state.key, "status": "revoked", "detail": "Not authorized. Connect it again.",
-                                          "label": state.label, "login": state.login, "server": state.server, "currency": state.currency}
-        for path, keys in groups.items():
-            state = next(s for s in load_accounts() if s.key == keys[0])
-            self.ensure(state.terminal_path, keys)
+                self.status[state.key] = {**self.about(state), "status": "revoked", "detail": "Not authorized. Connect it again."}
+        self.place(force=True)
 
-    def ensure(self, path: str, keys: list[str]) -> None:
+    @staticmethod
+    def about(state: AccountState) -> dict:
+        return {"key": state.key, "label": state.label, "login": state.login, "server": state.server, "company": state.company,
+                "environment": state.environment, "currency": state.currency, "paused": state.paused, "awaiting": state.awaiting}
+
+    def live_workers(self) -> dict[str, Worker]:
+        return {k: w for k, w in self.workers.items() if w.process.is_alive() and not w.stopping}
+
+    def ensure(self, path: str, keys: list[str]) -> bool:
+        """The worker of the terminal at `path` serves `keys` (none: it only watches who is signed in)."""
         tkey = same_path(path)
         worker = self.workers.get(tkey)
         if worker and worker.process.is_alive():
+            if worker.stopping:
+                return False  # it ends within a moment; place() asks again
             for key in keys:
                 if key not in worker.keys:
                     worker.keys.add(key)
                     worker.commands.put(("add", key, None))
-            return
+            return True
         if len(self.workers) >= MAX_TERMINALS and tkey not in self.workers:
+            watcher = next((w for w in self.workers.values() if not w.keys and not w.stopping), None)
+            if watcher and keys:
+                self.end(watcher)  # an account's own terminal goes before one that is only watched
             for key in keys:
                 self.status[key] = {**self.status.get(key, {}), "key": key, "status": "failed",
                                     "detail": f"At most {MAX_TERMINALS} terminals run at once on this PC."}
-            return
+            return False
         commands = self.ctx.Queue()
-        process = self.ctx.Process(target=run_terminal, args=(path, list(keys), self.settings, commands, self.statuses), daemon=True,
+        keys = sorted(set(keys) | (worker.keys if worker else set()))
+        process = self.ctx.Process(target=run_terminal, args=(path, keys, self.settings, commands, self.statuses), daemon=True,
                                    name=f"terminal:{os.path.basename(os.path.dirname(path))}")
         process.start()
         restarts = worker.restarts + 1 if worker else 0
         self.workers[tkey] = Worker(path, process, commands, set(keys), time.time(), restarts)
+        return True
+
+    @staticmethod
+    def end(worker: Worker) -> None:
+        worker.stopping = True
+        worker.commands.put(("stop", None, None))
 
     def poll(self) -> None:
-        """Drains worker statuses and restarts a worker that died (backoff: 5 s doubling to 5 min)."""
+        """Drains worker statuses, gives every account its terminal and restarts a worker that died (backoff: 5 s doubling to 5 min)."""
         while True:
             try:
                 item = self.statuses.get_nowait()
             except (queue.Empty, OSError, EOFError):
                 break
-            if isinstance(item, dict) and item.get("terminalPath"):
-                self.signed_in[same_path(item["terminalPath"])] = item
-            elif isinstance(item, dict) and item.get("key"):
-                self.status[item["key"]] = {**self.status.get(item["key"], {}), **item}
+            if isinstance(item, dict):
+                self.receive(item)
         for tkey, worker in list(self.workers.items()):
-            if not worker.process.is_alive() and worker.keys:
-                delay = min(300, 5 * 2 ** min(worker.restarts, 6))
-                wait = int(worker.started + delay - time.time())
-                for key in worker.keys:
-                    if wait > 0:
-                        self.status[key] = {**self.status.get(key, {}), "status": "failed",
-                                            "detail": f"This terminal's synchronization stopped unexpectedly (details in Help › logs). Restarting in {wait} s."}
-                if wait <= 0:
-                    for key in worker.keys:
-                        self.status[key] = {**self.status.get(key, {}), "status": "retrying", "detail": "Restarting this terminal's synchronization."}
-                    self.ensure(worker.path, list(worker.keys))
+            if worker.process.is_alive():
+                continue
+            self.signed_in.pop(tkey, None)
+            if not worker.keys:
+                del self.workers[tkey]
+                continue
+            delay = min(300, 5 * 2 ** min(worker.restarts, 6))
+            wait = int(worker.started + delay - time.time())
+            for key in list(worker.keys):
+                self.status[key] = {**self.status.get(key, {}), **({
+                    "status": "failed", "detail": f"This terminal's synchronization stopped unexpectedly (details in Help › logs). Restarting in {wait} s.",
+                } if wait > 0 else {"status": "retrying", "detail": "Restarting this terminal's synchronization."})}
+            if wait <= 0:
+                worker.stopping = False
+                self.ensure(worker.path, list(worker.keys))
+        self.place()
+
+    def receive(self, item: dict) -> None:
+        if item.get("terminalPath"):
+            tkey = same_path(item["terminalPath"])
+            if item.get("removed"):
+                self.removed(item["removed"])
+            elif item.get("signedIn"):
+                self.signed_in[tkey] = item
+            else:
+                self.signed_in.pop(tkey, None)
+        elif item.get("key"):
+            key = item["key"]
+            worker = self.workers.get(same_path(item["terminal"])) if item.get("terminal") else None
+            if worker is not None and key not in worker.keys:
+                return  # a late word from the terminal the account has left
+            if key in self.status:
+                self.status[key] = {**self.status[key], **item}
+
+    def open_in(self, key: str) -> str | None:
+        """The terminal that is signed in to this account now, if a worker sees one. Its own terminal goes first."""
+        found = [t for t, item in self.signed_in.items() if t in self.workers and account_key(item["signedIn"]["login"], item["signedIn"]["server"]) == key]
+        return next((t for t in found if key in self.workers[t].keys), found[0] if found else None)
+
+    def place(self, force: bool = False) -> None:
+        """Every authorized account has at most one worker: the one of the terminal it is open in, else of the terminal it was last open in."""
+        now = time.time()
+        if not force and now < self.next_place:
+            return
+        self.next_place = now + 1
+        states = [s for s in load_accounts() if s.device_token() and s.key not in self.moving]
+        outstanding = bool(self.moving)
+        for state in states:
+            key = state.key
+            holder = next((t for t, w in self.workers.items() if key in w.keys), None)
+            target = self.open_in(key)
+            if target and target != holder:
+                if holder and self.workers[holder].process.is_alive():
+                    # The old process stops writing this account's file before the new one starts.
+                    self.moving[key] = (target, now)
+                    self.workers[holder].keys.discard(key)
+                    self.workers[holder].commands.put(("remove", key, None))
+                else:
+                    if holder:
+                        self.workers[holder].keys.discard(key)
+                    self.ensure(self.workers[target].path, [key])
+            elif holder is None and state.terminal_path:
+                self.ensure(state.terminal_path, [key])
+            elif holder is None:
+                self.status[key] = {**self.about(state), "status": "paused" if state.paused else "not_open", "detail": "Paused." if state.paused else NOT_OPEN}
+            if not target and not state.paused:
+                outstanding = True
+        for key, (target, since) in list(self.moving.items()):
+            if now - since > 30:  # the old process never answered: it is gone or frozen
+                self.removed(key)
+        self.watch(outstanding, now)
+
+    def removed(self, key: str) -> None:
+        """A worker let go of an account: hand it to its new terminal, or finish a disconnect."""
+        if key in self.moving:
+            target, _since = self.moving.pop(key)
+            if target in self.workers:
+                self.ensure(self.workers[target].path, [key])
+        elif key in self.forgotten:
+            state = self.forgotten.pop(key)
+            current = next((s for s in load_accounts() if s.key == key), None)
+            if current is not None and current.authorized_at == state.authorized_at:
+                forget_account(current)  # the worker saved it once more while it was being disconnected
+
+    def watch(self, outstanding: bool, now: float) -> None:
+        """While an account waits to be opened, every other running terminal is watched; otherwise nothing extra runs."""
+        if outstanding:
+            for worker in self.workers.values():
+                worker.idle_since = 0.0
+            if now >= self.next_look:
+                self.next_look = now + LOOK_EVERY
+                self.running = {same_path(p): p for p in running_paths()}
+                for tkey, path in self.running.items():
+                    if tkey not in self.workers and len(self.workers) < MAX_TERMINALS:
+                        self.ensure(path, [])
+        for tkey, worker in self.workers.items():
+            if worker.keys or worker.stopping:
+                continue
+            if outstanding and tkey in self.running:
+                worker.idle_since = 0.0
+            elif not worker.idle_since:
+                worker.idle_since = now
+            elif now - worker.idle_since > WATCH_IDLE:
+                self.end(worker)
 
     def command(self, key: str, name: str) -> None:
         for worker in self.workers.values():
             if key in worker.keys and worker.process.is_alive():
                 worker.commands.put((name, key, None))
+                return
+        state = next((s for s in load_accounts() if s.key == key), None)  # not open in any terminal yet: only pausing makes sense
+        if state is not None and name in ("pause", "resume") and key not in self.moving:
+            state.paused = name == "pause"
+            state.save()
+            self.next_place = 0
 
     def all(self, name: str) -> None:
-        for worker in self.workers.values():
-            for key in worker.keys:
-                worker.commands.put((name, key, None))
+        for state in load_accounts():
+            if state.token:
+                self.command(state.key, name)
+
+    def sync_ready(self) -> None:
+        """"Sync all": every account that is open in a terminal now and still waits for its first synchronization."""
+        for key, status in list(self.status.items()):
+            if status.get("status") == "ready":
+                self.command(key, "sync")
+
+    # ---------- P2J-R2: connection codes ----------
+
+    def redeem(self, code: str) -> tuple[list[dict], list[dict], str]:
+        """Exchanges a connection code for its accounts: (connected, refused, error). The network request; call it off the window's thread."""
+        answer = self.client.connect(code)
+        if not answer.ok:
+            return [], [], answer.error
+        accounts, refused = answer.body.get("accounts"), answer.body.get("refused")
+        good = [a for a in accounts if isinstance(a, dict) and a.get("token") and a.get("login") and a.get("server")] if isinstance(accounts, list) else []
+        return good, [x for x in refused if isinstance(x, dict)] if isinstance(refused, list) else [], ""
+
+    def adopt(self, accounts: list[dict]) -> None:
+        """Saves the authorizations of a redeemed code. A new account waits for "Sync This Account"; one that already synchronized on this
+        PC goes on by itself, and sends its history again (TradeAxis keeps what it already has)."""
+        known = {s.key: s for s in load_accounts()}
+        for account in accounts:
+            before = known.get(account_key(str(account["login"]), str(account["server"])))
+            started = before is not None and not before.awaiting and before.backfill_done
+            state = AccountState(
+                login=str(account["login"]), server=str(account["server"]), currency=str(account.get("currency", "")),
+                terminal_path=before.terminal_path if before else "", label=str(account.get("label", "")), environment=str(account.get("environment", "")),
+                company=before.company if before else "", token=protect(str(account["token"])), server_url=self.settings.server_url,
+                authorized_at=time.time(), account_id=str(account.get("id", "")), awaiting=not started,
+            )
+            self.forgotten.pop(state.key, None)
+            self.status[state.key] = {**self.about(state), "status": "waiting" if state.terminal_path else "not_open",
+                                      "detail": "Starting." if state.terminal_path else NOT_OPEN}
+            holder = next((w for w in self.workers.values() if state.key in w.keys and w.process.is_alive()), None)
+            if holder:
+                holder.commands.put(("adopt", state.key, asdict(state)))
+            else:
+                state.save()
+        self.place(force=True)
 
     def apply_settings(self, settings: Settings) -> None:
         self.settings = settings
@@ -164,7 +329,7 @@ class Supervisor:
         """Every MT5 terminal on this PC, and for each running one the account it is signed in to (asked from the terminal, read-only).
         Terminals already served by a worker are not probed again: their worker reports the signed-in account."""
         found = [Detected(t) for t in terminals()]
-        busy = {same_path(w.path) for w in self.workers.values() if w.process.is_alive()}
+        busy = {same_path(w.path) for w in list(self.workers.values()) if w.process.is_alive()}
         pending: dict[str, Detected] = {}
         results = self.ctx.Queue()
         processes = []
@@ -175,7 +340,7 @@ class Supervisor:
             if item.terminal.key in busy:
                 # Its worker is attached: use what the worker sees instead of attaching a second process to the same terminal.
                 seen = self.signed_in.get(item.terminal.key)
-                if seen:
+                if seen and seen.get("signedIn"):
                     item.identity, item.offset = seen["signedIn"], seen.get("offsetMinutes")
                     item.terminal_state = seen.get("terminal")
                 else:
@@ -215,25 +380,35 @@ class Supervisor:
 
     # ---------- disconnect ----------
 
-    def disconnect(self, key: str) -> str:
-        """Disconnects one account: TradeAxis revokes its token (records stay), the local state is removed."""
+    def release(self, key: str) -> str | None:
+        """Ends one account on this PC at once: its worker drops it and the local state is removed. Returns its token, to be revoked."""
         state = next((s for s in load_accounts() if s.key == key), None)
+        self.moving.pop(key, None)
         for worker in self.workers.values():
             if key in worker.keys:
                 worker.keys.discard(key)
+                if state is not None:
+                    self.forgotten[key] = state
                 worker.commands.put(("remove", key, None))
                 if not worker.keys:
-                    worker.commands.put(("stop", None, None))
-        message = "Disconnected on this PC."
+                    self.end(worker)
+        token = state.device_token() if state is not None else None
         if state is not None:
-            token = state.device_token()
-            if token:
-                answer = self.client.revoke(token)
-                message = "Disconnected. TradeAxis keeps every synchronized record." if answer.ok or answer.status == 401 else (
-                    f"Disconnected on this PC, but TradeAxis could not be told ({answer.error}). Revoke it under Accounts > Connections.")
             forget_account(state)
         self.status.pop(key, None)
-        return message
+        return token
+
+    def revoke(self, token: str | None) -> str:
+        """Tells TradeAxis that the authorization ended (network). Every synchronized record stays."""
+        if not token:
+            return "Disconnected on this PC."
+        answer = self.client.revoke(token)
+        return "Disconnected. TradeAxis keeps every synchronized record." if answer.ok or answer.status == 401 else (
+            f"Disconnected on this PC, but TradeAxis could not be told ({answer.error}). Revoke it under Accounts > Connections.")
+
+    def disconnect(self, key: str) -> str:
+        """Disconnects one account: TradeAxis revokes its token (records stay), the local state is removed."""
+        return self.revoke(self.release(key))
 
     def disconnect_device(self) -> str:
         messages = [self.disconnect(s.key) for s in load_accounts()]

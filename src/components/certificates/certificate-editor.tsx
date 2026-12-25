@@ -56,7 +56,7 @@ export function CertificateEditor({ certificate: c, accounts }: { certificate: C
           </Field>
         </div>
         <div className="report-actions">
-          <Button type="submit" disabled={saving}>
+          <Button type="submit" busy={saving}>
             {saving ? "Saving…" : "Save details"}
           </Button>
         </div>

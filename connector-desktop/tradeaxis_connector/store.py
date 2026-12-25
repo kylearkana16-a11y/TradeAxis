@@ -106,7 +106,8 @@ class Settings:
     positions_seconds: int = 3
     account_seconds: int = 10
     low_resource: bool = False
-    # Automatic chart screenshots are not available yet (P2J-R1); the consent stays off and cannot be switched on here.
+    theme: str = "dark"  # P2J-R2: "dark" (as TradeAxis) or "light"
+    # Screenshots are configured in TradeAxis only (account page > Connection). This old field stays off, whatever a settings file says.
     screenshots: bool = False
 
     def bounded(self) -> "Settings":
@@ -115,6 +116,7 @@ class Settings:
         lo, hi = INTERVALS["account"]
         self.account_seconds = max(lo, min(hi, int(self.account_seconds)))
         self.screenshots = False
+        self.theme = "light" if self.theme == "light" else "dark"
         return self
 
     @property
@@ -166,6 +168,8 @@ class AccountState:
     paused: bool = False
     server_url: str = ""
     authorized_at: float = 0.0
+    account_id: str = ""  # P2J-R2: the account's id in TradeAxis, for the "Open in TradeAxis" link only
+    awaiting: bool = False  # P2J-R2: authorized by a connection code; its first synchronization waits for "Sync This Account"
     extra: dict = field(default_factory=dict)
 
     @property
@@ -193,6 +197,13 @@ def load_accounts() -> list[AccountState]:
         except TypeError:
             continue
     return out
+
+
+def adopt_state(value: dict) -> AccountState:
+    """Saves the state a connection code gave an account, replacing the earlier one. The token in it is already protected."""
+    state = AccountState(**{k: v for k, v in value.items() if k in AccountState.__dataclass_fields__})
+    state.save()
+    return state
 
 
 def load_account(key: str) -> AccountState | None:

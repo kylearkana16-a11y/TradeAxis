@@ -37,7 +37,7 @@ export function CodeForm() {
             required
           />
           <AuthMessage error={check.error} notice={SENT_NOTICE} />
-          <Button type="submit" variant="primary" className="w-full" disabled={checking || code.length < CODE_LENGTH} aria-busy={checking}>
+          <Button type="submit" variant="primary" className="w-full" busy={checking} disabled={code.length < CODE_LENGTH}>
             {checking ? "Checking…" : "Verify code"}
           </Button>
         </form>
@@ -59,7 +59,7 @@ export function CodeForm() {
               onChange={(e) => setEmail(e.target.value)}
               required
             />
-            <Button type="submit" variant="primary" className="w-full" disabled={sending} aria-busy={sending}>
+            <Button type="submit" variant="primary" className="w-full" busy={sending}>
               {sending ? "Sending…" : "Send message"}
             </Button>
           </>

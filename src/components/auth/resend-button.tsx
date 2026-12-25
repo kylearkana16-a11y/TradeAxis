@@ -13,7 +13,7 @@ export function ResendButton({ sentAt, pending }: { sentAt: number; pending: boo
   }, []);
   const left = Math.min(RESEND_SECONDS, Math.ceil((sentAt - now) / 1000) + RESEND_SECONDS);
   return (
-    <Button type="submit" className="w-full" disabled={pending || left > 0}>
+    <Button type="submit" className="w-full" busy={pending} disabled={left > 0}>
       {pending ? "Sending…" : left > 0 ? `Send again in ${left} s` : "Send again"}
     </Button>
   );

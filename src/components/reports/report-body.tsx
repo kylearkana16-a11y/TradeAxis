@@ -1,3 +1,4 @@
+import { SideBadge } from "@/components/common/side-badge";
 import { DataTable, type Column } from "@/components/common/data-table";
 import { reportingCurrency } from "@/lib/finance/reporting";
 import { TradingMetrics } from "@/components/common/metrics";
@@ -71,7 +72,7 @@ export function ReportBody({ report, settings, trader, scopeName, filters, accou
   const tradeColumns: Column<Trade>[] = [
     { header: "Date", cell: (t) => t.date },
     { header: "Symbol", cell: (t) => t.symbol },
-    { header: "Side", cell: (t) => t.direction },
+    { header: "Side", cell: (t) => <SideBadge side={t.direction} /> },
     { header: "Account", cell: (t) => accountOf(t.account)?.label },
     { header: "Net P&L USD", numeric: true, cell: (t) => formatUsd(t.net, true) },
   ];

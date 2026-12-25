@@ -128,7 +128,7 @@ export function SettlePayoutForm({ payout, onSaved, onCancel }: SettlePayoutForm
           <TextField id="receiptReference" label="Reference" maxLength={500} />
           <TextField id="receiptNotes" label="Notes" maxLength={500} />
           <div className="full financial-actions">
-            <Button variant="primary" type="submit" disabled={saving}>
+            <Button variant="primary" type="submit" busy={saving}>
               {saving ? "Saving…" : "Confirm received"}
             </Button>
             <Button onClick={onCancel}>Cancel</Button>

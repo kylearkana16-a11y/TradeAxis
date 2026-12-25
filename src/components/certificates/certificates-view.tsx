@@ -16,6 +16,7 @@ import { PERSONAL } from "@/lib/mode";
 import { removeCertificateAction } from "@/server/actions/files";
 import { downloadPrivateFile, openPrivateFile } from "@/state/files";
 import { callServer } from "@/state/saved-records";
+import { toast } from "@/state/toasts";
 import { dropSavedCertificate, removeCertificate, useWorkspace } from "@/state/workspace-store";
 import { CertificateEditor } from "./certificate-editor";
 import { CertificateForm } from "./certificate-form";
@@ -42,6 +43,7 @@ export function CertificatesView() {
 
   const saved = () => {
     setFormOpen(false);
+    toast(PERSONAL ? "Certificate stored" : "Certificate added to this preview");
     setAccount("all");
     setType("all");
   };
