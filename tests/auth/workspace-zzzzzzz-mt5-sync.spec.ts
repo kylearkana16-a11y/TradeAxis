@@ -372,6 +372,52 @@ test("P2J-R live MT5 data: a new synchronization refreshes the open page without
   expect(await page.evaluate(() => (window as unknown as { shift: number }).shift)).toBeLessThan(0.01);
 });
 
+test("P2J-R live MT5 data: empty, loading, stale and offline states", async () => {
+  // Empty: the connector reports no positions and no orders.
+  expect((await sync({ account: { ...liveAccount, profit: "0.00", equity: "50297.00", margin: "0.00", freeMargin: "50297.00", marginLevel: null }, positions: [], orders: [], deals: liveDeals })).status()).toBe(200);
+  let live = await liveSection("dark", 1440, 900);
+  const tabs = live.getByRole("group", { name: "Live MT5 data" });
+  await expect(tabs.getByRole("button")).toHaveText(["Open positions (0)", "Pending orders (0)", "Broker balance operations (2)"]);
+  await expect(live.locator("table")).toHaveCount(0);
+  await expect(live).toContainText("No open positions.");
+  await tabs.getByRole("button", { name: "Pending orders (0)" }).click();
+  await expect(live).toContainText("No pending orders.");
+  await live.screenshot({ path: `${LIVE_SHOTS}/state-empty.png`, animations: "disabled" });
+
+  // Loading: the section keeps its frame while the live picture is on its way.
+  await page.route("**/accounts/**", async (route) => {
+    if (route.request().method() === "POST") await new Promise((r) => setTimeout(r, 2500));
+    await route.fallback().catch(() => undefined);
+  });
+  await page.reload();
+  const busy = page.locator("[data-testid=live-broker][aria-busy=true]");
+  await expect(busy).toBeVisible({ timeout: 20_000 });
+  await busy.scrollIntoViewIfNeeded();
+  await busy.screenshot({ path: `${LIVE_SHOTS}/state-loading.png`, animations: "disabled" });
+  // Wait for delayed requests still in the handler, so none is answered after the route is gone.
+  await page.unrouteAll({ behavior: "wait" });
+  await expect(page.locator("[data-testid=live-broker]:not([aria-busy])")).toBeVisible({ timeout: 20_000 });
+
+  // Stale: MT5 itself reports no broker connection; figures are labelled with their time.
+  expect((await sync({ terminal: { ...terminal, connected: false }, positions: livePositions(true), orders: liveOrders, deals: liveDeals })).status()).toBe(200);
+  live = await liveSection("dark", 1440, 900);
+  await expect(live.getByTestId("live-state")).toHaveText("Stale");
+  await expect(live).toContainText("MT5 reports no connection to the broker.");
+  await expect(live).toContainText("not current");
+  await live.screenshot({ path: `${LIVE_SHOTS}/state-stale.png`, animations: "disabled" });
+
+  // Offline: no message for longer than the threshold (the device's last contact moved back on the disposable stack).
+  await exec("UPDATE app.connector_devices d SET last_seen_at = now() - interval '10 minutes' FROM app.accounts a WHERE a.id = d.account_id AND a.login = $1 AND d.status = 'active'", [LOGIN]);
+  live = await liveSection("light", 1440, 900);
+  await expect(live.getByTestId("live-state")).toHaveText("Offline");
+  await expect(live).toContainText("The connector has not reported recently.");
+  await live.screenshot({ path: `${LIVE_SHOTS}/state-offline-light.png`, animations: "disabled" });
+  await page.evaluate(() => localStorage.removeItem("tradeaxis.theme"));
+
+  // Back to the picture the later tests expect.
+  expect((await sync()).status()).toBe(200);
+});
+
 /*
  * P2J-R1-R: live messages, as TradeAxis Connector sends them every second while a page is open. Shown on the open page, never stored.
  */
@@ -389,12 +435,13 @@ const liveMessage = (profit: number, over: Record<string, unknown> = {}, auth = 
 };
 
 test("P2J-R1-R: an open page follows live messages within seconds; tab, scroll and layout stay; nothing is stored; silence is Stale", async () => {
+  expect((await sync({ account: liveAccountMoved, positions: livePositions(true), orders: liveOrders, deals: liveDeals })).status()).toBe(200);
   const live = await liveSection("dark", 1440, 900);
   const total = live.getByTestId("positions-total");
   const equity = page.locator(".account-summary .metric").filter({ hasText: "Equity" });
   const floating = page.locator(".account-summary .metric").filter({ hasText: "Floating P&L" });
   const stored = () => count("SELECT (SELECT count(*) FROM app.account_snapshots) + (SELECT count(*) FROM app.trading_events) + (SELECT count(*) FROM app.sync_runs) AS n");
-  await expect(total).toHaveText(`${MINUS}$203.00`);
+  await expect(total).toHaveText(`${MINUS}$208.00`);
   expect((await liveMessage(-12)).status()).toBe(200);
   await expect(total).toHaveText(`${MINUS}$12.00`, { timeout: 3_000 });
   await expect(live.getByTestId("live-state")).toHaveText("Live");
@@ -450,7 +497,6 @@ test("P2J-R1-R: an open page follows live messages within seconds; tab, scroll a
 });
 
 test("P2J-R1-R: a trade the broker closed appears in the open Journal without a reload, once", async () => {
-  const accountPage = page.url();
   await open(page, "/journal");
   await page.getByLabel("Date range", { exact: true }).selectOption("all");
   await page.getByLabel("Journal environment").selectOption("demo");
@@ -465,53 +511,6 @@ test("P2J-R1-R: a trade the broker closed appears in the open Journal without a 
   expect((await sync({ deals: [...liveDeals, ...closing] })).status()).toBe(200);
   expect(await count("SELECT count(*) AS n FROM app.trading_events WHERE deal_ticket = '61012' AND kind IN ('sl_executed', 'full_close')")).toBe(2);
   expect(await count("SELECT count(*) AS n FROM app.trades t JOIN app.accounts a ON a.id = t.account_id WHERE a.login = $1", [LOGIN])).toBe(2);
-  await page.goto(accountPage); // the later tests continue on the account page
-});
-
-test("P2J-R live MT5 data: empty, loading, stale and offline states", async () => {
-  // Empty: the connector reports no positions and no orders.
-  expect((await sync({ account: { ...liveAccount, profit: "0.00", equity: "50297.00", margin: "0.00", freeMargin: "50297.00", marginLevel: null }, positions: [], orders: [], deals: liveDeals })).status()).toBe(200);
-  let live = await liveSection("dark", 1440, 900);
-  const tabs = live.getByRole("group", { name: "Live MT5 data" });
-  await expect(tabs.getByRole("button")).toHaveText(["Open positions (0)", "Pending orders (0)", "Broker balance operations (2)"]);
-  await expect(live.locator("table")).toHaveCount(0);
-  await expect(live).toContainText("No open positions.");
-  await tabs.getByRole("button", { name: "Pending orders (0)" }).click();
-  await expect(live).toContainText("No pending orders.");
-  await live.screenshot({ path: `${LIVE_SHOTS}/state-empty.png`, animations: "disabled" });
-
-  // Loading: the section keeps its frame while the live picture is on its way.
-  await page.route("**/accounts/**", async (route) => {
-    if (route.request().method() === "POST") await new Promise((r) => setTimeout(r, 2500));
-    await route.fallback().catch(() => undefined);
-  });
-  await page.reload();
-  const busy = page.locator("[data-testid=live-broker][aria-busy=true]");
-  await expect(busy).toBeVisible({ timeout: 20_000 });
-  await busy.scrollIntoViewIfNeeded();
-  await busy.screenshot({ path: `${LIVE_SHOTS}/state-loading.png`, animations: "disabled" });
-  // Wait for delayed requests still in the handler, so none is answered after the route is gone.
-  await page.unrouteAll({ behavior: "wait" });
-  await expect(page.locator("[data-testid=live-broker]:not([aria-busy])")).toBeVisible({ timeout: 20_000 });
-
-  // Stale: MT5 itself reports no broker connection; figures are labelled with their time.
-  expect((await sync({ terminal: { ...terminal, connected: false }, positions: livePositions(true), orders: liveOrders, deals: liveDeals })).status()).toBe(200);
-  live = await liveSection("dark", 1440, 900);
-  await expect(live.getByTestId("live-state")).toHaveText("Stale");
-  await expect(live).toContainText("MT5 reports no connection to the broker.");
-  await expect(live).toContainText("not current");
-  await live.screenshot({ path: `${LIVE_SHOTS}/state-stale.png`, animations: "disabled" });
-
-  // Offline: no message for longer than the threshold (the device's last contact moved back on the disposable stack).
-  await exec("UPDATE app.connector_devices d SET last_seen_at = now() - interval '10 minutes' FROM app.accounts a WHERE a.id = d.account_id AND a.login = $1 AND d.status = 'active'", [LOGIN]);
-  live = await liveSection("light", 1440, 900);
-  await expect(live.getByTestId("live-state")).toHaveText("Offline");
-  await expect(live).toContainText("The connector has not reported recently.");
-  await live.screenshot({ path: `${LIVE_SHOTS}/state-offline-light.png`, animations: "disabled" });
-  await page.evaluate(() => localStorage.removeItem("tradeaxis.theme"));
-
-  // Back to the picture the later tests expect.
-  expect((await sync()).status()).toBe(200);
 });
 
 test("account switching and replay are refused; Disconnect revokes the token and keeps the data", async () => {

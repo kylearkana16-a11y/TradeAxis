@@ -104,6 +104,7 @@ describe("Live, Paused, Stale and Offline", () => {
     expect(liveSync(saved(), picture({ terminalConnected: false }), "live")).toMatchObject({ label: "Stale", current: false });
     expect(liveSync(saved(), picture(), "stale")).toMatchObject({ label: "Stale", current: false });
     expect(liveSync(saved(), picture(), "offline")).toMatchObject({ label: "Offline", current: false });
+    expect(liveSync(saved(), picture({ terminalConnected: false }), "offline")).toMatchObject({ label: "Offline", current: false });
     expect(liveSync(saved(), picture({ paused: true }), "live")).toMatchObject({ label: "Paused", current: false });
   });
 
