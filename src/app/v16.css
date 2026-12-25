@@ -1344,11 +1344,12 @@ body[data-scroll-locked] .auto-scrollbar:not([data-in-dialog=true]) {
   .live-table.compact .col-3 {
     display: none;
   }
+  /* The cells carry padding utilities, a later layer than this file. */
   .live-overview .live-table.compact tr > :is(th, td) {
-    padding-inline: 5px;
+    padding-inline: 5px !important;
   }
   .live-overview .live-table.compact tr > :first-child {
-    padding-left: 12px;
+    padding-left: 12px !important;
   }
   .live-table.compact :is(tbody, thead, tfoot) :is(td, th) {
     min-width: 0;
@@ -1359,7 +1360,7 @@ body[data-scroll-locked] .auto-scrollbar:not([data-in-dialog=true]) {
   }
   .live-overview .live-table.compact tr > .row-more {
     width: 36px;
-    padding: 0;
+    padding: 0 !important;
   }
 }
 @container (max-width: 300px) {

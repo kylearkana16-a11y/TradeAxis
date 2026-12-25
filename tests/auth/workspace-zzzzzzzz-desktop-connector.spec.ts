@@ -262,7 +262,7 @@ test("P2J-R2: Select All, one code for two accounts, used once; the window follo
   mkdirSync(R2, { recursive: true });
   await open(page, "/accounts/connections");
   await page.getByRole("button", { name: "Add connection" }).click();
-  await page.getByLabel("Account type").selectOption("Personal Live");
+  await page.getByLabel("Account type").selectOption("live");
   await page.getByLabel("Prop firm or broker name").fill(FIRM);
   await page.getByLabel("Account name / plan").fill(REAL.label);
   await page.getByLabel("MT5 account number").fill(REAL.login);
