@@ -1051,8 +1051,50 @@ Layout shift stayed at 0 on page loads and below 0.02 while live figures moved; 
   account). The installer is unsigned, so Windows SmartScreen warns. Live figures are held in one server process (P2K).
 - Installer version, size and checksum are in `public/connector/TradeAxisConnectorSetup.json` after each build and on PR #49.
 
+## P2K.2: server security and abuse prevention (2026-12-26)
+
+Follows the P2K.1 assessment, which stays private. No migration, no new dependency, no change to formulas, stored records, permissions, RLS
+or the interface. MT5 synchronization stays read-only.
+
+- **Reports** (`src/lib/markup.ts`, `mt5-report.ts`, `mt5-import.ts`, `imports.ts`): HTML, XLSX, XML and CSV are read once from start to end.
+  Limits apply to file size, unpacked size, rows, columns, cells, text length and the search that matches closing deals. A damaged or
+  oversized file gets a short explanation and imports nothing.
+- **Imports:** the file is read and checked before the database transaction starts. One file per user at a time, two per server process,
+  a short queue, and a limit per user.
+- **Connector requests:** every message has a size and time limit. Refused senders are turned away before the message is read or the database
+  is asked. Nobody can use up another user's connection attempts. Changes in one workspace do not touch the connectors of another.
+- **Database:** no transaction waits for the exchange-rate provider or for parsing. Every transaction works in UTC.
+- **Memory:** live figures, rate limits and caches are bounded, and unused entries are removed.
+- **Exports:** text that a spreadsheet would run as a formula is neutralized in more forms.
+- **Connector source:** it sends its authorization only to the address the owner entered. Part of the next connector release; the
+  published installer 1.3.0 is unchanged.
+
+Measured on this PC (synthetic files, milliseconds):
+
+| | Before | After |
+|---|---|---|
+| Damaged files, 100 KB | 242 to 7,710 | 1 to 34 |
+| Damaged HTML, XML and XLSX, 10 MB | not measured; grew with the square of the size | 8 to 578 |
+| Valid HTML, 500 positions: read / check | 66 / 356 | 62 / 117 |
+| Valid HTML, 2,500 positions (5.4 MB): read / check | 196 / 2,133 | 242 / 524 |
+| Valid XML, 2,500 positions: read / check | 260 / 2,092 | 353 / 391 |
+
+- **Same results:** the old and new readers were compared on generated reports in every format and on 6,000 time-zone conversions. All valid
+  files gave identical trades. 82 deliberately damaged files gave a different result; no trade was invented in any of them.
+- **Tests:** `tests/unit/resource-limits.test.ts`, `tests/db/abuse.test.ts`, `connector-desktop/tests/test_api.py`.
+- **Limitations:** rate limits and live figures are held in one server process (P2K.4 and P2K.7). `TRADEAXIS_TRUSTED_PROXY` must be set on a
+  host other than Vercel that puts its own proxy in front (`operations.md`).
+
+Owner decisions (2026-12-26): the repository stays public temporarily; the full assessment stays private and local; PostgreSQL is the
+preferred shared rate limiter for P2K.4, subject to a benchmark; Supabase Realtime is the preferred candidate for P2K.7, subject to security
+and performance tests; no paid service without approval; no public deployment or registration; Phase 3 stays on hold.
+
 ## Exact next task
+
+Owner verification of P2K.2 (import a known MT5 report, use one connection code, watch the connector keep synchronizing). P2K.3 is not
+started and needs separate owner approval. Real-market verification of P2J stays pending:
+
 
 Owner verification of P2J-R2 together with P2J-R1 and P2J-R1-R: install connector 1.3.0 over 1.2.0, connect with a code, watch the live
 figures with the market open (existing ACG Free Trial account; no capture EA there), then a closeout PR. P2J, P2J-R, P2J-R1 and P2J-R2 stay
-"ready for owner verification" until owner acceptance. P2K is not started and needs separate owner approval.
+"ready for owner verification" until owner acceptance.

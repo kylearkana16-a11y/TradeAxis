@@ -2,7 +2,6 @@ import "server-only";
 import { accountDataOf } from "./accounts";
 import { createHash } from "node:crypto";
 import {
-  checkMt5File,
   type DealMapping,
   type Decisions,
   type ExistingRecords,
@@ -11,10 +10,11 @@ import {
   type Mt5Options,
   type Mt5Review,
   type PositionItem,
+  type PreparedImport,
+  prepareMt5File,
   serializeReview,
 } from "@/lib/mt5-import";
 import {
-  checkReport,
   csvAccount,
   CSV_WITHOUT_ACCOUNT,
   detectAccount,
@@ -22,6 +22,7 @@ import {
   type ImportFormat,
   type Mt5Report,
   parseReport,
+  prepareReport,
   REPORT_FORMATS,
   type ReportSnapshot,
   reportSnapshot,
@@ -32,7 +33,8 @@ import { tradingOf } from "./trading";
 
 /**
  * P2I: MT5 deal-history CSV import. The preview writes nothing. The confirmation parses the same file again on the server, checks that
- * the result still equals what the owner reviewed, and saves the batch, its rows, the trades and their deals in one transaction.
+ * the result still equals what the owner reviewed, and saves the batch, its rows, the trades and their deals in one transaction. The file
+ * is read and its deals are matched before the transaction opens (P2K.2), so reading never holds a database connection.
  * Duplicates are stopped by the database: unique (account_id, external_key) on trades and (account_id, deal_ticket) on deals, inserted
  * with ON CONFLICT DO NOTHING while the account row is locked, so repeated, overlapping and simultaneous imports add each record once.
  */
@@ -57,16 +59,39 @@ const KEPT_MANUAL = "possible";
 
 const SKIPPED = new Set(["open", "incomplete", "balance", "canceled"]);
 
-/** The account the file names (login, broker server, currency). A CSV without an "Account:" line names none and is refused. */
-async function identify(input: ImportInput): Promise<{ file: FileAccount; report: Mt5Report | null }> {
+interface ReadFile {
+  /** The account the file names (login, broker server, currency). */
+  file: FileAccount;
+  checked: Exclude<PreparedImport, { error: string }>;
+  report: Omit<Mt5Report["account"], "name"> | null;
+  snapshot: ReportSnapshot | null;
+  fileSha: string;
+}
+
+/** Reads and checks the whole file without the database. A CSV without an "Account:" line names no account and is refused. */
+async function readFile(input: ImportInput): Promise<ReadFile> {
+  const now = Date.now();
+  const fileSha = fileShaOf(input);
   if (input.format === "csv") {
     const file = csvAccount(input.text, input.options.headerLine);
     if (!file) throw new RecordError("invalid", CSV_WITHOUT_ACCOUNT);
-    return { file, report: null };
+    return { file, checked: accepted(prepareMt5File(input.text, input.mapping, input.options, now)), report: null, snapshot: null, fileSha };
   }
   const parsed = await parseReport(input.bytes ?? new Uint8Array(), input.format);
   if ("error" in parsed) throw new RecordError("invalid", parsed.error);
-  return { file: parsed.report.account, report: parsed.report };
+  const { account } = parsed.report;
+  const checked = accepted(prepareReport(parsed.report, input.options.timeZone, now));
+  // The account holder's name stays in the file; only the identifiers are kept.
+  const { login, server, currency, environment, mode, company, generated } = account;
+  return {
+    file: account, checked, report: { login, server, currency, environment, mode, company, generated },
+    snapshot: reportSnapshot(parsed.report, input.options.timeZone, now), fileSha,
+  };
+}
+
+function accepted(prepared: PreparedImport): Exclude<PreparedImport, { error: string }> {
+  if ("error" in prepared) throw new RecordError("invalid", prepared.error);
+  return prepared;
 }
 
 /**
@@ -132,41 +157,28 @@ function digestOf(accountId: string, fileSha: string, input: ImportInput, review
 
 type Destination = Awaited<ReturnType<typeof destination>>;
 
-async function check(input: ImportInput, existing: ExistingRecords, report: Mt5Report | null) {
-  if (!report) {
-    const result = checkMt5File(input.text, input.mapping, input.options, existing, Date.now());
-    if ("error" in result) throw new RecordError("invalid", result.error);
-    return { ...result, report: null, snapshot: null };
-  }
-  const now = Date.now();
-  const result = checkReport(report, input.options.timeZone, existing, now);
-  if ("error" in result) throw new RecordError("invalid", result.error);
-  // The account holder's name stays in the file; only the identifiers are kept.
-  const { login, server, currency, environment, mode, company, generated } = report.account;
-  return { ...result, report: { login, server, currency, environment, mode, company, generated }, snapshot: reportSnapshot(report, input.options.timeZone, now) };
-}
-
 const accountView = (a: Destination) => ({
   id: a.id, label: a.label, login: a.login, server: a.server, currency: a.currency, environment: a.environment,
 });
 
 /** Parses and compares the file. Nothing is written. */
-export function previewImport(viewer: VerifiedClaims, input: ImportInput) {
-  return inWorkspace(viewer, async (db, workspaceId) => {
-    const { file, report: parsed } = await identify(input);
-    const account = await destination(db, workspaceId, file, false);
-    const { table, review, report, snapshot } = await check(input, await existingOf(db, workspaceId, account.id), parsed);
-    const fileSha = fileShaOf(input);
-    return {
-      account: accountView(account),
-      report,
-      snapshot: snapshot && { ...snapshot, observedAt: new Date(snapshot.observedAt).toISOString() },
-      fileSha256: fileSha,
-      digest: digestOf(account.id, fileSha, input, review, snapshot),
-      table: { headers: table.headers, headerLine: table.headerLine, rows: table.rows.length, stoppedAt: table.stoppedAt },
-      review: serializeReview(review),
-    };
+export async function previewImport(viewer: VerifiedClaims, input: ImportInput) {
+  const { file, checked, report, snapshot, fileSha } = await readFile(input);
+  const { account, existing } = await inWorkspace(viewer, async (db, workspaceId) => {
+    const found = await destination(db, workspaceId, file, false);
+    return { account: found, existing: await existingOf(db, workspaceId, found.id) };
   });
+  const { table } = checked;
+  const review = checked.review(existing);
+  return {
+    account: accountView(account),
+    report,
+    snapshot: snapshot && { ...snapshot, observedAt: new Date(snapshot.observedAt).toISOString() },
+    fileSha256: fileSha,
+    digest: digestOf(account.id, fileSha, input, review, snapshot),
+    table: { headers: table.headers, headerLine: table.headerLine, rows: table.rows.length, stoppedAt: table.stoppedAt },
+    review: serializeReview(review),
+  };
 }
 
 const fileNameOf = (name: string) => name.replace(/^.*[\\/]/, "").replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 200) || "import.csv";
@@ -187,13 +199,13 @@ function tradeRow(workspaceId: string, accountId: string, batchId: string, zone:
  * Saves the reviewed import. `digest` must equal the preview's; every ambiguous position needs the owner's decision. Returns the
  * summary, the saved batch and the account's trades as the server now holds them.
  */
-export function confirmImport(viewer: VerifiedClaims, input: ImportInput, digest: string, decisions: Decisions) {
+export async function confirmImport(viewer: VerifiedClaims, input: ImportInput, digest: string, decisions: Decisions) {
+  // The file is read again and its identity detected again on the server; the preview is never trusted.
+  const { file, checked, report, snapshot, fileSha } = await readFile(input);
+  const { table } = checked;
   return inWorkspace(viewer, async (db, workspaceId) => {
-    // Identity is detected again from the file on the server; the preview's account is never trusted.
-    const { file, report: parsed } = await identify(input);
     const account = await destination(db, workspaceId, file, true);
-    const { table, review, report, snapshot } = await check(input, await existingOf(db, workspaceId, account.id), parsed);
-    const fileSha = fileShaOf(input);
+    const review = checked.review(await existingOf(db, workspaceId, account.id));
     if (digestOf(account.id, fileSha, input, review, snapshot) !== digest) {
       throw new RecordError("changed", "The file, its settings or your records changed since the preview. Nothing was imported. Review the new preview.");
     }
@@ -242,8 +254,9 @@ export function confirmImport(viewer: VerifiedClaims, input: ImportInput, digest
       : { count: 0 };
 
     const keptKeys = new Map(kept.map((p) => [p.position, p]));
+    const byPosition = new Map(review.positions.map((p) => [p.position, p]));
     const outcomes = review.lines.map((l) => {
-      const position = l.position === null ? null : review.positions.find((p) => p.position === l.position);
+      const position = l.position === null ? null : byPosition.get(l.position);
       if (position && idOf.has(position.key) && (l.outcome === "imported" || l.outcome === "ambiguous")) {
         return { outcome: "imported", message: null, tradeId: idOf.get(position.key)! };
       }

@@ -81,7 +81,8 @@ type Cell = string | number | null;
 /** Quotes a CSV cell and neutralizes spreadsheet formulas. */
 export function csvCell(value: Cell): string {
   let text = String(value ?? "");
-  if (/^[=+@-]/.test(text) && Number.isNaN(Number(text))) text = `'${text}`;
+  // A spreadsheet also reads a formula after leading spaces, and treats a leading tab or line break as the start of one.
+  if (/^(?:\s*[=+@-]|[\t\r\n])/.test(text) && Number.isNaN(Number(text))) text = `'${text}`;
   return `"${text.replace(/"/g, '""')}"`;
 }
 

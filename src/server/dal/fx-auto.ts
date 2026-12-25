@@ -72,12 +72,14 @@ const transient = (kind: "provisional" | "stale", currency: string, reporting: s
  * exchange rates and one audit line are written in a second one, under RLS. A concurrent refresh that saved a day first wins.
  */
 const PAGE_CHECK_MS = 60_000;
+/** One entry per user, the oldest dropped first. */
+const MAX_PAGE_CHECKS = 1_000;
 const pageChecks = new Map<string, { at: number; today: string; result: Awaited<ReturnType<typeof refreshRates>> }>();
 
 /**
  * The page-load form of refreshRates. With the provider off (CI, or TRADEAXIS_FX_PROVIDER=off) it touches no table at all;
  * with it on, one check per user per minute, so moving between pages does not repeat the workspace scan. A record saved in
- * the meantime locks its own rate (fetchDayRate), and saved rates are always read with the records.
+ * the meantime locks its own rate (saveDayRate), and saved rates are always read with the records.
  */
 export async function refreshRatesForPage(viewer: VerifiedClaims, today: string) {
   if (!providerEnabled()) {
@@ -87,6 +89,8 @@ export async function refreshRatesForPage(viewer: VerifiedClaims, today: string)
   const cached = pageChecks.get(viewer.sub);
   if (cached && cached.today === today && Date.now() - cached.at < PAGE_CHECK_MS) return cached.result;
   const result = await refreshRates(viewer, today);
+  pageChecks.delete(viewer.sub);
+  if (pageChecks.size >= MAX_PAGE_CHECKS) pageChecks.delete(pageChecks.keys().next().value!);
   pageChecks.set(viewer.sub, { at: Date.now(), today, result });
   return result;
 }
@@ -171,23 +175,56 @@ export async function refreshRates(viewer: VerifiedClaims, today: string, fetche
   }
 }
 
+/** The provider's rate for one past day, read before the record is saved. `published` is null when the provider had none. */
+export interface DayRate {
+  from: string;
+  to: string;
+  day: string;
+  published: { day: string; rate: string } | null;
+}
+/** Thrown inside a transaction that needs a provider rate it was not given: nothing was written yet, and the transaction ends. */
+class DayRateNeeded extends Error {
+  constructor(readonly need: Omit<DayRate, "published">) {
+    super("exchange rate needed");
+  }
+}
+
+/**
+ * Saves a financial record that may lock a provider rate (P2K.2). Whether one is needed is known only from the workspace's records, but the
+ * provider is another company's server: a transaction never waits for it. So `save` runs without a rate; when it needs one it ends, the rate
+ * is fetched with no transaction open, and `save` runs again with it. A reporting currency changed meanwhile asks once more.
+ */
+export async function withDayRate<T>(save: (rate?: DayRate) => Promise<T>, fetcher?: Fetcher): Promise<T> {
+  let rate: DayRate | undefined;
+  for (let turn = 0; ; turn++) {
+    try {
+      return await save(rate);
+    } catch (error) {
+      if (!(error instanceof DayRateNeeded) || turn >= 3) throw error;
+      const { from, to, day } = error.need;
+      rate = { ...error.need, published: null };
+      try {
+        rate.published = publishedFor(await fetchSeries(from, [to], addDays(day, -LOOK_BACK_DAYS), day, fetcher), to, day);
+      } catch (failure) {
+        if (!(failure instanceof ProviderError)) throw failure;
+      }
+    }
+  }
+}
+
 /**
  * The provider rate of one past day for a financial record being saved, saved to the catalog so the record locks it. Null when the
- * provider is off, fails or has nothing on or before that day: the record is then saved unconverted, as before.
+ * provider is off, fails or has nothing on or before that day: the record is then saved unconverted, as before. Runs inside `withDayRate`.
  */
-export async function fetchDayRate(db: Db, viewer: VerifiedClaims, workspaceId: string, from: string, to: string, day: string, today: string, fetcher?: Fetcher): Promise<string | null> {
-  if ((!providerEnabled() && !fetcher) || day >= today) return null;
-  try {
-    const published = publishedFor(await fetchSeries(from, [to], addDays(day, -LOOK_BACK_DAYS), day, fetcher), to, day);
-    if (!published) return null;
-    const row = await db.exchangeRate.create({
-      data: { workspaceId, baseCurrency: from, quoteCurrency: to, rateDate: new Date(`${day}T00:00:00Z`), rate: published.rate, source: FX_PROVIDER.source, reference: referenceOf(published.day, day) },
-      select: { id: true },
-    });
-    await audit(db, viewer, workspaceId, "exchange_rate.fetched", "exchange_rate", row.id, { provider: FX_PROVIDER.name, count: 1, pairs: [`${from}>${to}`] });
-    return row.id;
-  } catch (error) {
-    if (error instanceof ProviderError) return null;
-    throw error;
-  }
+export async function saveDayRate(db: Db, viewer: VerifiedClaims, workspaceId: string, from: string, to: string, day: string, today: string, rate?: DayRate, enabled = providerEnabled()): Promise<string | null> {
+  if (!enabled || day >= today) return null;
+  if (!rate || rate.from !== from || rate.to !== to || rate.day !== day) throw new DayRateNeeded({ from, to, day });
+  const { published } = rate;
+  if (!published) return null;
+  const row = await db.exchangeRate.create({
+    data: { workspaceId, baseCurrency: from, quoteCurrency: to, rateDate: new Date(`${day}T00:00:00Z`), rate: published.rate, source: FX_PROVIDER.source, reference: referenceOf(published.day, day) },
+    select: { id: true },
+  });
+  await audit(db, viewer, workspaceId, "exchange_rate.fetched", "exchange_rate", row.id, { provider: FX_PROVIDER.name, count: 1, pairs: [`${from}>${to}`] });
+  return row.id;
 }

@@ -1,8 +1,7 @@
 import type { NextRequest } from "next/server";
 import { parseBatch } from "@/lib/connector/protocol";
-import { PERSONAL } from "@/lib/mode";
-import { bearerToken, RATE, sha256, withinLimit } from "@/server/connector-auth";
-import { answer, clientKey, readJson, refuse } from "@/server/connector-route";
+import { deviceAnswer, deviceGate } from "@/server/connector-gate";
+import { BODY, readJson, refuse } from "@/server/connector-route";
 import { ingestBatch } from "@/server/dal/connector";
 
 /**
@@ -13,26 +12,17 @@ import { ingestBatch } from "@/server/dal/connector";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
-  if (!PERSONAL) return refuse(404, "unavailable", "Connectors sync only with the private workspace.");
-  const token = bearerToken(request.headers.get("authorization"));
-  const client = clientKey(request);
-  if (!token) {
-    withinLimit(`denied:${client}`, RATE.denied.limit, RATE.denied.windowMs);
-    return refuse(401, "token", "This connector is not paired. Pair it in TradeAxis.");
-  }
-  const hash = sha256(token);
-  if (!withinLimit(`sync:${hash}`, RATE.sync.limit, RATE.sync.windowMs)) return refuse(429, "rate", "Too many messages. The connector slows down and retries.");
-  if (!withinLimit(`seen:${client}`, 1_000, RATE.denied.windowMs)) return refuse(429, "rate", "Too many messages from this address.");
-  const body = await readJson(request);
-  if ("error" in body) return refuse(body.status, "invalid", body.error);
+  // Two at once: a repeated message may wait for the one it repeats.
+  const gate = deviceGate(request, { rate: "sync", atOnce: 2, unpaired: "This connector is not paired. Pair it in TradeAxis." });
+  if ("refusal" in gate) return gate.refusal;
   try {
-    const result = await ingestBatch(hash, parseBatch(body.value));
-    if (result.status === 401 && !withinLimit(`denied:${client}`, RATE.denied.limit, RATE.denied.windowMs)) {
-      return refuse(429, "rate", "Too many refused messages. Wait 10 minutes.");
-    }
-    return answer(result.status, result.body);
+    const body = await readJson(request, BODY.sync);
+    if ("error" in body) return refuse(body.status, "invalid", body.error);
+    return deviceAnswer(gate, await ingestBatch(gate.hash, parseBatch(body.value)));
   } catch (error) {
     console.error("connector sync failed:", (error as Error).name);
     return refuse(503, "unavailable", "TradeAxis could not save this message. The connector retries it.");
+  } finally {
+    gate.done();
   }
 }

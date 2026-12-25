@@ -10,7 +10,7 @@ import { serverKeyOf } from "@/lib/connector/protocol";
 import type { Prisma } from "@/generated/prisma/client";
 import { sha256 } from "@/server/connector-auth";
 import { type ConnectorOwner, type VerifiedClaims, withConnector } from "@/server/db";
-import { audit, type Db, inWorkspace, RecordError } from "./core";
+import { audit, type Db, EXPIRED, idleTooLong, inWorkspace, RecordError } from "./core";
 import { purgeDeleting, reserveCaptureFile, storeFile } from "./files";
 
 /**
@@ -85,6 +85,7 @@ async function gate(db: Db, owner: ConnectorOwner, identity: { login: string; se
   const [device] = await db.$queryRaw<{ id: string }[]>`SELECT id FROM app.connector_devices WHERE id = ${owner.deviceId}::uuid FOR UPDATE`;
   if (!device) return refuse(401, "revoked", "This connector was revoked. Authorize it again in TradeAxis.");
   const d = await db.connectorDevice.findUniqueOrThrow({ where: { id: owner.deviceId } });
+  if (idleTooLong(d, new Date())) return refuse(401, "expired", EXPIRED);
   if (d.status !== "active" || !d.accountId) return refuse(409, "pending", "This connector is not approved yet. Nothing was saved.");
   if (d.pausedAt) return refuse(409, "paused", "Synchronization of this account is paused. Nothing was saved.");
   if (identity && (identity.login !== d.mt5Login || serverKeyOf(identity.server) !== d.mt5ServerKey)) {
@@ -226,8 +227,9 @@ export async function reportState(tokenHash: string, report: StateReport): Promi
     const [device] = await db.$queryRaw<{ id: string }[]>`SELECT id FROM app.connector_devices WHERE id = ${owner.deviceId}::uuid FOR UPDATE`;
     if (!device) return refuse(401, "revoked", "This connector was revoked. Authorize it again in TradeAxis.");
     const d = await db.connectorDevice.findUniqueOrThrow({ where: { id: owner.deviceId } });
-    if (d.status !== "active" || !d.accountId) return refuse(409, "pending", "This connector is not approved yet.");
     const at = new Date();
+    if (idleTooLong(d, at)) return refuse(401, "expired", EXPIRED);
+    if (d.status !== "active" || !d.accountId) return refuse(409, "pending", "This connector is not approved yet.");
     const data: Prisma.ConnectorDeviceUpdateInput = {};
     if (report.captureStatus !== null) data.captureStatus = report.captureStatus;
     if (report.paused !== null && report.paused !== (d.pausedAt !== null)) {

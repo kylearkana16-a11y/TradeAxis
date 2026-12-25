@@ -20,13 +20,17 @@ function client() {
   }));
 }
 
+/** The user of this transaction for row level security, and UTC: saved instants must not depend on the server's or role's own time zone. */
+const actAs = (db: Prisma.TransactionClient, sub: string) =>
+  db.$queryRaw`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub })}, true), set_config('TimeZone', 'UTC', true)`;
+
 /**
  * The only way to the database. Runs `work` in one transaction that row level security limits to this user.
  * The claims end with the transaction, so a pooled connection never carries them to another user.
  */
 export function withUser<T>(claims: VerifiedClaims, work: (db: Prisma.TransactionClient) => Promise<T>): Promise<T> {
   return client().$transaction(async (db) => {
-    await db.$queryRaw`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: claims.sub })}, true)`;
+    await actAs(db, claims.sub);
     return work(db);
   });
 }
@@ -55,7 +59,17 @@ export function withConnector<T>(
         : await db.$queryRaw<{ owner_id: string; workspace_id: string; device_id: string }[]>`SELECT * FROM app.connector_pairing(${secretHash})`;
     if (rows.length !== 1) return null;
     const { owner_id: ownerId, workspace_id: workspaceId, device_id: deviceId } = rows[0];
-    await db.$queryRaw`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: ownerId })}, true)`;
+    await actAs(db, ownerId);
     return work(db, { ownerId, workspaceId, deviceId });
   });
+}
+
+/**
+ * Which of these pairing hashes match a live approval, in one statement (P2K.2): an app asking for several terminals that nobody approved
+ * costs one short query. It returns only the caller's own hashes; each match is then claimed through `withConnector`.
+ */
+export async function livePairings(hashes: readonly string[]): Promise<Set<string>> {
+  const rows = await client().$queryRaw<{ hash: string }[]>`
+    SELECT h.hash FROM unnest(${[...hashes]}::text[]) AS h(hash) CROSS JOIN LATERAL app.connector_pairing(h.hash) AS p`;
+  return new Set(rows.map((r) => r.hash));
 }

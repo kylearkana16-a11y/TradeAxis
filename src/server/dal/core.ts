@@ -3,7 +3,9 @@ import type { AccountRecord, AccountSnapshotRecord } from "@/lib/accounts/accoun
 import type { AccountConnectionState, AccountEnvironment, AccountStage, AccountStatus, AccountType } from "@/lib/domain/types";
 import { accountSync, type DeviceState } from "@/lib/connector/state";
 import type { Prisma } from "@/generated/prisma/client";
+import { DESKTOP } from "@/lib/connector/protocol";
 import { type VerifiedClaims, withUser } from "@/server/db";
+import { forgetDevices } from "@/server/live-hub";
 
 export type Db = Prisma.TransactionClient;
 
@@ -131,6 +133,29 @@ async function ownWorkspace(db: Db, viewer: VerifiedClaims): Promise<string> {
 /** Runs `work` for the viewer's own workspace, in one transaction limited by row level security. */
 export const inWorkspace = <T>(viewer: VerifiedClaims, work: (db: Db, workspaceId: string) => Promise<T>) =>
   withUser(viewer, async (db) => work(db, await ownWorkspace(db, viewer)));
+
+/**
+ * P2J-R1-R: for work that can end or change a connection (revoke, replace, edit, archive, delete). Afterwards, committed or not, the
+ * workspace's connectors are checked in the database again at their next live message.
+ */
+export async function inWorkspaceThenRecheck<T>(viewer: VerifiedClaims, work: (db: Db, workspaceId: string) => Promise<T>): Promise<T> {
+  let changed: string | null = null;
+  try {
+    return await inWorkspace(viewer, (db, workspaceId) => work(db, (changed = workspaceId)));
+  } finally {
+    if (changed) forgetDevices(changed);
+  }
+}
+
+/**
+ * P2J-R: a token unused for DESKTOP.idleDays no longer works, on any endpoint. Only accepted synchronizations renew it. An account
+ * authorized with a connection code may never have been opened in MT5, so its pairing counts.
+ */
+export const idleTooLong = (device: { lastSeenAt: Date | null; pairedAt: Date | null }, at: Date): boolean => {
+  const lastUse = device.lastSeenAt ?? device.pairedAt;
+  return lastUse !== null && at.getTime() - lastUse.getTime() > DESKTOP.idleDays * 86_400_000;
+};
+export const EXPIRED = "This connector was not used for 90 days and its authorization expired. Authorize it again.";
 
 /** One audit line. It names the changed fields, never their values, so no amount outlives a permanent deletion. */
 export const audit = (db: Db, viewer: VerifiedClaims, workspaceId: string, action: string, entityType: string, entityId: string, changes: object) =>
