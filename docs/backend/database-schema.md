@@ -109,7 +109,7 @@ Exchange rates (P2G-R, migration `20261224000000_multi_currency`):
 
 ### MT5 synchronization (P2J, migration `20261224200000_mt5_automatic_sync`, applied 2026-12-24)
 
-P2J-R1 (migration `20261225000000_automatic_trade_screenshots`, not yet applied) adds:
+P2J-R1 (migration `20261225000000_automatic_trade_screenshots`, applied 2026-12-25) adds:
 
 | Table / column | Purpose |
 | --- | --- |

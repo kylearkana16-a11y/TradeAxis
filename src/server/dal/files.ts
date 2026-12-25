@@ -667,11 +667,28 @@ export interface FileAddress {
   expiresAt: string;
 }
 
+/**
+ * Drops automatic screenshots whose capture is not `published`. Their file is already `ready` while publication re-checks authorization
+ * (or removes the file after a revocation), and it must not be readable in between. Call it AFTER reading the rows, in the same
+ * transaction: `published` is final, so a capture seen as published here was authorized; anything else stays hidden.
+ */
+export async function onlyPublished<T>(db: Db, workspaceId: string, rows: T[], captureFileId: (row: T) => string | null): Promise<T[]> {
+  const ids = rows.flatMap((r) => captureFileId(r) ?? []);
+  if (!ids.length) return rows;
+  const published = await db.tradeCapture.findMany({ where: { workspaceId, status: "published", fileId: { in: ids } }, select: { fileId: true } });
+  const allowed = new Set(published.map((c) => c.fileId));
+  return rows.filter((r) => {
+    const id = captureFileId(r);
+    return id === null || allowed.has(id);
+  });
+}
+
 /** Short-lived read addresses for validated files of this workspace. Ids of other workspaces, or not ready, are simply absent. */
 export async function fileAddresses(viewer: VerifiedClaims, ids: string[], download: boolean): Promise<FileAddress[]> {
-  const rows = await inWorkspace(viewer, (db, workspaceId) =>
-    db.file.findMany({ where: { workspaceId, id: { in: ids }, status: "ready" }, select: { id: true, objectKey: true, originalName: true } }),
-  );
+  const rows = await inWorkspace(viewer, async (db, workspaceId) => {
+    const ready = await db.file.findMany({ where: { workspaceId, id: { in: ids }, status: "ready" }, select: { id: true, objectKey: true, originalName: true, source: true } });
+    return onlyPublished(db, workspaceId, ready, (r) => (r.source === "mt5_capture" ? r.id : null));
+  });
   const expiresAt = new Date(Date.now() + READ_SECONDS * 1000 - 15_000).toISOString();
   if (download) {
     return Promise.all(rows.map(async (r) => ({ id: r.id, url: await signRead(r.objectKey, r.originalName), expiresAt })));

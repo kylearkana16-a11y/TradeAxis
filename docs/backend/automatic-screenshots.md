@@ -92,7 +92,8 @@ attaches any TradeAxis EA (checked 2026-12-25).
    Authorization is checked **twice**: when the file is reserved, and again under the capture's row lock after the Storage write returns.
    Each check requires consent, this side's switch, eligibility, and the uploading device still being the account's active connector.
    If any of these ended meanwhile, the capture becomes `withdrawn` (reason `consent` or `device`), its journal link is removed and its
-   object is purged. Nothing is published after authorization is revoked.
+   object is purged. Nothing is published after authorization is revoked. Until the second check has passed, the file has no read address
+   and is not listed in the journal. A publication interrupted by a server stop is checked again before it is finished.
 
    The 8-images-per-trade limit applies; a full trade marks the capture `limit`.
 

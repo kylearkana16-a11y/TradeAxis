@@ -211,7 +211,7 @@ old deals in another profit currency. Rate limits are in-memory (one local serve
 ### P2J-R1: automatic screenshots, Paused, broker precision (2026-12-25)
 
 Optional capture-only EA for entry/exit chart images, a genuine Paused state and `symbol_info().digits` for price display. See
-`automatic-screenshots.md`. Migration awaits owner approval.
+`automatic-screenshots.md`. Migration applied 2026-12-25; real screenshot acceptance pending (no broker-approved account).
 
 ### P2J-R: desktop connector (2026-12-24, primary method)
 

@@ -144,6 +144,14 @@ const journalOf = async (viewer: Viewer, tradeId: string) => (await trading.list
 const tradeOf = async (accountId: string, position: string) =>
   (await admin.query("SELECT id FROM app.trades WHERE account_id = $1 AND external_key = $2", [accountId, `POSITION:${position}`])).rows[0]?.id as string;
 
+/** A written screenshot whose publication is not finished: no journal image and no read address, although its file is `ready`. */
+async function unreadable(viewer: Viewer, tradeId: string, fileId: string) {
+  expect(await count("SELECT count(*) n FROM app.files WHERE id = $1 AND status = 'ready'", [fileId])).toBe(1);
+  expect((await journalOf(viewer, tradeId))?.images ?? []).toHaveLength(0);
+  expect(await files.fileAddresses(viewer, [fileId], false)).toEqual([]);
+  expect(await files.fileAddresses(viewer, [fileId], true)).toEqual([]);
+}
+
 describe("P2J-R1 consent", () => {
   test("A/B: capture is off by default; switching on needs explicit consent; the sync answer carries only consented switches; audited", async () => {
     const { viewer, workspace } = await newUser();
@@ -609,7 +617,9 @@ describe("P2J-R1 final corrections", () => {
     const { captureId } = await upload(device, png(1));
     publishSeam().store = async (v, fileId, bytes) => {
       const stored = await files.storeFile(v, fileId, bytes);
+      await unreadable(viewer, await tradeOf(a.id, "9001"), fileId); // written, not yet re-checked
       await captures.revokeCaptureConsent(viewer, a.id); // the owner revokes in another tab while the write completes
+      await unreadable(viewer, await tradeOf(a.id, "9001"), fileId); // revoked, not yet removed
       return stored;
     };
     try {
@@ -623,6 +633,46 @@ describe("P2J-R1 final corrections", () => {
     expect(await count("SELECT count(*) n FROM app.files WHERE id = $1 AND status = 'ready'", [row.file_id])).toBe(0);
     expect(store.objects.size === 0 || ![...store.objects.keys()].some((k) => k.includes(row.file_id))).toBe(true);
     expect((await journalOf(viewer, await tradeOf(a.id, "9001")))?.images ?? []).toHaveLength(0);
+  });
+
+  test("a publication interrupted after its write: finished only if still authorized, otherwise withdrawn and removed; unreadable until then", async () => {
+    const { viewer } = await newUser();
+    const a = await addAccount(viewer);
+    const device = await connect(viewer, a);
+    await consent(viewer, a.id);
+    await send(device, { deals: [...closed(1), ...closed(2)] });
+    // The state a stopped server leaves behind: the file is written and `ready`, the capture still `publishing`.
+    const interrupted = async (seed: number, over: Partial<CaptureRequest>) => {
+      const { captureId } = await upload(device, png(seed), over);
+      let fileId = "";
+      publishSeam().store = async (v, id, bytes) => {
+        await files.storeFile(v, id, bytes);
+        fileId = id;
+        throw new Error("server stopped");
+      };
+      try {
+        await captures.publishCaptures(viewer);
+      } finally {
+        publishSeam().store = undefined;
+      }
+      await admin.query("UPDATE app.trade_captures SET status = 'publishing', file_id = $2, updated_at = now() - interval '11 minutes' WHERE id = $1", [captureId, fileId]);
+      return { captureId, fileId };
+    };
+    const status = async (id: string | undefined) => (await admin.query("SELECT status FROM app.trade_captures WHERE id = $1", [id])).rows[0].status;
+
+    const entry = await interrupted(1, {});
+    await unreadable(viewer, await tradeOf(a.id, "9001"), entry.fileId);
+    await captures.publishCaptures(viewer);
+    expect(await status(entry.captureId)).toBe("published");
+    expect((await journalOf(viewer, await tradeOf(a.id, "9001"))).images).toHaveLength(1);
+    expect(await files.fileAddresses(viewer, [entry.fileId], false)).toHaveLength(1);
+
+    const second = await interrupted(2, { deal: "1004", order: "5004", position: "9002" });
+    await captures.setCaptureSettings(viewer, a.id, { enabled: true, entry: false, exit: true }); // this side switched off, consent kept
+    await captures.publishCaptures(viewer);
+    expect(await status(second.captureId)).toBe("withdrawn");
+    expect(await count("SELECT count(*) n FROM app.files WHERE id = $1 AND status = 'ready'", [second.fileId])).toBe(0);
+    expect((await journalOf(viewer, await tradeOf(a.id, "9002")))?.images ?? []).toHaveLength(0);
   });
 
   test("device revoked during upload or before publication: held captures are withdrawn and never published; the ticket stops working", async () => {
@@ -650,6 +700,7 @@ describe("P2J-R1 final corrections", () => {
     publishSeam().store = async (v, fileId, data) => {
       const stored = await files.storeFile(v, fileId, data);
       await connector.revokeDevice(viewer, second.deviceId);
+      await unreadable(viewer, await tradeOf(b.id, "9001"), fileId);
       return stored;
     };
     try {

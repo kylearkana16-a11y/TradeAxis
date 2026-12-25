@@ -239,7 +239,7 @@ Design: docs/backend/. These rules are permanent.
 
 ## Owner Automation Requirements (P2H, P2I, P2J)
 
-Permanent owner requirements, recorded 2026-12-23. P2J was built 2026-12-24 (PR #41; migration awaits owner approval; owner guide:
+Permanent owner requirements, recorded 2026-12-23. P2J was built 2026-12-24 (PR #41; migration applied 2026-12-24; owner guide:
 docs/backend/mt5-connector-guide.md). Contract: docs/backend/mt5-integration.md ("Owner automation requirements", "P2J: implemented").
 
 1. A connected MT5 account needs no manual trade entry. P2J syncs read-only: balance, equity, floating P&L, margin, free margin, open positions,
@@ -274,7 +274,8 @@ docs/backend/mt5-connector-guide.md). Contract: docs/backend/mt5-integration.md 
    process per terminal, identity checked before and after every read. Authorization = browser approval + single-use PKCE-style claim
    (`/connector/authorize`, `/api/connector/v1/desktop/claim`); tokens DPAPI-protected on the PC. The built installer in
    `public/connector/` is git-ignored. Guide: docs/backend/desktop-connector.md.
-9. Automatic screenshots (P2J-R1, migration `20261225000000_automatic_trade_screenshots`, awaits owner approval): optional, consent
+9. Automatic screenshots (P2J-R1, migration `20261225000000_automatic_trade_screenshots`, owner-approved and applied 2026-12-25; real
+   screenshot acceptance PENDING until a broker-approved account exists, never claim it earlier): optional, consent
    per account, all switches default OFF. Capture-only EA `connector-desktop/mql5/TradeAxisCapture.mq5` (source audit in
    tests/test_capture.py: no trade, network or DLL calls, never weaken). The connector never touches Storage: single-use 120 s ticket,
    bytes held in `trade_captures` (bounded), published by the owner's own session through `storeFile`. Never attach a capture to a

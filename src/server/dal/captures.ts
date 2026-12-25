@@ -269,8 +269,18 @@ export async function publishCaptures(viewer: VerifiedClaims): Promise<{ publish
       WHERE c.workspace_id = ${workspaceId}::uuid AND c.trade_id IS NULL AND c.status IN ('received', 'unavailable')
         AND d.account_id = c.account_id AND d.deal_ticket = c.deal_ticket AND d.trade_id IS NOT NULL`;
     // A publication interrupted after its file was reserved: finish it if the file is ready, otherwise hold the bytes again.
-    const stuck = await db.tradeCapture.findMany({ where: { workspaceId, status: "publishing", updatedAt: { lt: new Date(Date.now() - 10 * 60_000) } }, select: { id: true, fileId: true } });
+    const stuck = await db.tradeCapture.findMany({ where: { workspaceId, status: "publishing", updatedAt: { lt: new Date(Date.now() - 10 * 60_000) } }, select: { id: true, fileId: true, accountId: true, deviceId: true, side: true } });
+    let refused = 0;
     for (const s of stuck) {
+      // The interrupted publication never reached its second authorization check, so it is made here.
+      const denied = await publicationDenied(db, workspaceId, s);
+      if (denied) {
+        await db.tradeCapture.update({ where: { id: s.id }, data: { status: "withdrawn", failureReason: denied, content: null } });
+        if (s.fileId) await unpublish(db, workspaceId, s.fileId);
+        await audit(db, viewer, workspaceId, "capture.withdrawn", "trade_capture", s.id, { reason: denied, fileRemoved: s.fileId !== null });
+        refused++;
+        continue;
+      }
       const file = s.fileId ? await db.file.findFirst({ where: { workspaceId, id: s.fileId }, select: { status: true } }) : null;
       await db.tradeCapture.update({ where: { id: s.id }, data: file?.status === "ready" ? { status: "published", content: null } : { status: "received", fileId: null } });
     }
@@ -279,7 +289,7 @@ export async function publishCaptures(viewer: VerifiedClaims): Promise<{ publish
     const picks = await db.tradeCapture.findMany({
       where: { workspaceId, status: "received", tradeId: { not: null } }, orderBy: { createdAt: "asc" }, take: CAPTURE.publishPerRequest, select: { id: true },
     });
-    return { workspaceId, waiting, picks: picks.map((p) => p.id), orphans };
+    return { workspaceId, waiting, picks: picks.map((p) => p.id), orphans: orphans + refused };
   });
   if (plan.orphans) await purgeDeleting(viewer).catch(() => undefined);
   let published = 0;

@@ -912,7 +912,7 @@ Design and flow: `automatic-screenshots.md`. Built on `feat/p2j-r1-automatic-tra
 - One additive migration `20261225000000_automatic_trade_screenshots` (first revision sha256 `6233f88e796a22d55f830b31404fccf5c6fa527162760d759a6eef3520017556`, superseded by the final corrections below):
   consent columns on `account_connections`, `paused_at` and `capture_status` on `connector_devices`, tables `account_symbols` and
   `trade_captures` (lifecycle trigger, RLS, 4 policies each), event kinds `sync_paused` / `sync_resumed`. Rehearsed on a restore of
-  fresh official backups (operations.md); **not applied: owner approval required**. Rollback: `TradeAxis-backups/rollback-p2j-r1.sql`.
+  fresh official backups (operations.md); applied 2026-12-25 in its revised form (release section below). Rollback: `TradeAxis-backups/rollback-p2j-r1.sql`.
 - Server: `src/lib/connector/capture.ts`, `src/server/dal/captures.ts`, routes `/api/connector/v1/captures`, `/captures/[id]`, `/state`;
   publication in the workspace layout and `loadTradingAction` (3 per request).
 - Web: consent card (Account Details > Connection), *Automatic* captions and *Screenshot unavailable* notes in the Journal, Paused state,
@@ -956,7 +956,7 @@ Owner phase "P2J-R1 — FINAL SECURITY AND COMPATIBILITY CORRECTIONS" on PR #46,
   - component status `not_permitted`.
 
   New sha256 `98e1efbd65d5d848f14da179b7f7ccaa2cf69d1f36595eea78a25e49af4332c5`. Re-rehearsed on the pre-P2J-R1 backups (operations.md).
-  Rollback script updated. **Not applied: fresh owner approval required.**
+  Rollback script updated. Owner-approved and applied 2026-12-25 (release section below).
 - **Tests:**
   - tests/db/captures.test.ts: 27 (9 new);
   - tests/unit/capture.test.ts: 27;
@@ -966,8 +966,36 @@ Owner phase "P2J-R1 — FINAL SECURITY AND COMPATIBILITY CORRECTIONS" on PR #46,
   approved demo exists. Image size, latencies, CPU/RAM, staging and Storage use are not measured, and no synthetic figures were
   substituted.
 
+## P2J-R1 release, 2026-12-25
+
+Owner phase "P2J-R1 — MIGRATION, RELEASE AND FINAL VERIFICATION". Approved: migration `98e1efbd…32c5`, PR #46 at head `f5aeca8`
+(CI run 51736632751, 9/9).
+
+- **Migration released.** Fresh backup, restore test and rehearsal, then `npm run db:deploy` on the official project. Evidence is in the
+  operations.md backup log. Official schema definitions (policies, constraints, grants, columns, indexes, functions, triggers) equal the
+  rehearsed copy. `tradeaxis_app` is neither superuser nor BYPASSRLS. No synthetic record was written.
+- **Backup gap found and closed.** Earlier backup sets lacked the `app_storage` schema that the Storage policies need. The runbook now
+  includes it.
+- **Security validation.** Capture is off on the existing connection: no consent, no switch. Storage bucket, policies and `app_storage` are
+  unchanged. On the restored copy the app role saw no rows without an identity and could not change a capture's identity, truncate or
+  create tables; browser roles have no access to the schema. Concurrency, quota, expiry, consent and device revocation are covered by
+  tests/db/captures.test.ts in CI.
+- **Defect found in the security validation and fixed before the merge** (server code only; no migration or Storage change). Between the
+  Storage write and the second authorization check, a screenshot was already readable in the journal, also after a concurrent revocation. A
+  publication interrupted by a server stop was finished without a new check, so a side switched off meanwhile was ignored. Both are closed
+  and tested ("consent revoked while…", "device revoked…", "a publication interrupted…").
+- **Broker restriction.** The ACG Free Trial never gets TradeAxisCapture: refused by the server, Install disabled in the connector.
+- **Session-dependent publication.** A capture is published only while TradeAxis is open in the owner's signed-in browser. Until then it
+  waits in Pending publication (at most 30 MB, 200 captures and 30 days per workspace), after which it expires.
+- **Connector 1.1.0** built from the release source: 21,696,568 bytes, sha256
+  `32591176992e4144d4101647a4762559a3626e6c621c34520dc9075e27517b5c`, unsigned; 40/40 connector tests, capture EA compiled 0 errors.
+- **Pending, not claimed:**
+  - real automatic screenshot acceptance and measurements (needs a broker-approved account);
+  - real multi-terminal acceptance (needs a second account);
+  - installer signing and automatic updates, before public release;
+  - storage quotas and capacity testing, in P2K.
+
 ## Exact next task
 
-Owner review of the P2J-R1 final corrections and fresh approval of migration `98e1efbd…32c5`; a broker-approved demo account for real capture
-measurement (optional); then apply (fresh backup first), merge, rebuild the installer and
-:3000, and run the owner verification. P2J, P2J-R and P2J-R1 stay "ready for owner verification" until owner acceptance. P2K is not started.
+Owner verification of P2J-R1 on the existing ACG Free Trial account (no capture EA there), then a closeout PR. P2J, P2J-R and P2J-R1 stay
+"ready for owner verification" until owner acceptance. P2K is not started and needs separate owner approval.

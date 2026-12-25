@@ -75,7 +75,8 @@ TradeAxis launches as a **public multi-user application on Vercel**.
 ## Automatic screenshots (P2J-R1, for P2K/P2L)
 
 Before public use: per-workspace screenshot quota and usage display, a measured per-image size (projections in
-`automatic-screenshots.md`), a held-capture size check against the database plan, and the EA distributed inside the signed installer.
+`automatic-screenshots.md`), a held-capture size check against the database plan, a Storage capacity test at the expected number of trades,
+and the EA distributed inside the signed installer.
 
 ## Desktop connector distribution (P2J-R, for P2K/P2L)
 

@@ -350,7 +350,7 @@ deal, revoked device and consent, paused, replay, checksum and content mismatch,
 
 Residual risks: a compromised PC with a valid device token can upload a real-looking but altered PNG for a real deal of its own
 account (the server cannot prove pixels came from MT5); held bytes sit in the database (not Storage) for up to 30 days and count
-against database size; capture happens on the user's own PC and shows whatever the chart shows (indicators, objects); some brokers
+against database size (capacity test in P2K); publication waits for the owner's session; capture happens on the user's own PC and shows whatever the chart shows (indicators, objects); some brokers
 or prop firms restrict EAs, which the consent card states. Not verified yet with a real MT5 capture.
 
 P2J-R1 final corrections (2026-12-25):
@@ -361,6 +361,9 @@ P2J-R1 final corrections (2026-12-25):
 - **Durable expiry.** Overdue bytes are dropped on every accepted connector message.
 - **Authorization re-checked before and after the Storage write.** If consent, the side switch, eligibility or the device was revoked
   during the write, the capture is withdrawn and the file unlinked and purged.
+- **Unreadable until published (release verification, 2026-12-25).** The written file is `ready` before the second check. Journal reads and
+  read addresses therefore show an automatic screenshot only when its capture is `published` (`onlyPublished` in `files.ts`; fails closed).
+  An interrupted publication gets the same authorization check before it is finished.
 - **Device revocation.** Revoke and Disconnect withdraw the device's held captures.
 - **No silent burst loss.** Overflow and late captures are recorded as `unavailable` (`queue_full`, `busy`).
 
