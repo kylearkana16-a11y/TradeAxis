@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import type { TraderProfile } from "@/lib/domain/types";
 import { reconcileFilesAction } from "@/server/actions/files";
@@ -11,6 +11,8 @@ import { AccountsUnavailable } from "./accounts-unavailable";
 import { ConversionNotice } from "./conversion-notice";
 import { LiveStream } from "./live-stream";
 import { PageSkeleton } from "./page-skeleton";
+import { Toaster } from "@/components/ui/toaster";
+import { useFadeOn } from "@/components/ui/motion";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
 
@@ -20,10 +22,12 @@ const DETAIL_ROUTES = ["/accounts/any", "/strategies/any", "/journal/any", "/cal
 /** The page, or the skeleton of the page being opened. The old page is out of sight and out of reach until then. */
 function Main({ children }: { children: ReactNode }) {
   const pending = usePendingHref();
+  // The page that opened fades in once; it is already complete and usable while it does.
+  const page = useFadeOn<HTMLDivElement>(usePathname());
   return (
     <main className="main" aria-busy={pending !== null || undefined}>
       {pending !== null && <PageSkeleton href={pending} />}
-      <div inert={pending !== null}>
+      <div ref={page} inert={pending !== null}>
         <AccountsUnavailable />
         <ConversionNotice />
         {children}
@@ -76,6 +80,7 @@ export function AppShell({ personal, children }: { personal?: PersonalStart; chi
         <Topbar />
         <Main>{children}</Main>
       </div>
+      <Toaster />
     </NavigationProvider>
   );
 }

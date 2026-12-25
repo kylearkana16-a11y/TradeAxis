@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 import { useNavigate } from "@/state/navigation";
+import { Spinner } from "./motion";
 
 /** shadcn/ui Button. The `btn` class keeps the sidebar, menu and viewer rules that place buttons. */
 export const buttonVariants = cva(
@@ -31,8 +32,14 @@ export const buttonVariants = cva(
 
 type Variants = VariantProps<typeof buttonVariants>;
 
-export function Button({ variant, size, className, type = "button", ...props }: ComponentProps<"button"> & Variants) {
-  return <button data-slot="button" type={type} className={cn(buttonVariants({ variant, size }), className)} {...props} />;
+/** `busy` marks an operation under way: a ring, no second press, and the button's own words for screen readers. */
+export function Button({ variant, size, className, type = "button", busy, disabled, children, ...props }: ComponentProps<"button"> & Variants & { busy?: boolean }) {
+  return (
+    <button data-slot="button" type={type} className={cn(buttonVariants({ variant, size }), className)} disabled={disabled || busy} aria-busy={busy || undefined} {...props}>
+      {busy && <Spinner />}
+      {children}
+    </button>
+  );
 }
 
 export function ButtonLink({ variant, size, className, ...props }: ComponentProps<typeof Link> & { href: string } & Variants) {

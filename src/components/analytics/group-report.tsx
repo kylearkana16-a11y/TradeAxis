@@ -1,5 +1,6 @@
 "use client";
 
+import { SideBadge } from "@/components/common/side-badge";
 import { useState, type ReactNode } from "react";
 import { CategoryBarChart } from "@/components/charts/category-bar-chart";
 import { DataTable, type Column } from "@/components/common/data-table";
@@ -35,7 +36,7 @@ const statColumns: Column<GroupStats>[] = [
 
 /** Full statistics of each group, one row per group. */
 export function GroupTable({ group, rows }: { group: string; rows: readonly GroupStats[] }) {
-  const columns = [{ header: group, cell: (r: GroupStats) => <strong className="whitespace-nowrap">{r.name}</strong> }, ...statColumns];
+  const columns = [{ header: group, cell: (r: GroupStats) => (group === "Side" ? <SideBadge side={r.name} /> : <strong className="whitespace-nowrap">{r.name}</strong>) }, ...statColumns];
   return <DataTable columns={columns} rows={rows} rowKey={(r) => r.id} empty="No matching trades." />;
 }
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { SideBadge } from "@/components/common/side-badge";
+import { SuccessCheck } from "@/components/ui/motion";
 import { Label, Textarea } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Glyph } from "@/components/ui/glyph";
@@ -271,6 +273,7 @@ function EditJournal({ trade, account, onDirty }: { trade: Trade; account: Accou
             <RiskAnnotationFields draft={form} disabled={saving} currency={trade.currency} mt5Risk={trade.riskSource === "mt5" ? trade.initialRisk : null} onChange={(risk) => set(risk)} />
             <div className="journal-actions">
               <span role={message.error ? "alert" : "status"} className={message.error ? "text-xs text-negative" : "text-xs text-muted-foreground"}>
+                {!message.error && message.text === "Journal saved." && !dirty && <SuccessCheck size={16} />}
                 {message.text || (dirty ? "Unsaved changes." : `${journalKind(trade)} trade · execution values are protected`)}
               </span>
               <div className="strat-actions">
@@ -284,7 +287,7 @@ function EditJournal({ trade, account, onDirty }: { trade: Trade; account: Accou
                 >
                   Cancel
                 </Button>
-                <Button type="submit" variant="primary" disabled={saving}>
+                <Button type="submit" variant="primary" busy={saving}>
                   {saving ? "Saving…" : "Save journal"}
                 </Button>
               </div>
@@ -344,7 +347,7 @@ function TradeInformation({ trade, account }: { trade: Trade; account: Account }
       <StatLine label="Trade ID" value={trade.id} />
       <StatLine label="Broker ticket" value={trade.ticket ?? "Not supplied"} />
       <StatLine label="Instrument" value={trade.symbol} />
-      <StatLine label="Direction" value={trade.direction} />
+      <StatLine label="Direction" value={<SideBadge side={trade.direction} />} />
       <StatLine label="Position volume" value={trade.lots === undefined ? "Not supplied" : `${formatNumber(trade.lots)} lots`} />
       <StatLine
         label="Open / close time"

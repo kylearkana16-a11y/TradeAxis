@@ -224,7 +224,7 @@ export function ConnectionForm({ onSaved, onCancel }: { onSaved: (message: strin
             transmits credentials.
           </div>
           <div className="full financial-actions">
-            <Button variant="primary" type="submit" disabled={saving}>
+            <Button variant="primary" type="submit" busy={saving}>
               {saving ? "Saving account…" : "Save account and financial records"}
             </Button>
             <Button onClick={onCancel}>Cancel</Button>

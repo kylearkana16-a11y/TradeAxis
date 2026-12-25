@@ -1,0 +1,355 @@
+/* P2J-R2: one motion system for the whole app. Durations live here; every rule below is off for readers who prefer reduced motion.
+   Only opacity, transform and colours move, so no animation ever changes the layout or delays an operation. */
+:root {
+  --t-press: 100ms;
+  --t-hover: 150ms;
+  --t-drop: 170ms;
+  --t-modal: 220ms;
+  --t-page: 200ms;
+  --t-chart: 400ms;
+  --t-success: 560ms;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  interpolate-size: allow-keywords;
+}
+
+/* Trading direction and result colours: BUY green, SELL red, whatever the result is. An icon and the word carry it too. */
+.side-badge.buy {
+  color: var(--positive);
+  background: var(--greenBg);
+}
+.side-badge.sell {
+  color: var(--negative);
+  background: var(--redBg);
+}
+.side-badge {
+  min-width: 34px;
+  justify-content: center;
+}
+
+/* Progress: a ring while something runs, a bar with a real share or an indeterminate one, and a check once it is confirmed. */
+.spinner {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  flex: none;
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+}
+.btn[aria-busy=true] {
+  cursor: progress;
+}
+.progress {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--subtle);
+}
+.progress > span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+  transform-origin: left;
+}
+.progress[data-done=true] > span {
+  background: var(--positive);
+}
+.progress:not([aria-valuenow]) > span {
+  width: 35%;
+}
+.success-check {
+  flex: none;
+  color: var(--positive);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.success-check circle {
+  fill: var(--greenBg);
+}
+
+/* Toasts: short confirmations above the page. They never take focus and leave by themselves. */
+.toasts {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 90;
+  display: grid;
+  gap: 8px;
+  width: min(360px, calc(100vw - 32px));
+  pointer-events: none;
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  box-shadow: var(--menuShadow);
+  pointer-events: auto;
+}
+.toast > span {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.toast-icon.error {
+  color: var(--negative);
+}
+.toast-icon.info {
+  color: var(--muted);
+}
+
+/* Pagination under a table. */
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.pager-range {
+  font-variant-numeric: tabular-nums;
+}
+.pager-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.pager-page {
+  min-width: 32px;
+  font-variant-numeric: tabular-nums;
+}
+.pager-page[aria-current=page] {
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--primary-text);
+}
+.pager-gap {
+  min-width: 20px;
+  text-align: center;
+}
+
+/* A table that is wider than its frame shows a soft edge on the side that hides more. */
+.scroll-hint {
+  position: relative;
+}
+.scroll-hint::before,
+.scroll-hint::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  z-index: 2;
+  width: 24px;
+  opacity: 0;
+  pointer-events: none;
+}
+.scroll-hint::before {
+  left: 1px;
+  background: linear-gradient(to right, color-mix(in srgb, var(--text) 14%, transparent), transparent);
+  border-radius: 8px 0 0 8px;
+}
+.scroll-hint::after {
+  right: 1px;
+  background: linear-gradient(to left, color-mix(in srgb, var(--text) 14%, transparent), transparent);
+  border-radius: 0 8px 8px 0;
+}
+.scroll-hint[data-left=true]::before,
+.scroll-hint[data-right=true]::after {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .btn,
+  [data-slot=toggle],
+  [data-slot=toggle-group-item],
+  .nav a,
+  .strategy-check {
+    transition: background-color var(--t-hover), border-color var(--t-hover), color var(--t-hover), box-shadow var(--t-hover), opacity var(--t-hover), scale var(--t-press) var(--ease);
+  }
+  .btn:active:not(:disabled),
+  [data-slot=toggle]:active:not(:disabled) {
+    scale: .975;
+  }
+  [data-slot=card],
+  .metric,
+  .live-figure {
+    transition: border-color var(--t-hover);
+  }
+  [data-slot=card]:hover,
+  .metric:hover {
+    border-color: color-mix(in srgb, var(--line) 72%, var(--muted));
+  }
+  [data-slot=input],
+  [data-slot=native-select],
+  input,
+  select,
+  textarea {
+    transition: border-color var(--t-hover), box-shadow var(--t-hover);
+  }
+
+  /* Menus and tooltips. Radix keeps a closing element until its animation ends. */
+  [data-slot=dropdown-menu-content][data-state=open] {
+    animation: pop-in var(--t-drop) var(--ease);
+  }
+  [data-slot=dropdown-menu-content][data-state=closed] {
+    animation: fade-out 150ms ease-in;
+  }
+  [data-slot=tooltip-content] {
+    animation: fade-in 130ms ease-out;
+  }
+  [data-slot=tooltip-content][data-state=closed] {
+    animation: fade-out 90ms ease-in;
+  }
+
+  /* Dialogs and drawers. */
+  .overlay.open[data-state=open],
+  [data-slot=alert-dialog-overlay][data-state=open],
+  .modal-overlay[data-state=open],
+  .photo-view[data-state=open] {
+    animation: fade-in var(--t-modal) ease-out;
+  }
+  .overlay.open[data-state=closed],
+  [data-slot=alert-dialog-overlay][data-state=closed],
+  .modal-overlay[data-state=closed],
+  .photo-view[data-state=closed] {
+    animation: fade-out 200ms ease-in;
+  }
+  .drawer[data-state=open] {
+    animation: drawer-in var(--t-modal) var(--ease);
+  }
+  .drawer[data-state=closed] {
+    animation: drawer-out 200ms ease-in;
+  }
+  [data-slot=alert-dialog-content][data-state=open],
+  .modal[data-state=open] {
+    animation: modal-in var(--t-modal) var(--ease);
+  }
+  [data-slot=alert-dialog-content][data-state=closed],
+  .modal[data-state=closed] {
+    animation: fade-out 200ms ease-in;
+  }
+
+  /* Accordions: details elements open to their real height where the browser can do it. */
+  @supports selector(details::details-content) {
+    details::details-content {
+      block-size: 0;
+      overflow-y: clip;
+      transition: block-size 200ms var(--ease), content-visibility 200ms allow-discrete;
+    }
+    details[open]::details-content {
+      block-size: auto;
+    }
+  }
+
+  /* First appearance of messages, skeletons and charts. */
+  .notice,
+  .main > [data-slot=page-skeleton] {
+    animation: fade-in 180ms ease-out;
+  }
+  [data-slot=chart] .recharts-surface {
+    animation: chart-in var(--t-chart) var(--ease);
+  }
+  .toast {
+    animation: toast-in 200ms var(--ease);
+  }
+  .toast[data-leaving=true] {
+    animation: fade-out 180ms ease-in forwards;
+  }
+
+  input.toggle-switch,
+  input.toggle-switch::before {
+    transition: translate var(--t-hover) var(--ease), background-color var(--t-hover), border-color var(--t-hover);
+  }
+
+  .spinner {
+    animation: spin .8s linear infinite;
+  }
+  .progress > span {
+    transition: transform 300ms var(--ease), background-color var(--t-hover);
+  }
+  .progress:not([aria-valuenow]) > span {
+    animation: progress-slide 1.2s ease-in-out infinite;
+  }
+  .success-check circle {
+    stroke-dasharray: 1;
+    animation: draw 320ms ease-out both;
+  }
+  .success-check path {
+    stroke-dasharray: 1;
+    animation: draw 240ms 320ms ease-out both;
+  }
+  .scroll-hint::before,
+  .scroll-hint::after {
+    transition: opacity 200ms;
+  }
+
+  /* Only while the owner switches the theme (state/ui-store.ts), never on load. */
+  html.theme-fade,
+  html.theme-fade body,
+  html.theme-fade :is(aside, .topbar, .shell, [data-slot=card], .metric, .btn, .panel, input, select, textarea, th, td, .badge) {
+    transition: background-color 200ms, border-color 200ms, color 200ms !important;
+  }
+}
+
+/* Reduced motion: progress is still visible, without movement. */
+@media (prefers-reduced-motion: reduce) {
+  .progress:not([aria-valuenow]) > span {
+    width: 100%;
+    opacity: .45;
+  }
+  .spinner {
+    border-top-color: currentColor;
+    border-right-color: currentColor;
+  }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+@keyframes fade-out {
+  to { opacity: 0; }
+}
+@keyframes pop-in {
+  from { opacity: 0; translate: 0 -4px; }
+}
+@keyframes modal-in {
+  from { opacity: 0; scale: .98; }
+}
+@keyframes drawer-in {
+  from { opacity: 0; translate: 24px 0; }
+}
+@keyframes drawer-out {
+  to { opacity: 0; translate: 24px 0; }
+}
+@keyframes toast-in {
+  from { opacity: 0; translate: 0 8px; }
+}
+@keyframes chart-in {
+  from { opacity: 0; clip-path: inset(0 100% 0 0); }
+  to { opacity: 1; clip-path: inset(0); }
+}
+@keyframes spin {
+  to { rotate: 360deg; }
+}
+@keyframes progress-slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(290%); }
+}
+@keyframes draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}

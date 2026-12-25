@@ -87,7 +87,7 @@ export function ConfirmPhraseForm({ phrase, action, onConfirm, disabled, warning
         <AlertDialogCancel asChild>
           <Button>Cancel</Button>
         </AlertDialogCancel>
-        <Button variant="destructive" type="submit" disabled={!matches || disabled || working}>
+        <Button variant="destructive" type="submit" busy={working} disabled={!matches || disabled}>
           {working ? busy : action}
         </Button>
       </div>

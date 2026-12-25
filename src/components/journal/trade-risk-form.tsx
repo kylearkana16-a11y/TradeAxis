@@ -130,7 +130,7 @@ export function NetCorrectionForm({ trade }: { trade: Trade }) {
           <span role={message.error ? "alert" : "status"} className={message.error ? "text-xs text-negative" : "text-xs text-muted-foreground"}>
             {message.text}
           </span>
-          <Button variant="primary" size="small" type="submit" className="ml-auto" disabled={saving}>
+          <Button variant="primary" size="small" type="submit" className="ml-auto" busy={saving}>
             {saving ? "Saving…" : "Save correction"}
           </Button>
         </div>

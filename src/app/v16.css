@@ -728,18 +728,6 @@ body[data-scroll-locked] .auto-scrollbar:not([data-in-dialog=true]) {
 .live-table tbody tr:last-child td {
   border-bottom: 0;
 }
-.live-side {
-  min-width: 34px;
-  justify-content: center;
-}
-.live-side.buy {
-  color: #1d4ed8;
-  background: #dbeafe;
-}
-[data-theme=dark] .live-side.buy {
-  color: #93c5fd;
-  background: rgb(59 130 246 / 0.16);
-}
 .live-empty {
   display: grid;
   place-items: center;
@@ -765,15 +753,10 @@ body[data-scroll-locked] .auto-scrollbar:not([data-in-dialog=true]) {
     max-height: 360px;
   }
 }
-/* P2J-R1-FIX: Connect MetaTrader 5 panel, one inset for everything in it. Its head must win over the card header's utilities. */
-.connect-panel > .panel-head {
-  flex-wrap: nowrap !important;
-  align-items: flex-start !important;
-}
+/* Connect MetaTrader 5: the content of the guided window (.modal holds the inset). */
 .mt5-connect {
   display: grid;
   gap: 16px;
-  padding: 4px 20px 20px;
 }
 .mt5-connect > * {
   min-width: 0;
@@ -803,9 +786,10 @@ body[data-scroll-locked] .auto-scrollbar:not([data-in-dialog=true]) {
 }
 .mt5-steps li {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 14px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 9px 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--canvas);
@@ -819,11 +803,6 @@ body[data-scroll-locked] .auto-scrollbar:not([data-in-dialog=true]) {
   font-size: 13px;
   font-weight: 600;
   color: var(--text);
-}
-.mt5-step-text {
-  display: block;
-  margin-top: 2px;
-  font-size: 12px;
 }
 .mt5-step-mark {
   display: grid;
@@ -1034,16 +1013,6 @@ body[data-scroll-locked] .auto-scrollbar:not([data-in-dialog=true]) {
   }
 }
 @media (max-width: 850px) {
-  .mt5-connect {
-    padding: 2px 14px 16px;
-  }
-  .mt5-steps {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-  }
-  .mt5-steps li {
-    padding: 12px;
-  }
   .mt5-more-body {
     padding-left: 0;
   }
@@ -1063,6 +1032,474 @@ body[data-scroll-locked] .auto-scrollbar:not([data-in-dialog=true]) {
     flex: 1 1 150px;
   }
 }
+/* P2J-R2: a guided window. A tall one scrolls with its overlay, so every action stays reachable on a phone. */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  padding: 24px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: rgb(0 0 0 / .5);
+}
+.modal {
+  width: min(680px, 100%);
+  min-width: 0;
+  margin: auto;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--menuShadow);
+  outline: none;
+}
+.modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.modal-head h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+.modal-head p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.mt5-stage-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  outline: none;
+}
+.connect-list {
+  display: grid;
+  max-height: 340px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.connect-all,
+.connect-row > label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.connect-all .muted {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.connect-row {
+  border-top: 1px solid var(--line);
+}
+.connect-row.on {
+  background: var(--canvas);
+}
+.connect-row > p,
+.connect-zone {
+  margin: 0;
+  padding: 0 14px 12px 44px;
+}
+.connect-zone label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.connect-row-text {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+}
+.connect-row-text .conn-detail,
+.mt5-connect > .conn-detail {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.connect-row-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  overflow-wrap: anywhere;
+}
+.connect-code {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 20px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--canvas);
+  text-align: center;
+}
+.connect-code > code {
+  font-size: clamp(19px, 6vw, 30px);
+  font-weight: 600;
+  letter-spacing: .06em;
+  font-variant-numeric: tabular-nums;
+  user-select: all;
+}
+.connect-code p {
+  margin: 0;
+}
+.connect-code .financial-actions {
+  justify-content: center;
+}
+.connect-wait {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.connect-success {
+  display: grid;
+  place-items: center;
+}
+.connect-timeline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+.connect-timeline li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.connect-timeline li[data-status=active] {
+  color: var(--text);
+  font-weight: 500;
+}
+.connect-dot {
+  width: 8px;
+  height: 8px;
+  margin: 0 4px;
+  border: 1px solid var(--muted);
+  border-radius: 50%;
+}
+.connect-progress {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.connect-progress li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.connect-spinner {
+  font-size: 20px;
+  color: var(--muted);
+}
+.connect-phase {
+  flex: none;
+  max-width: 40%;
+  font-size: 12px;
+  text-align: right;
+  color: var(--muted);
+}
+.mt5-install {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 600px) {
+  .modal {
+    padding: 14px;
+  }
+  .mt5-steps {
+    gap: 6px;
+  }
+  .mt5-steps li {
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 4px;
+    text-align: center;
+  }
+  .mt5-steps b {
+    font-size: 12px;
+  }
+}
+
+/* P2J-R2: the compact live section on Overview. Its table drops columns by the width of its own frame; a row's button shows them. */
+.live-overview-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.live-overview-tools > :has(select),
+.live-overview-tools > select {
+  max-width: min(260px, 100%);
+}
+.live-empty-text {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 14px;
+  text-align: center;
+}
+.live-value {
+  margin: 0 -4px;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+.live-overview .live-panel {
+  container-type: inline-size;
+}
+.live-overview .live-table {
+  max-height: none;
+}
+.row-more,
+.row-details {
+  display: none;
+}
+.row-more button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.row-more button:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.row-more svg {
+  width: 16px;
+  height: 16px;
+}
+.row-more button[aria-expanded=true] svg {
+  rotate: 180deg;
+}
+.row-details dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px 14px;
+  margin: 0;
+  padding: 8px 0;
+}
+.row-details dt {
+  font-size: 11px;
+  color: var(--muted);
+}
+.row-details dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+@container (max-width: 760px) {
+  .live-table.compact .col-2 {
+    display: none;
+  }
+  .live-table.compact .row-more {
+    display: table-cell;
+    width: 40px;
+    padding: 0 4px;
+  }
+  .live-table.compact .row-details {
+    display: table-row;
+  }
+}
+@container (max-width: 520px) {
+  .live-table.compact .col-3 {
+    display: none;
+  }
+  .live-table.compact :is(th, td) {
+    padding-inline: 8px;
+  }
+  .live-table.compact :is(td, th).num {
+    min-width: 0;
+  }
+}
+/* P2J-R2: a list of settings with one switch each, and the automatic screenshots card built on it. */
+.switch-list {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 52px;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+.switch-row + .switch-row {
+  border-top: 1px solid var(--line);
+}
+.switch-row[data-disabled] {
+  cursor: default;
+}
+.switch-row[data-disabled] > span {
+  opacity: .6;
+}
+.switch-row b {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+}
+.switch-row small {
+  font-size: 12px;
+  color: var(--muted);
+}
+input.toggle-switch {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  appearance: none;
+  border: 1px solid var(--muted);
+  border-radius: 999px;
+  background: var(--subtle);
+  cursor: pointer;
+}
+input.toggle-switch::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+input.toggle-switch:checked {
+  border-color: var(--positive);
+  background: var(--positive);
+}
+input.toggle-switch:checked::before {
+  translate: 16px 0;
+  background: var(--surface);
+}
+input.toggle-switch:disabled {
+  opacity: .5;
+  cursor: default;
+}
+input.toggle-switch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.capture-card {
+  display: grid;
+  gap: 14px;
+}
+.capture-card > * {
+  min-width: 0;
+  margin: 0 !important;
+}
+.capture-card .notice {
+  margin: 0;
+}
+.capture-card [role=status]:empty {
+  display: none;
+}
+.capture-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.capture-head h2 {
+  margin: 0;
+}
+.capture-card dl {
+  display: grid;
+  gap: 8px;
+}
+.capture-facts {
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+.capture-card dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.capture-card dd {
+  margin: 3px 0 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.capture-counts {
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+}
+.capture-counts > div {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--canvas);
+}
+.capture-counts dd {
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.capture-counts [data-stage=failed][data-some] dd {
+  color: var(--negative);
+}
+.capture-consent {
+  font-size: 12px;
+  color: var(--muted);
+}
+.capture-consent :is(strong, b) {
+  color: var(--text);
+}
+.capture-consent ul {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 14px;
+  padding-left: 18px;
+}
+.capture-consent p {
+  margin: 0;
+}
+.capture-card .mt5-more {
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--line);
+}
+.notice-result,
+.upload-phase {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.upload-phase {
+  flex: none;
+  gap: 5px;
+}
+
 /* The connector's authorization page: nothing touches the card's edge. */
 .authorize-card > :not([data-slot=card-header], .connection-card) {
   margin-inline: 20px;

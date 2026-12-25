@@ -347,7 +347,7 @@ export function FinancialRecordForm({ record: shown, template: suggested, accoun
             </>
           )}
           <div className="full financial-actions">
-            <Button variant="primary" type="submit" disabled={saving || noAccount}>
+            <Button variant="primary" type="submit" busy={saving} disabled={noAccount}>
               {PERSONAL && saving ? "Saving…" : "Save financial record"}
             </Button>
             <Button onClick={onCancel}>Cancel</Button>

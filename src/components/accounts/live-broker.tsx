@@ -1,49 +1,23 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Notice, PanelHead, Tabs } from "@/components/common/primitives";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { LiveValue, useFadeOn } from "@/components/ui/motion";
 import { Skeleton } from "@/components/ui/skeleton";
-import { StatusBadge, type BadgeTone } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/badge";
 import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
-import { fixed, priceDigits, sumDecimals, syncSecond, volume } from "@/lib/connector/live-format";
-import { QUIET_AFTER_MS, STALE_AFTER_MS, type LivePicture } from "@/lib/connector/live";
-import { syncTime, type SyncState } from "@/lib/connector/state";
+import { fixed, sumDecimals, syncSecond } from "@/lib/connector/live-format";
+import { QUIET_AFTER_MS } from "@/lib/connector/live";
+import { syncTime } from "@/lib/connector/state";
 import type { Account } from "@/lib/domain/types";
-import { formatIn, toneOf } from "@/lib/format";
-import { cn } from "@/lib/utils";
 import type { LiveAccount } from "@/server/dal/connector";
-import { liveAccountAction, resolveCandidateAction } from "@/server/actions/connector";
-import { useCaptureVersion, useLive, useSync } from "@/state/live-store";
+import { resolveCandidateAction } from "@/server/actions/connector";
+import { Empty, money, Num, NumHead, OrdersTable, PositionsTable, STATE_TONE, useLiveView } from "./live-tables";
 import { refreshFromServer } from "./mt5-connect";
 
-const money = (value: string | null, currency: string, signed = false) => (value === null ? "N/A" : formatIn(Number(value), currency, signed));
 const label = (type: string) => type.charAt(0).toUpperCase() + type.slice(1).replace(/_/g, " ");
-
-const STATE_TONE: Record<SyncState, BadgeTone> = {
-  connected: "received",
-  synchronizing: "info",
-  connecting: "info",
-  paused: "neutral",
-  stale: "pending",
-  offline: "pending",
-  failed: "breached",
-  disconnected: "neutral",
-  not_connected: "neutral",
-};
-
-/** The saved picture with everything a newer live message carried; its figures, positions and orders belong to that one message. */
-function withPicture(saved: LiveAccount, picture: LivePicture | undefined): LiveAccount {
-  // A synchronization saved between two live messages is no reason to step back; without a stream the newer of the two counts.
-  const behind = picture && saved.observedAt !== null ? Date.parse(saved.observedAt) - Date.parse(picture.receivedAt) : 0;
-  if (!picture || behind > (picture.streaming ? STALE_AFTER_MS : 0)) return saved;
-  const at = picture.receivedAt;
-  return {
-    ...saved, positions: picture.positions, orders: picture.orders, observedAt: at, live: { observedAt: at, positionsAt: at, ...picture.figures },
-    digits: { ...saved.digits, ...picture.digits },
-  };
-}
 
 type Section = "positions" | "orders" | "balance";
 
@@ -60,34 +34,17 @@ type Section = "positions" | "orders" | "balance";
  * the same message and say so; otherwise each keeps its own time. Figures are shown exactly as MT5 reported them, never recomputed.
  *
  * P2J-R1-R: the saved picture loaded here is replaced by every newer live message (LiveStream, within a second or two of MT5), figures,
- * positions and orders together. Only this section and the account figures re-render; the tab, the scroll position and the charts stay.
+ * positions and orders together. Only this section and the account figures re-render; the tab, the page, the scroll position and the charts stay.
+ *
+ * P2J-R2: the tables and the picture are shared with the compact section on Overview (live-tables.tsx).
  */
 export function LiveBroker({ account }: { account: Account }) {
-  const [saved, setSaved] = useState<LiveAccount | null>(null);
-  const [error, setError] = useState("");
   const [section, setSection] = useState<Section>("positions");
-  const sync = useSync(account);
-  const picture = useLive(account.id)?.picture;
-  const captures = useCaptureVersion();
-  const synced = account.connection?.sync?.lastSuccessAt;
+  const panel = useFadeOn<HTMLDivElement>(section);
+  const { sync, live, picture, error } = useLiveView(account);
   const currency = account.currency ?? "USD";
 
-  useEffect(() => {
-    let cancelled = false;
-    void liveAccountAction(account.id).then((result) => {
-      if (cancelled) return;
-      if (result.ok) {
-        setSaved(result.data);
-        setError("");
-      } else setError(result.error);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [account.id, synced, captures]);
-
   if (!sync) return null;
-  const live = saved && withPicture(saved, picture);
   const at = live?.observedAt ?? sync.lastSuccessAt;
   const head = (
     <PanelHead title="Live MT5 data" description={at ? `Last synchronized ${syncSecond(at)}` : "Nothing synchronized yet"}>
@@ -123,11 +80,6 @@ export function LiveBroker({ account }: { account: Account }) {
 
   const snap = live.live ?? live.snapshot;
   const quiet = sync.current && picture !== undefined && live.positions.length > 0 && Date.parse(picture.receivedAt) - Date.parse(picture.changedAt) > QUIET_AFTER_MS;
-  const digits = priceDigits([
-    ...live.positions.map((p) => ({ symbol: p.symbol, prices: [p.openPrice, p.currentPrice, p.stopLoss, p.takeProfit] })),
-    ...live.orders.map((o) => ({ symbol: o.symbol, prices: [o.price, o.stopLoss, o.takeProfit] })),
-  ], live.digits);
-  const price = (symbol: string, value: string | null) => (value === null ? <span className="muted">—</span> : fixed(value, digits.get(symbol) ?? 2));
   const counts: Record<Section, number> = { positions: live.positions.length, orders: live.orders.length, balance: live.balanceHistory.length };
   const tabs = [
     ["positions", `Open positions (${counts.positions})`],
@@ -158,9 +110,9 @@ export function LiveBroker({ account }: { account: Account }) {
         ))}
 
         <div className="live-metrics" role="group" aria-label="Margin">
-          <LiveFigure label="Used margin" value={money(snap?.margin ?? null, currency)} />
-          <LiveFigure label="Free margin" value={money(snap?.freeMargin ?? null, currency)} />
-          <LiveFigure label="Margin level" value={snap?.marginLevel == null ? "N/A" : `${fixed(snap.marginLevel, 2)}%`} />
+          <LiveFigure label="Used margin" raw={snap?.margin} value={money(snap?.margin ?? null, currency)} />
+          <LiveFigure label="Free margin" raw={snap?.freeMargin} value={money(snap?.freeMargin ?? null, currency)} />
+          <LiveFigure label="Margin level" raw={snap?.marginLevel} value={snap?.marginLevel == null ? "N/A" : `${fixed(snap.marginLevel, 2)}%`} />
           <LiveFigure label="Credit" value={money(snap?.credit ?? null, currency)} />
         </div>
         <p className="live-caption">
@@ -169,9 +121,9 @@ export function LiveBroker({ account }: { account: Account }) {
         </p>
 
         <Tabs label="Live MT5 data" items={tabs} value={section} onChange={setSection} className="live-tabs" />
-        <div role="region" aria-label={tabs.find(([id]) => id === section)![1]} className="live-panel">
-          {section === "positions" && <Positions live={live} currency={currency} price={price} />}
-          {section === "orders" && <Orders live={live} price={price} />}
+        <div ref={panel} role="region" aria-label={tabs.find(([id]) => id === section)![1]} className="live-panel">
+          {section === "positions" && <><PositionsTable live={live} currency={currency} accountId={account.id} pageSize={10} sizes={[5, 10, 20]} /><PositionsCaption live={live} currency={currency} /></>}
+          {section === "orders" && <OrdersTable live={live} accountId={account.id} pageSize={10} sizes={[5, 10, 20]} />}
           {section === "balance" && <BalanceOperations live={live} currency={currency} />}
         </div>
       </div>
@@ -179,110 +131,38 @@ export function LiveBroker({ account }: { account: Account }) {
   );
 }
 
-function LiveFigure({ label, value }: { label: string; value: string }) {
+function LiveFigure({ label, value, raw }: { label: string; value: string; raw?: string | null }) {
   return (
     <div className="live-figure" role="group" aria-label={`${label}: ${value}`}>
       <div className="live-figure-label">{label}</div>
-      <div className="live-figure-value">{value}</div>
+      <div className="live-figure-value"><LiveValue value={raw}>{value}</LiveValue></div>
     </div>
   );
 }
 
-const Empty = ({ children }: { children: ReactNode }) => <p className="live-empty">{children}</p>;
-const Num = ({ className, ...props }: React.ComponentProps<typeof TableCell>) => <TableCell className={cn("num", className)} {...props} />;
-const NumHead = ({ className, ...props }: React.ComponentProps<typeof TableHead>) => <TableHead className={cn("num", className)} {...props} />;
-
-function Side({ side }: { side: string }) {
-  const buy = side.toLowerCase().startsWith("buy");
-  return <StatusBadge tone={buy ? "info" : "pending"} className={cn("live-side", buy && "buy")}>{label(side)}</StatusBadge>;
-}
-
-function Positions({ live, currency, price }: { live: LiveAccount; currency: string; price: (symbol: string, v: string | null) => ReactNode }) {
-  if (!live.positions.length) return <Empty>No open positions.</Empty>;
+function PositionsCaption({ live, currency }: { live: LiveAccount; currency: string }) {
+  if (!live.positions.length) return null;
   const reported = live.positions.map((p) => p.profit).filter((v): v is string => v !== null);
   const missing = live.positions.length - reported.length;
   const total = sumDecimals(reported, 2);
-  const lots = sumDecimals(live.positions.map((p) => p.volume), 8);
   const snap = live.live ?? live.snapshot;
   const positionsAt = live.live?.positionsAt ?? live.observedAt;
   const sameMoment = snap?.observedAt === positionsAt;
   return (
-    <>
-      <Table className="live-table">
-        <thead>
-          <TableRow>
-            <TableHead>Ticket</TableHead><TableHead>Symbol</TableHead><TableHead>Side</TableHead><NumHead>Volume</NumHead><NumHead>Entry price</NumHead>
-            <NumHead>Current price</NumHead><NumHead>Stop loss</NumHead><NumHead>Take profit</NumHead><NumHead>Floating P&L</NumHead>
-          </TableRow>
-        </thead>
-        <tbody>
-          {live.positions.map((p) => (
-            <TableRow key={p.ticket}>
-              <TableCell className="muted">{p.ticket}</TableCell>
-              <TableCell className="font-medium">{p.symbol}</TableCell>
-              <TableCell><Side side={p.direction} /></TableCell>
-              <Num>{volume(p.volume)}</Num>
-              <Num>{price(p.symbol, p.openPrice)}</Num>
-              <Num>{price(p.symbol, p.currentPrice)}</Num>
-              <Num>{price(p.symbol, p.stopLoss)}</Num>
-              <Num>{price(p.symbol, p.takeProfit)}</Num>
-              <Num className={cn("font-medium", p.profit !== null && toneOf(Number(p.profit)))}>{money(p.profit, currency, true)}</Num>
-            </TableRow>
-          ))}
-        </tbody>
-        <tfoot>
-          <TableRow>
-            <TableCell colSpan={3}>{`Total · ${live.positions.length} ${live.positions.length === 1 ? "position" : "positions"}`}</TableCell>
-            <Num>{volume(lots)}</Num>
-            <TableCell colSpan={4} />
-            <Num className={toneOf(Number(total))} data-testid="positions-total">{formatIn(Number(total), currency, true)}</Num>
-          </TableRow>
-        </tfoot>
-      </Table>
-      <p className="live-caption">
-        {`Positions as of ${syncSecond(positionsAt)}. Floating P&L is MT5's position profit in ${currency}`}
-        {missing > 0 ? `; ${missing} not reported, left out of the total.` : "."}
-        {snap?.floatingPl != null && (!sameMoment || snap.floatingPl !== total) && (
-          <span data-testid="account-floating-note">
-            {" Account floating P&L "}
-            <span className="whitespace-nowrap">{money(snap.floatingPl, currency, true)}</span>
-            {` as of ${syncSecond(snap.observedAt)}`}
-            {sameMoment
-              ? ", from the same MT5 message as these positions, as MT5 reported it for the account."
-              : snap.observedAt > (positionsAt ?? "") ? ", read in a later message than these positions." : ": reported in an earlier message, so prices may have moved since."}
-          </span>
-        )}
-      </p>
-    </>
-  );
-}
-
-function Orders({ live, price }: { live: LiveAccount; price: (symbol: string, v: string | null) => ReactNode }) {
-  if (!live.orders.length) return <Empty>No pending orders.</Empty>;
-  return (
-    <Table className="live-table">
-      <thead>
-        <TableRow>
-          <TableHead>Ticket</TableHead><TableHead>Symbol</TableHead><TableHead>Type</TableHead><NumHead>Volume</NumHead><NumHead>Price</NumHead>
-          <NumHead>Stop loss</NumHead><NumHead>Take profit</NumHead><TableHead>Placed</TableHead><TableHead>Expires</TableHead>
-        </TableRow>
-      </thead>
-      <tbody>
-        {live.orders.map((o) => (
-          <TableRow key={o.ticket}>
-            <TableCell className="muted">{o.ticket}</TableCell>
-            <TableCell className="font-medium">{o.symbol}</TableCell>
-            <TableCell><Side side={o.type} /></TableCell>
-            <Num>{volume(o.volume)}</Num>
-            <Num>{price(o.symbol, o.price)}</Num>
-            <Num>{price(o.symbol, o.stopLoss)}</Num>
-            <Num>{price(o.symbol, o.takeProfit)}</Num>
-            <TableCell>{syncTime(o.placedAt)}</TableCell>
-            <TableCell>{o.expiresAt ? syncTime(o.expiresAt) : <span className="muted">Good till cancelled</span>}</TableCell>
-          </TableRow>
-        ))}
-      </tbody>
-    </Table>
+    <p className="live-caption">
+      {`Positions as of ${syncSecond(positionsAt)}. Floating P&L is MT5's position profit in ${currency}`}
+      {missing > 0 ? `; ${missing} not reported, left out of the total.` : "."}
+      {snap?.floatingPl != null && (!sameMoment || snap.floatingPl !== total) && (
+        <span data-testid="account-floating-note">
+          {" Account floating P&L "}
+          <span className="whitespace-nowrap">{money(snap.floatingPl, currency, true)}</span>
+          {` as of ${syncSecond(snap.observedAt)}`}
+          {sameMoment
+            ? ", from the same MT5 message as these positions, as MT5 reported it for the account."
+            : snap.observedAt > (positionsAt ?? "") ? ", read in a later message than these positions." : ": reported in an earlier message, so prices may have moved since."}
+        </span>
+      )}
+    </p>
   );
 }
 

@@ -16,7 +16,7 @@ export function ResetForm() {
         <PasswordField id="password" label="New password" autoComplete="new-password" help={`At least ${MIN_PASSWORD} characters.`} />
         <PasswordField id="repeated" label="Repeat new password" autoComplete="new-password" />
         <AuthMessage error={state.error} />
-        <Button type="submit" variant="primary" className="w-full" disabled={pending} aria-busy={pending}>
+        <Button type="submit" variant="primary" className="w-full" busy={pending}>
           {pending ? "Saving…" : "Save password"}
         </Button>
       </form>

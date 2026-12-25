@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { DataImage } from "@/components/common/primitives";
+import { Spinner, SuccessCheck } from "@/components/ui/motion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { acceptOf, describeRule, MB, PURPOSE_RULES, type FilePurpose } from "@/lib/attachments";
@@ -177,7 +178,10 @@ export function FileUploader({ id, purpose, targetId, label, room, category, cer
                 <span className="truncate" title={item.file.name}>
                   {item.file.name}
                 </span>
-                <span className="muted">{`${(item.file.size / MB).toFixed(2)} MB · ${PHASE_LABEL[item.phase]}`}</span>
+                <span className="muted upload-phase">
+                  {item.phase === "ready" ? <SuccessCheck size={16} /> : item.phase !== "failed" && <Spinner />}
+                  {`${(item.file.size / MB).toFixed(2)} MB · ${PHASE_LABEL[item.phase]}`}
+                </span>
               </div>
               {item.phase === "uploading" && <progress max={1} value={item.progress} aria-label={`Uploading ${item.file.name}`} />}
               {item.error && (

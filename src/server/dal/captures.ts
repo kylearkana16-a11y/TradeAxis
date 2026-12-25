@@ -500,6 +500,11 @@ export { HOLDING };
 export function captureCounts(viewer: VerifiedClaims, accountId: string) {
   return inWorkspace(viewer, async (db, workspaceId) => {
     const eligibility = await eligibilityOf(db, workspaceId, accountId);
-    return { counts: await captureCountsOf(db, workspaceId, accountId), eligibility };
+    // An image was really taken in MT5 when its hash is on record; the last successful one is the newest that was not refused.
+    const captured = await db.tradeCapture.count({ where: { workspaceId, accountId, sha256: { not: null } } });
+    const last = await db.tradeCapture.aggregate({
+      where: { workspaceId, accountId, status: { in: ["authorized", "received", "publishing", "published"] } }, _max: { capturedAt: true },
+    });
+    return { counts: await captureCountsOf(db, workspaceId, accountId), captured, lastCapturedAt: last._max.capturedAt?.toISOString() ?? null, eligibility };
   });
 }

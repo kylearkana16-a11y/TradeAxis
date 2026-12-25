@@ -1,5 +1,6 @@
 "use client";
 
+import { SideBadge } from "@/components/common/side-badge";
 import { useEffect, useMemo, useState } from "react";
 import { DataTable, type Column } from "@/components/common/data-table";
 import { Badge, DetailPair, PageFooter, PageHeader, PanelHead, Tabs } from "@/components/common/primitives";
@@ -270,7 +271,7 @@ export function Mt5ImportView() {
     { header: "Status", cell: (p) => <Badge {...STATUS[p.status]} /> },
     { header: "Position", tone: () => "ticket-id", cell: (p) => p.position },
     { header: "Symbol", cell: (p) => p.symbol },
-    { header: "Side", cell: (p) => p.trade?.direction ?? "—" },
+    { header: "Side", cell: (p) => (p.trade ? <SideBadge side={p.trade.direction} /> : "—") },
     { header: "Closed (day)", cell: (p) => p.trade?.tradingDay ?? "—" },
     { header: "Lots", numeric: true, cell: (p) => p.trade?.lots ?? "—" },
     { header: "Entry", numeric: true, cell: (p) => p.trade?.entryPrice ?? "—" },
@@ -356,7 +357,7 @@ export function Mt5ImportView() {
   // An unidentified file cannot be previewed: the reason and its fix are shown instead.
   const previewButton = identityProblem ? null : (
     <div className="report-actions full">
-      <Button variant="primary" disabled={!canCheck} onClick={check}>
+      <Button variant="primary" busy={busy === "checking"} disabled={!canCheck} onClick={check}>
         {busy === "checking" ? "Checking…" : "Preview import"}
       </Button>
     </div>
@@ -543,7 +544,7 @@ export function Mt5ImportView() {
               {`I reviewed this preview and want to add ${plural(toImport, "trade")} to ${preview.account.label} (login ${preview.account.login})`}
             </label>
             <div className="report-actions">
-              <Button variant="primary" disabled={!confirmed || undecided > 0 || Boolean(busy)} onClick={confirm}>
+              <Button variant="primary" busy={busy === "importing"} disabled={!confirmed || undecided > 0 || Boolean(busy)} onClick={confirm}>
                 {busy === "importing" ? "Importing…" : `Import ${plural(toImport, "trade")}`}
               </Button>
               <Button disabled={busy === "importing"} onClick={reset}>

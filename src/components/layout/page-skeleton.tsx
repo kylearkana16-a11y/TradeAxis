@@ -102,7 +102,7 @@ export function PageSkeleton({ href }: { href: string }) {
   const [, section, id] = path.split("/");
   const name = (id && DETAIL[section]) || activeItem(path)?.name || "page";
   return (
-    <div data-nav-skeleton className="page-skeleton">
+    <div data-nav-skeleton data-slot="page-skeleton" className="page-skeleton">
       <div>
         <p role="status" className="sr-only">{`Loading ${name}`}</p>
         <div aria-hidden="true">{layoutOf(path)}</div>

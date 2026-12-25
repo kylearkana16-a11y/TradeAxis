@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
+import { isValidElement, useEffect, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import * as RechartsPrimitive from "recharts";
 import { cn } from "@/lib/utils";
+import { useFadeOn } from "./motion";
 
 /** Series key to display name and colour. Each colour is exposed to the chart as `--color-<key>`. */
 export type ChartConfig = Record<string, { label: string; color: string }>;
@@ -34,9 +35,13 @@ interface ChartContainerProps extends ComponentProps<"div"> {
 /** shadcn/ui ChartContainer. Colours come from the theme tokens, so no per-theme style tag is needed. */
 export function ChartContainer({ config, defer = false, className, style, children, ...props }: ChartContainerProps) {
   const drawn = useDrawn(defer);
+  // Other data (a filter, a period, another account) fades in where the old curve was; a render with the same data changes nothing.
+  const data = isValidElement<{ data?: unknown }>(children) ? children.props.data : undefined;
+  const chart = useFadeOn<HTMLDivElement>(JSON.stringify(data) ?? "", { duration: 320 });
   const colors = Object.fromEntries(Object.entries(config).map(([key, { color }]) => [`--color-${key}`, color]));
   return (
     <div
+      ref={chart}
       data-slot="chart"
       className={cn(
         "w-full min-w-0 text-[11px] tabular-nums [&_.recharts-cartesian-grid_line]:stroke-border [&_.recharts-layer]:outline-hidden [&_.recharts-surface]:rounded-md [&_.recharts-surface]:outline-offset-2 [&_.recharts-surface]:outline-ring [&_.recharts-surface:focus:not(:focus-visible)]:outline-hidden",
