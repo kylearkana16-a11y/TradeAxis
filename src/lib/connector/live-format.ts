@@ -12,12 +12,17 @@ function significant(value: string): number {
 }
 
 /**
- * The price precision of one symbol: the most decimals any of its reported prices carries, at least 2, at most 8. MT5 sends a symbol's
- * prices at its own digits, so a 5-digit pair keeps 5 decimals on every row, including a price that happens to end in zero.
+ * The price precision of each symbol. P2J-R1: the broker's own MT5 SYMBOL_DIGITS, as the connector reported it (`broker`), always wins:
+ * USDJPY at 3 digits shows 156.420, never 156.42. Only a symbol the broker's precision is unknown for (older connector, imported data)
+ * falls back to the most decimals any of its reported prices carries, at least 2, at most 8; that fallback cannot see trailing zeros.
  */
-export function priceDigits(rows: readonly { symbol: string; prices: readonly (string | null)[] }[]): Map<string, number> {
+export function priceDigits(rows: readonly { symbol: string; prices: readonly (string | null)[] }[], broker: Readonly<Record<string, number>> = {}): Map<string, number> {
   const digits = new Map<string, number>();
   for (const { symbol, prices } of rows) {
+    if (Object.hasOwn(broker, symbol)) {
+      digits.set(symbol, broker[symbol]);
+      continue;
+    }
     const most = Math.max(2, ...prices.filter((p): p is string => p !== null).map(significant));
     digits.set(symbol, Math.min(8, Math.max(digits.get(symbol) ?? 2, most)));
   }

@@ -7,7 +7,8 @@ import { centsText, parseManualTrade, removalPhrase, signedCents, tradeSource, t
 import type { Prisma } from "@/generated/prisma/client";
 import type { VerifiedClaims } from "@/server/db";
 import { accountRecords, audit, type Db, inWorkspace, isUniqueViolation, RecordError } from "./core";
-import { FILE_VIEW, toJournalImage, toStoredFile } from "./files";
+import { captureNotesOf } from "./captures";
+import { FILE_VIEW, onlyPublished, toJournalImage, toStoredFile } from "./files";
 
 /**
  * Trades, journal entries, strategies and account plans of one workspace (P2F, P2F-R). The workspace always comes from the verified session
@@ -168,7 +169,12 @@ export async function tradingOf(db: Db, workspaceId: string): Promise<TradingDat
   const entries: Record<string, JournalEntry> = Object.fromEntries(
     journal.map((j) => [j.tradeId, { notes: j.notes, lesson: j.lesson, improvements: j.improvements, images: [] }]),
   );
-  for (const image of images) (entries[image.tradeId] ??= { notes: "", lesson: "", improvements: "", images: [] }).images.push(toJournalImage(image));
+  const visible = await onlyPublished(db, workspaceId, images, captureFile);
+  for (const image of visible) (entries[image.tradeId] ??= { notes: "", lesson: "", improvements: "", images: [] }).images.push(toJournalImage(image));
+  // P2J-R1: automatic screenshots that could not be captured or saved, said as such on their trade.
+  for (const [tradeId, notes] of Object.entries(await captureNotesOf(db, workspaceId))) {
+    (entries[tradeId] ??= { notes: "", lesson: "", improvements: "", images: [] }).captureNotes = notes;
+  }
   return {
     trades: trades.map(toTrade),
     strategies: strategies.map((row) => ({
@@ -182,13 +188,16 @@ export async function tradingOf(db: Db, workspaceId: string): Promise<TradingDat
 
 const strategyImage = (file: ReturnType<typeof toStoredFile>) => ({ name: file.name, data: "", fileId: file.id, mime: file.mime, size: file.size });
 
+/** The file of an automatic screenshot, which is shown only once its capture is published. */
+const captureFile = (image: { source: string; file: { id: string } }) => (image.source === "mt5_capture" ? image.file.id : null);
+
 async function tradeImagesOf(db: Db, workspaceId: string, tradeId: string) {
   const rows = await db.journalImage.findMany({
     where: { workspaceId, tradeId, file: { status: "ready" } },
     orderBy: { position: "asc" },
     select: { category: true, source: true, file: { select: FILE_VIEW } },
   });
-  return rows.map(toJournalImage);
+  return (await onlyPublished(db, workspaceId, rows, captureFile)).map(toJournalImage);
 }
 
 async function withImages(db: Db, workspaceId: string, strategy: Strategy): Promise<Strategy> {

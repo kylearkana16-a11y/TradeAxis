@@ -7,6 +7,14 @@ if (-not (Test-Path .venv)) { py -3.12 -m venv .venv }
 & .venv\Scripts\python.exe -m pip install --disable-pip-version-check -q -r requirements-dev.txt
 & .venv\Scripts\python.exe -m pytest -q tests
 if ($LASTEXITCODE -ne 0) { throw "Connector tests failed" }
+# P2J-R1: compile the optional screenshot component with an installed MetaEditor. Without one the connector compiles it at install time
+# with the terminal's own MetaEditor.
+$editor = @("$env:ProgramFiles\MetaTrader 5\MetaEditor64.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+if ($editor) {
+  Remove-Item mql5\TradeAxisCapture.ex5 -ErrorAction SilentlyContinue
+  Start-Process -FilePath $editor -ArgumentList "/compile:`"$root\mql5\TradeAxisCapture.mq5`"", "/log:`"$root\mql5\compile.log`"" -Wait | Out-Null
+  if (-not (Test-Path mql5\TradeAxisCapture.ex5)) { throw "TradeAxis Capture did not compile (mql5\compile.log)" }
+} else { Write-Warning "MetaEditor not found: the installer ships the capture source only." }
 & .venv\Scripts\pyinstaller.exe --noconfirm --clean --distpath dist --workpath build\work build\TradeAxisConnector.spec
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
 $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1

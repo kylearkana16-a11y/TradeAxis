@@ -338,3 +338,34 @@ Sources: [server-side clients](https://supabase.com/docs/guides/auth/server-side
 [row level security](https://supabase.com/docs/guides/database/postgres/row-level-security),
 [storage permissions](https://supabase.com/docs/guides/storage/security/permissions),
 [Prisma and RLS discussion](https://github.com/orgs/supabase/discussions/4051).
+
+## Automatic screenshots (P2J-R1)
+
+Design: `automatic-screenshots.md`. No Storage policy, bucket or grant changes; the connector never receives Storage authorization or a
+service-role key. Controls: device token + per-account link + recorded consent + synced-deal match before a ticket; ticket single-use,
+120 s, stored as SHA-256; 3 MB cap read with a bounded body; SHA-256 and PNG validation on the server; write-once bytes and fixed
+identity enforced by a trigger; unique (account, deal, side); per-workspace hold limits (30 MB, 200, 30 days); RLS on the new tables;
+publication only under the owner's session via `storeFile`; audit lines. Tested in tests/db/captures.test.ts (wrong account, wrong
+deal, revoked device and consent, paused, replay, checksum and content mismatch, oversize, malformed PNG, duplicates, expiry, limits).
+
+Residual risks: a compromised PC with a valid device token can upload a real-looking but altered PNG for a real deal of its own
+account (the server cannot prove pixels came from MT5); held bytes sit in the database (not Storage) for up to 30 days and count
+against database size (capacity test in P2K); publication waits for the owner's session; capture happens on the user's own PC and shows whatever the chart shows (indicators, objects); some brokers
+or prop firms restrict EAs, which the consent card states. Not verified yet with a real MT5 capture.
+
+P2J-R1 final corrections (2026-12-25):
+- **Broker gating.** Capture is refused on Alpha Capital Group Free Trial accounts, on non-MT5 accounts, and where MT5 reports Expert
+  Advisors disabled (`not_permitted`). Consent includes the owner's broker-permission confirmation. The connector installs the EA only
+  after TradeAxis has switched capture on.
+- **Workspace-wide atomic quota.** An advisory transaction lock makes it hold across terminals.
+- **Durable expiry.** Overdue bytes are dropped on every accepted connector message.
+- **Authorization re-checked before and after the Storage write.** If consent, the side switch, eligibility or the device was revoked
+  during the write, the capture is withdrawn and the file unlinked and purged.
+- **Unreadable until published (release verification, 2026-12-25).** The written file is `ready` before the second check. Journal reads and
+  read addresses therefore show an automatic screenshot only when its capture is `published` (`onlyPublished` in `files.ts`; fails closed).
+  An interrupted publication gets the same authorization check before it is finished.
+- **Device revocation.** Revoke and Disconnect withdraw the device's held captures.
+- **No silent burst loss.** Overflow and late captures are recorded as `unavailable` (`queue_full`, `busy`).
+
+Background publication (without the owner's session) was evaluated and not built: it needs an unrestricted or long-lived credential
+(service-role key, stored refresh token, or S3 keys).

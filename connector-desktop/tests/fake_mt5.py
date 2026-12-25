@@ -123,3 +123,26 @@ class Recorder:
         from tradeaxis_connector.api import Answer
         self.revoked.append(token)
         return Answer(200, {"ok": True})
+
+    # P2J-R1
+    states: list = []
+    captures: list = []
+    uploads: list = []
+    capture_answers: list = []
+
+    def state(self, token, paused, capture_status):
+        from tradeaxis_connector.api import Answer
+        self.states = [*self.states, (paused, capture_status)]
+        return Answer(200, {"ok": True, "paused": bool(paused), "capture": {"entry": False, "exit": False}})
+
+    def capture(self, token, body):
+        from tradeaxis_connector.api import Answer
+        self.captures = [*self.captures, body]
+        if self.capture_answers:
+            return self.capture_answers.pop(0)
+        return Answer(200, {"ok": True, "captureId": "00000000-0000-4000-8000-000000000001", "uploadTicket": "taup_" + "b" * 43})
+
+    def capture_upload(self, token, capture_id, ticket, data):
+        from tradeaxis_connector.api import Answer
+        self.uploads = [*self.uploads, (capture_id, ticket, data)]
+        return Answer(200, {"ok": True, "status": "received"})

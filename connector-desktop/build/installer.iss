@@ -1,6 +1,6 @@
 ; TradeAxis Connector installer (Inno Setup 6). Per-user: no administrator rights, nothing outside the user's own folders and registry.
 ; Build: connector-desktop\build\build.ps1
-#define AppVersion "1.0.0"
+#define AppVersion "1.1.0"
 
 [Setup]
 AppId={{0BF9DE1E-6CE9-4E3A-A7CE-119F65092772}

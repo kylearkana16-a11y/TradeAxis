@@ -21,6 +21,7 @@ import { isProp, type Account, type Trade } from "@/lib/domain/types";
 import { syncTime } from "@/lib/connector/state";
 import { syncSecond } from "@/lib/connector/live-format";
 import { LiveBroker } from "./live-broker";
+import { CaptureSettings } from "./capture-settings";
 import { canConnect, ConnectorActions, Mt5ConnectPanel } from "./mt5-connect";
 import { connectionLabel, isDemo } from "@/lib/accounts/environment";
 import { PERSONAL } from "@/lib/mode";
@@ -280,6 +281,7 @@ function ConnectionTab({ account, connectOpen, onConnectOpen }: { account: Accou
         </div>
       </Card>
       {connectOpen && <Mt5ConnectPanel account={account} onClose={() => onConnectOpen(false)} />}
+      {PERSONAL && <CaptureSettings account={account} />}
     </>
   );
 }

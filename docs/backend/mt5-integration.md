@@ -208,6 +208,11 @@ upload stays. Owner decision needed before a capture upload endpoint is designed
 the backfill start are complete only if their opening deals are still in MT5's history. Risk is N/A for opening orders without SL, and for
 old deals in another profit currency. Rate limits are in-memory (one local server process).
 
+### P2J-R1: automatic screenshots, Paused, broker precision (2026-12-25)
+
+Optional capture-only EA for entry/exit chart images, a genuine Paused state and `symbol_info().digits` for price display. See
+`automatic-screenshots.md`. Migration applied 2026-12-25; real screenshot acceptance pending (no broker-approved account).
+
 ### P2J-R: desktop connector (2026-12-24, primary method)
 
 The TradeAxis Connector for Windows replaces the EA as the recommended method; the EA and the native report import stay as fallbacks.

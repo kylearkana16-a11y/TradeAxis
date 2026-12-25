@@ -109,6 +109,19 @@ Exchange rates (P2G-R, migration `20261224000000_multi_currency`):
 
 ### MT5 synchronization (P2J, migration `20261224200000_mt5_automatic_sync`, applied 2026-12-24)
 
+P2J-R1 (migration `20261225000000_automatic_trade_screenshots`, applied 2026-12-25) adds:
+
+| Table / column | Purpose |
+| --- | --- |
+| `account_connections.capture_enabled`, `capture_entry`, `capture_exit` | Screenshot switches, default false; a CHECK allows any of them only with `capture_consent_at` |
+| `account_connections.capture_consent_at`, `capture_revoked_at` | Explicit consent and its revocation |
+| `connector_devices.paused_at` | Genuine Paused state, set by the connector's pause report, cleared by the next accepted sync |
+| `connector_devices.capture_status` | Optional component state: disabled, not_installed, ready, unavailable, failed, not_permitted (MT5 reports Expert Advisors disabled for the account) |
+| `account_connections.live_balance`, `live_equity`, `live_floating_pl`, `live_margin`, `live_free_margin`, `live_margin_level`, `live_credit`, `live_observed_at`, `live_positions_at` | Account figures of the newest connector message as MT5 reported them (overwritten, for Live MT5 Data only; the throttled `account_snapshots` history is separate). `live_positions_at` = newest message that also carried the complete position list. CHECK: balance and its time together |
+| `account_symbols` | Broker `digits` (0-10) per account and symbol, for price display only |
+| `trade_captures` | One row per (account, deal, side): identity (deal, position, order, symbol, side, execution and capture times, SHA-256, size), single-use ticket hash and expiry, held bytes until publication (then null), status authorized → received → publishing → published, or expired / rejected / withdrawn / limit / failed / unavailable; `file_id`, `trade_id`. Reasons include `queue_full` and `busy` (burst) and `device` (device revoked before publication). Trigger `trade_captures_lifecycle` forbids identity changes, backward moves and second writes of the bytes |
+| `trading_events.kind` | Adds `sync_paused`, `sync_resumed` |
+
 P2J-R (desktop connector) adds no migration: a browser authorization stores a `connector_devices` row in status `pairing` with the
 account, MT5 login/server/currency and `approved_at` already set (allowed by the existing CHECK), and the claim moves it straight to
 `active`. `pairing_code_hash` holds the desktop claim hash.

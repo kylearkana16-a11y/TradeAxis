@@ -88,6 +88,11 @@ Checked against the npm registry on 2026-12-21. Installed today: Next 16.5.3, Re
 - Not needed: a validation library (validators exist), a state library, an ORM extension for RLS, a separate decimal library (Prisma includes one).
 - Zustand is not used. The store is the local `src/state/create-store.ts`.
 
+## Automatic screenshots (P2J-R1)
+
+MT5 EA (capture only) → `MQL5\Files\TradeAxis\captures` → connector queue → `POST /captures` (ticket) → `PUT /captures/<id>` (bytes held
+in `trade_captures`) → owner's session publishes via `storeFile` into the private `workspace-files` bucket → Journal. See `automatic-screenshots.md`.
+
 ## Desktop connector (P2J-R)
 
 Windows app in `connector-desktop/` (Python, packaged): UI process with a supervisor and one worker process per MT5 terminal. Workers read

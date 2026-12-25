@@ -24,6 +24,7 @@ from typing import Any, Callable
 
 from . import payload
 from .api import Answer, Client
+from .capture import CaptureLink, CaptureState, installed
 from .detect import running_paths
 from .readonly import ReadOnlyMT5
 from .log import setup as log_setup
@@ -58,6 +59,7 @@ class Reader:
         self.mt5, self.path = mt5, path
         self.attached = False
         self._digits: dict[str, int] = {}
+        self._known: set[str] = set()  # P2J-R1: symbols whose digits MT5 reported (not the fallback)
         self._profit_ccy: dict[str, str] = {}
         self._offset: int | None = None
         self._offset_at = 0.0
@@ -87,6 +89,8 @@ class Reader:
             info = self.mt5.symbol_info(symbol) if symbol else None
             self._digits[symbol] = int(info.digits) if info is not None else 5
             self._profit_ccy[symbol] = str(info.currency_profit) if info is not None else ""
+            if info is not None and 0 <= int(info.digits) <= 10:
+                self._known.add(symbol)
         return self._digits[symbol]
 
     def profit_currency(self, symbol: str) -> str:
@@ -178,6 +182,12 @@ class AccountRun:
         self.status = "waiting"
         self.detail = "Starting."
         self.snapshot: dict = {}
+        # P2J-R1
+        self.capture = CaptureState()
+        self.capture_known = False  # the server has answered this account's screenshot switches at least once
+        self.pause_sent: bool | None = None  # last pause state the server accepted; None = not reported yet
+        self.pause_next = 0.0
+        self.digits_sent: set[str] = set()
 
 
 class TerminalWorker:
@@ -196,6 +206,7 @@ class TerminalWorker:
         self.attach_failures = 0
         self.stopped = False
         self.signed_in = ""
+        self.link: CaptureLink | None = None  # P2J-R1: this terminal's screenshot folder, known once attached
 
 
     # ---------- commands from the supervisor ----------
@@ -218,7 +229,10 @@ class TerminalWorker:
         elif run and name in ("pause", "resume"):
             run.state.paused = name == "pause"
             run.state.save()
-            run.status, run.detail = ("paused", "Paused. TradeAxis shows this account as offline until you resume.") if run.state.paused else ("waiting", "Resuming.")
+            run.pause_next = 0
+            if run.state.paused and self.link is not None:
+                self.link.off()  # no new screenshot while paused
+            run.status, run.detail = ("paused", "Paused. TradeAxis shows this account as Paused until you resume.") if run.state.paused else ("waiting", "Resuming.")
             run.next_try = 0
             run.full = True
             self.emit(run)
@@ -235,7 +249,8 @@ class TerminalWorker:
         self.report({
             "key": s.key, "terminal": self.path, "status": run.status, "detail": run.detail, "lastSuccess": run.last_success,
             "paused": s.paused, "label": s.label, "login": s.login, "server": s.server, "company": s.company, "environment": s.environment,
-            "currency": s.currency, **run.snapshot,
+            "currency": s.currency, **run.snapshot, "capture": run.capture.status, "captureDetail": run.capture.detail,
+            "dataPath": self.link.data_path if self.link else "",
         })
 
     def set(self, run: AccountRun, status: str, detail: str) -> None:
@@ -249,6 +264,8 @@ class TerminalWorker:
         now = self.clock()
         if not self.runs:
             return
+        for run in list(self.runs.values()):
+            self.report_pause(run, now)
         if not self.reader.attached:
             if now < self.next_attach:
                 return
@@ -265,6 +282,8 @@ class TerminalWorker:
             self.attach_failures = 0
             for run in self.runs.values():
                 run.full = True
+            data_path = str(getattr(self.reader.terminal(), "data_path", "") or "")
+            self.link = CaptureLink(data_path, self.client, self.clock) if data_path else None
         try:
             info = self.reader.account()
         except Exception as error:  # the terminal froze or closed mid-call: detach, retry, and say so on every account it serves
@@ -293,7 +312,7 @@ class TerminalWorker:
         if run is None:
             return
         if run.state.paused:
-            self.set(run, "paused", "Paused. TradeAxis shows this account as offline until you resume.")
+            self.set(run, "paused", "Paused. TradeAxis shows this account as Paused until you resume.")
             return
         if info.currency != run.state.currency:
             self.set(run, "failed", "MT5 reports another account currency than the authorized one. Nothing is sent.")
@@ -302,6 +321,7 @@ class TerminalWorker:
             return
         try:
             self.serve(run, info, now)
+            self.screenshots(run, info, now)
         except Exception as error:  # a read failure: detach and retry; nothing half-built is sent
             log.exception("reading MT5 for %s failed", mask(run.state.login))
             self.reader.detach()
@@ -402,7 +422,14 @@ class TerminalWorker:
         state.seq += 1
         state.save()  # saved before sending, so a restart never reuses a sequence number
         message["seq"] = state.seq
-        return self.client.sync(token, message)
+        # P2J-R1: the broker's own price precision of symbols not yet reported in this session (only digits MT5 reported).
+        fresh = sorted(s for s in self.reader._known if s not in run.digits_sent)[:payload.PAGE]
+        if fresh:
+            message["symbols"] = [{"symbol": s, "digits": self.reader._digits[s]} for s in fresh]
+        answer = self.client.sync(token, message)
+        if fresh and answer.ok:
+            run.digits_sent.update(fresh)
+        return answer
 
     def accept(self, run: AccountRun, answer: Answer, now: float) -> bool:
         state = run.state
@@ -412,6 +439,12 @@ class TerminalWorker:
             run.failures, run.last_sent, run.last_success = 0, now, now
             if answer.body.get("syncRequested"):
                 run.full = True
+            switches = answer.body.get("capture")
+            if isinstance(switches, dict):  # P2J-R1: exactly what the owner consented to for this account
+                run.capture.entry, run.capture.exit = switches.get("entry") is True, switches.get("exit") is True
+                run.capture_known = True
+            if not state.paused:
+                run.pause_sent = False  # the server ends a pause with any accepted message
             return True
         if answer.status == 401:
             state.token = ""
@@ -425,6 +458,69 @@ class TerminalWorker:
             state.save()
         self.fail(run, now, answer.error if answer.status else "TradeAxis is unreachable. Retrying.")
         return False
+
+    # ---------- P2J-R1: pause reporting and screenshots ----------
+
+    def report_pause(self, run: AccountRun, now: float) -> None:
+        """Tells TradeAxis that the owner paused or resumed this account, so the web shows Paused instead of Offline. Retried every 30 s."""
+        if run.pause_sent == run.state.paused or now < run.pause_next:
+            return
+        if run.pause_sent is None and not run.state.paused:
+            return  # never paused in this session: the next accepted message says enough
+        token = run.state.device_token()
+        if not token:
+            return
+        answer = self.client.state(token, run.state.paused, None)
+        if answer.ok:
+            run.pause_sent = run.state.paused
+        else:
+            run.pause_next = now + 30
+
+    def screenshots(self, run: AccountRun, info: Any, now: float) -> None:
+        """Control file, manifest intake and at most one upload for the signed-in account. Never blocks synchronization: errors here are
+        shown as the screenshot status and retried."""
+        link, cs = self.link, run.capture
+        if link is None:
+            return
+        login, server = str(int(info.login)), str(info.server)
+        # MT5's own ACCOUNT_TRADE_EXPERT: False when the broker disabled Expert Advisors for this account. Then the capture component is never
+        # enabled for it, whatever TradeAxis answered (unknown counts as not disabled; the owner's broker confirmation still applies).
+        permitted = getattr(info, "trade_expert", True) is not False
+        on = (cs.entry or cs.exit) and not run.state.paused and permitted
+        token = run.state.device_token()
+        result = None
+        try:
+            cs.last_control = link.control(login, cs.entry and on, cs.exit and on, now, force=(cs.reported is None), last=cs.last_control)
+            link.intake(run.state.key, login, server, now)
+            if (run.capture_known and not (cs.entry or cs.exit)) or not permitted:
+                link.drop_all(run.state.key)  # consent off or revoked, or EAs not permitted: nothing waiting is uploaded
+            elif token and on:
+                result = link.upload_one(run.state.key, token, login, server, now)
+            stable = "not_permitted" if not permitted else "disabled" if not (cs.entry or cs.exit) else "not_installed" if not installed(link.data_path) else (
+                "ready" if link.heartbeat(login, now) else "unavailable")
+        except Exception as error:  # screenshots never stop synchronization: shown as the status and retried
+            log.warning("screenshots for %s: %s", mask(run.state.login), type(error).__name__)
+            stable, result = "failed", ("failed", f"Screenshot files could not be handled ({type(error).__name__}).")
+        if result is not None:
+            cs.last_event = now
+            cs.status, cs.detail = result
+        elif now - cs.last_event > 60 or stable in ("disabled", "not_installed", "not_permitted"):
+            cs.status = stable
+            cs.detail = {
+                "disabled": "Automatic screenshots are off for this account in TradeAxis.",
+                "not_installed": "Install the capture component: Screenshots… in this window.",
+                "unavailable": "TradeAxis Capture is not running in MT5. Attach it to any chart.",
+                "ready": "Ready: entry and exit charts are captured after each deal.",
+                "failed": cs.detail,
+                "not_permitted": "MT5 reports that the broker disabled Expert Advisors for this account, so automatic screenshots are not "
+                                 "available. Use manual upload in the TradeAxis journal. Synchronization continues.",
+            }.get(stable, "")
+        if token and stable != cs.reported and stable in ("disabled", "not_installed", "ready", "unavailable", "failed", "not_permitted") and now >= cs.backoff:
+            answer = self.client.state(token, None, stable)
+            if answer.ok:
+                cs.reported = stable
+            else:
+                cs.backoff = now + 60
 
     def fail(self, run: AccountRun, now: float, detail: str) -> None:
         run.failures = min(run.failures + 1, 6)

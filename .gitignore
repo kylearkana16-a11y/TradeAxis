@@ -171,3 +171,5 @@ connector-desktop/**/__pycache__/
 connector-desktop/.pytest_cache/
 public/connector/TradeAxisConnectorSetup.exe
 public/connector/TradeAxisConnectorSetup.exe.sha256
+connector-desktop/mql5/*.ex5
+connector-desktop/mql5/*.log

@@ -905,7 +905,97 @@ They are preserved; whether to void them is the owner's decision.
 - The 3 manual XAUUSD trades and the 6-hour import times: owner decision (void / re-import), nothing changed.
 - The installed connector predates the guided setup: rebuild the installer from main and reinstall over it (settings and tokens kept).
 
+## P2J-R1: automatic trade screenshots, Paused, broker precision, 2026-12-25
+
+Design and flow: `automatic-screenshots.md`. Built on `feat/p2j-r1-automatic-trade-screenshots` from main `c9812b3`.
+
+- One additive migration `20261225000000_automatic_trade_screenshots` (first revision sha256 `6233f88e796a22d55f830b31404fccf5c6fa527162760d759a6eef3520017556`, superseded by the final corrections below):
+  consent columns on `account_connections`, `paused_at` and `capture_status` on `connector_devices`, tables `account_symbols` and
+  `trade_captures` (lifecycle trigger, RLS, 4 policies each), event kinds `sync_paused` / `sync_resumed`. Rehearsed on a restore of
+  fresh official backups (operations.md); applied 2026-12-25 in its revised form (release section below). Rollback: `TradeAxis-backups/rollback-p2j-r1.sql`.
+- Server: `src/lib/connector/capture.ts`, `src/server/dal/captures.ts`, routes `/api/connector/v1/captures`, `/captures/[id]`, `/state`;
+  publication in the workspace layout and `loadTradingAction` (3 per request).
+- Web: consent card (Account Details > Connection), *Automatic* captions and *Screenshot unavailable* notes in the Journal, Paused state,
+  broker digits in Live MT5 Data.
+- Connector 1.1.0: `capture.py` (control file, queue, upload), Screenshots column and guided install dialog, pause report, symbol digits.
+- Tests: tests/db/captures.test.ts (18), tests/unit/capture.test.ts, connector-desktop/tests/test_capture.py (11).
+
+**Not done, needs the owner:** migration approval and apply; real ACG demo verification (EA attached by the owner, owner-placed trades:
+entry, exit, partial close, Paused/Resume, precision, measured image size and timings); real two-terminal acceptance.
+
+## P2J-R1 final security and compatibility corrections, 2026-12-25
+
+Owner phase "P2J-R1 — FINAL SECURITY AND COMPATIBILITY CORRECTIONS" on PR #46, from head `82b9881`.
+
+- **Broker compatibility.**
+  - Alpha Capital Group states that EAs are not enabled on Free Trial accounts and that EAs must be pre-approved.
+  - No supported, documented-compliant non-EA capture exists: the MT5 Python API cannot capture charts; window capture is unsupported and
+    can show the wrong chart; a generated chart is not a screenshot.
+  - Capture stays optional and is refused on ACG Free Trial, non-MT5 and EA-disabled accounts (`captureEligibility`).
+  - Consent includes the broker-permission confirmation; the connector's Install waits for TradeAxis consent.
+- **Publication.**
+  - Six states (Captured, Pending upload, Pending publication, Published, Unavailable, Failed), shown in journal notes and as per-account
+    counts.
+  - Publication also runs on Live MT5 Data refreshes.
+  - Authorization is re-checked before and after the Storage write.
+  - Revocation of consent or of the device withdraws held and in-flight captures.
+  - Atomic workspace quota (advisory lock); expiry on every connector message.
+  - Background publication without the owner's session is not supported safely (it needs an unrestricted credential), so publication stays
+    session-based.
+- **Bursts.**
+  - EA 1.10: 64 capture slots plus 4,096 overflow tickets recorded as `queue_full`; `busy` after 60 s.
+  - Connector: 50 images plus 2,000 records per account; a server `queue_full` lasting a day becomes an `unavailable` record.
+  - Trades and synchronization are unaffected.
+- **Live MT5 Data.** `account_connections.live_*`: the figures of the newest message, plus `live_positions_at`. Same-message figures and
+  positions are shown together; others keep their own times. The snapshot history is unchanged.
+- **Pause.** Per device and therefore per account; verified with two terminals (DB test and pytest). Images received before a pause still
+  publish; revocation during a pause withdraws them.
+- **Migration revised in place** (never applied anywhere official). Added:
+  - `live_*` columns and `account_connections_live_check`;
+  - reasons `queue_full`, `busy`, `device`;
+  - component status `not_permitted`.
+
+  New sha256 `98e1efbd65d5d848f14da179b7f7ccaa2cf69d1f36595eea78a25e49af4332c5`. Re-rehearsed on the pre-P2J-R1 backups (operations.md).
+  Rollback script updated. Owner-approved and applied 2026-12-25 (release section below).
+- **Tests:**
+  - tests/db/captures.test.ts: 27 (9 new);
+  - tests/unit/capture.test.ts: 27;
+  - connector pytest: 40 (4 new);
+  - signed-in spec: Live MT5 Data expectations updated to same-message figures.
+- **Real capture verification: BLOCKED.** The only MT5 account is the ACG Free Trial, and the EA must not be attached to it. No other
+  approved demo exists. Image size, latencies, CPU/RAM, staging and Storage use are not measured, and no synthetic figures were
+  substituted.
+
+## P2J-R1 release, 2026-12-25
+
+Owner phase "P2J-R1 — MIGRATION, RELEASE AND FINAL VERIFICATION". Approved: migration `98e1efbd…32c5`, PR #46 at head `f5aeca8`
+(CI run 51736632751, 9/9).
+
+- **Migration released.** Fresh backup, restore test and rehearsal, then `npm run db:deploy` on the official project. Evidence is in the
+  operations.md backup log. Official schema definitions (policies, constraints, grants, columns, indexes, functions, triggers) equal the
+  rehearsed copy. `tradeaxis_app` is neither superuser nor BYPASSRLS. No synthetic record was written.
+- **Backup gap found and closed.** Earlier backup sets lacked the `app_storage` schema that the Storage policies need. The runbook now
+  includes it.
+- **Security validation.** Capture is off on the existing connection: no consent, no switch. Storage bucket, policies and `app_storage` are
+  unchanged. On the restored copy the app role saw no rows without an identity and could not change a capture's identity, truncate or
+  create tables; browser roles have no access to the schema. Concurrency, quota, expiry, consent and device revocation are covered by
+  tests/db/captures.test.ts in CI.
+- **Defect found in the security validation and fixed before the merge** (server code only; no migration or Storage change). Between the
+  Storage write and the second authorization check, a screenshot was already readable in the journal, also after a concurrent revocation. A
+  publication interrupted by a server stop was finished without a new check, so a side switched off meanwhile was ignored. Both are closed
+  and tested ("consent revoked while…", "device revoked…", "a publication interrupted…").
+- **Broker restriction.** The ACG Free Trial never gets TradeAxisCapture: refused by the server, Install disabled in the connector.
+- **Session-dependent publication.** A capture is published only while TradeAxis is open in the owner's signed-in browser. Until then it
+  waits in Pending publication (at most 30 MB, 200 captures and 30 days per workspace), after which it expires.
+- **Connector 1.1.0** built from the release source: 21,696,568 bytes, sha256
+  `32591176992e4144d4101647a4762559a3626e6c621c34520dc9075e27517b5c`, unsigned; 40/40 connector tests, capture EA compiled 0 errors.
+- **Pending, not claimed:**
+  - real automatic screenshot acceptance and measurements (needs a broker-approved account);
+  - real multi-terminal acceptance (needs a second account);
+  - installer signing and automatic updates, before public release;
+  - storage quotas and capacity testing, in P2K.
+
 ## Exact next task
 
-P2J-R owner verification (checklist above), then real multi-terminal acceptance when the owner supplies a second terminal.
-P2J stays "ready for owner verification" until owner acceptance. P2J-R1 (screenshot upload) and P2K are not started.
+Owner verification of P2J-R1 on the existing ACG Free Trial account (no capture EA there), then a closeout PR. P2J, P2J-R and P2J-R1 stay
+"ready for owner verification" until owner acceptance. P2K is not started and needs separate owner approval.

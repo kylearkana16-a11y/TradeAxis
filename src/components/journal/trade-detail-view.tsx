@@ -294,6 +294,7 @@ function EditJournal({ trade, account, onDirty }: { trade: Trade; account: Accou
         <TradeScreenshots
           tradeId={trade.id}
           images={entry.images}
+          captureNotes={entry.captureNotes}
           onAttach={attach}
           onRemove={remove}
           onStored={PERSONAL ? stored : undefined}

@@ -12,6 +12,7 @@ import webbrowser
 from tkinter import messagebox, ttk
 
 from . import APP_NAME, __version__
+from . import capture as shots
 from .store import Settings, home, load_accounts, load_settings, mask, save_settings, valid_server
 from .detect import terminals
 from .supervisor import Authorization, Detected, Supervisor
@@ -119,10 +120,10 @@ class App:
         ttk.Button(self.welcome, text="Find my MT5 accounts", style="Accent.TButton", command=self.add_accounts).pack(anchor="w")
 
         self.table_frame = ttk.Frame(self.root, padding=(18, 10, 18, 0))
-        columns = ("account", "broker", "type", "login", "status", "last", "positions", "floating")
+        columns = ("account", "broker", "type", "login", "status", "last", "positions", "floating", "screenshots")
         self.table = ttk.Treeview(self.table_frame, columns=columns, show="headings", selectmode="browse")
-        for col, title, width in zip(columns, ("Account", "Broker · Platform", "Type", "Login", "Status", "Last sync", "Open", "Floating P&L"),
-                                     (170, 190, 60, 80, 150, 90, 50, 110)):
+        for col, title, width in zip(columns, ("Account", "Broker · Platform", "Type", "Login", "Status", "Last sync", "Open", "Floating P&L", "Screenshots"),
+                                     (160, 170, 55, 75, 140, 80, 45, 105, 100)):
             self.table.heading(col, text=title)
             self.table.column(col, width=width, anchor="w" if col not in ("positions", "floating") else "e")
         self.table.pack(fill="both", expand=True)
@@ -136,6 +137,7 @@ class App:
             "pause": ttk.Button(bar, text="Pause", command=self.toggle_pause),
             "reconnect": ttk.Button(bar, text="Reconnect", command=lambda: self.selected_command("reconnect")),
             "disconnect": ttk.Button(bar, text="Disconnect", command=self.disconnect_selected),
+            "screenshots": ttk.Button(bar, text="Screenshots…", command=self.screenshots_selected),
         }
         for button in self.buttons.values():
             button.pack(side="left", padx=(0, 6))
@@ -174,6 +176,7 @@ class App:
                 mask(row["login"]), "Paused" if row["paused"] else STATUS.get(row.get("status", ""), "Starting"),
                 time.strftime("%H:%M:%S", time.localtime(last)) if last else "never", row.get("positions", "—"),
                 f"{row['floating']} {row['currency']}" if row.get("floating") is not None else "N/A",
+                shots.describe(row.get("capture", "disabled")),
             )
             if row["key"] in existing:
                 self.table.item(row["key"], values=values)
@@ -204,7 +207,8 @@ class App:
             return
         self.buttons["pause"].configure(text="Resume" if row["paused"] else "Pause")
         extra = f" Balance {row['balance']} · equity {row['equity']} {row['currency']}." if row.get("balance") else ""
-        self.detail.configure(text=f"MT5 {mask(row['login'])} on {row['server']} ({row['currency']}). {row.get('detail', '')}{extra}")
+        capture = f" Screenshots: {row['captureDetail']}" if row.get("captureDetail") else ""
+        self.detail.configure(text=f"MT5 {mask(row['login'])} on {row['server']} ({row['currency']}). {row.get('detail', '')}{extra}{capture}")
 
     # ---------- actions ----------
 
@@ -223,6 +227,11 @@ class App:
         if row and messagebox.askyesno(APP_NAME, f"Disconnect {row['label'] or mask(row['login'])}?\n\nSynchronization stops and this PC's "
                                        "authorization for it is revoked. Every synchronized trade, journal note and snapshot stays in TradeAxis."):
             messagebox.showinfo(APP_NAME, self.supervisor.disconnect(row["key"]))
+
+    def screenshots_selected(self) -> None:
+        row = self.selected()
+        if row:
+            ScreenshotDialog(self, row)
 
     def add_accounts(self) -> None:
         DetectDialog(self)
@@ -549,6 +558,77 @@ class SetupWizard:
         AuthorizeDialog(self.app, Authorization(self.app.settings, [self.found]))
 
 
+class ScreenshotDialog:
+    """P2J-R1: guided setup of the optional screenshot component for one account's terminal. Synchronization never depends on it."""
+
+    def __init__(self, app: App, row: dict):
+        self.app, self.row = app, row
+        top = self.top = tk.Toplevel(app.root)
+        top.title("Automatic screenshots")
+        top.geometry("620x430")
+        top.configure(bg=BG)
+        frame = ttk.Frame(top, padding=20)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text=f"Screenshots for {row.get('label') or mask(row['login'])}", style="Title.TLabel").pack(anchor="w")
+        self.status = ttk.Label(frame, style="Muted.TLabel", wraplength=570, justify="left")
+        self.status.pack(anchor="w", pady=(6, 10))
+        ttk.Label(frame, wraplength=570, justify="left", text=(
+            "1. In TradeAxis, open this account > Connection > Automatic screenshots, read what is captured and give your consent "
+            "(entry, exit or both). Everything stays off until you do.\n"
+            "2. Install the capture component into this account's MT5 terminal (below). It is an Expert Advisor that saves one image of the "
+            "traded symbol's chart after each entry or exit deal, only into that terminal's own folder. It never trades and never uses the "
+            "network; Algo Trading can stay off.\n"
+            "3. In MT5: Navigator (Ctrl+N) > right-click Expert Advisors > Refresh, then drag TradeAxis > TradeAxis Capture onto any chart "
+            "and click OK. Keep that chart open.\n\n"
+            "Brokers and prop firms may restrict or forbid Expert Advisors, including ones that only capture charts. Install it only if "
+            "your broker permits it on this account and has approved it where approval is required. Not available on Alpha Capital "
+            "Group Free Trial accounts or where MT5 reports Expert Advisors disabled; use manual upload in the journal instead. To stop, "
+            "switch screenshots off in TradeAxis, Pause the account here, or remove the Expert Advisor from the chart.")).pack(anchor="w")
+        bar = ttk.Frame(frame)
+        bar.pack(fill="x", side="bottom")
+        self.install_button = ttk.Button(bar, text="Install capture component", style="Accent.TButton", command=self.install)
+        self.install_button.pack(side="left")
+        ttk.Button(bar, text="Open TradeAxis", command=lambda: webbrowser.open(f"{app.settings.server_url}/accounts")).pack(side="left", padx=6)
+        ttk.Button(bar, text="Close", command=top.destroy).pack(side="right")
+        self.refresh()
+
+    def refresh(self) -> None:
+        try:
+            if not self.top.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        row = next((r for r in self.app.rows() if r["key"] == self.row["key"]), self.row)
+        self.row = row
+        if not row.get("dataPath"):
+            self.install_button.state(["disabled"])
+            text = "Open this account's MT5 terminal first: the connector needs it running to find its folder."
+        elif row.get("capture") == "not_permitted":
+            self.install_button.state(["disabled"])  # never installed where the broker disabled Expert Advisors
+            text = f"Status: {shots.describe('not_permitted')}. {row.get('captureDetail', '')}"
+        elif row.get("capture", "disabled") == "disabled":
+            # Installed only after TradeAxis switched capture on for this account: never for an account it is not available on
+            # (an Alpha Capital Group Free Trial is never switched on), never before the owner's consent and broker confirmation.
+            self.install_button.state(["disabled"])
+            text = ("Automatic screenshots are off for this account in TradeAxis, or not available on it. Switch them on there first "
+                    "(step 1); the component can be installed after that.")
+        else:
+            self.install_button.state(["!disabled"])
+            text = f"Status: {shots.describe(row.get('capture', 'disabled'))}. {row.get('captureDetail', '')}"
+        self.status.configure(text=text)
+        self.top.after(2000, self.refresh)
+
+    def install(self) -> None:
+        data = self.row.get("dataPath")
+        if not data:
+            return
+        try:
+            message = shots.install(data, os.path.dirname(self.row.get("terminal", "")) or None)
+        except OSError as error:
+            message = f"The capture component could not be installed ({type(error).__name__}). Nothing else was changed."
+        messagebox.showinfo(APP_NAME, message, parent=self.top)
+
+
 class SettingsDialog:
     def __init__(self, app: App):
         self.app = app
@@ -576,9 +656,9 @@ class SettingsDialog:
         ttk.Label(row, text="Balance and equity every (s)").pack(side="left")
         self.acc = tk.IntVar(value=s.account_seconds)
         ttk.Spinbox(row, from_=5, to=30, textvariable=self.acc, width=4).pack(side="left", padx=6)
-        shots = ttk.Checkbutton(frame, text="Automatic chart screenshots (not available yet: planned, off until you consent per account)")
-        shots.state(["disabled", "!selected"])
-        shots.pack(anchor="w", pady=(12, 0))
+        ttk.Label(frame, style="Muted.TLabel", wraplength=500, justify="left", text=(
+            "Automatic chart screenshots are set per account in TradeAxis (account page > Connection > Automatic screenshots) and are off "
+            "until you consent there. Select an account and choose Screenshots… to install the optional capture component.")).pack(anchor="w", pady=(12, 0))
         ttk.Label(frame, style="Muted.TLabel", text=f"Data folder: {home()}").pack(anchor="w", pady=(12, 0))
         bar = ttk.Frame(frame)
         bar.pack(fill="x", side="bottom")

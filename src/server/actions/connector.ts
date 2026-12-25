@@ -3,6 +3,7 @@
 import { DESKTOP, parseDetected } from "@/lib/connector/protocol";
 import { PERSONAL } from "@/lib/mode";
 import { RecordError } from "@/server/dal/core";
+import * as captures from "@/server/dal/captures";
 import * as dal from "@/server/dal/connector";
 import { requireUser } from "@/server/session";
 import { describeFailure, type Result } from "./results";
@@ -53,7 +54,12 @@ export async function requestSyncAction(accountId: string) {
 }
 
 export async function liveAccountAction(accountId: string) {
-  return run("load live account", (viewer) => dal.liveAccount(viewer, id(accountId)));
+  return run("load live account", async (viewer) => {
+    // P2J-R1: while Live MT5 Data is open it refreshes every 15 s; each refresh also publishes held screenshots in the owner's own
+    // session (the only identity allowed to write Storage), so they appear within seconds instead of at the next page load.
+    await captures.publishCaptures(viewer).catch((error: unknown) => describeFailure("publish screenshots", error));
+    return dal.liveAccount(viewer, id(accountId));
+  });
 }
 
 export async function resolveCandidateAction(accountId: string, position: string, decision: string, manualTradeId?: string) {
@@ -76,4 +82,25 @@ export async function authorizeDesktopAction(challenge: string, encoded: string,
     });
     return dal.authorizeDesktop(viewer, typeof challenge === "string" ? challenge : "", detected, list);
   });
+}
+
+/**
+ * P2J-R1: per-account automatic screenshot settings. Switching capture on needs the owner's explicit consent (`consent`), recorded with its
+ * time and audited; revoking stops future capture and upload for the account and keeps saved files.
+ */
+export async function setCaptureSettingsAction(accountId: string, settings: unknown) {
+  return run("save screenshot settings", (viewer) => {
+    const s = (settings && typeof settings === "object" ? settings : {}) as Record<string, unknown>;
+    const flag = (v: unknown) => v === true;
+    return captures.setCaptureSettings(viewer, id(accountId), { enabled: flag(s.enabled), entry: flag(s.entry), exit: flag(s.exit), consent: flag(s.consent) });
+  });
+}
+
+export async function revokeCaptureConsentAction(accountId: string) {
+  return run("revoke screenshot consent", (viewer) => captures.revokeCaptureConsent(viewer, id(accountId)));
+}
+
+/** P2J-R1: how many of this account's captures are in each stage (Pending upload, Pending publication, Published, Unavailable, Failed). */
+export async function captureCountsAction(accountId: string) {
+  return run("load screenshot status", (viewer) => captures.captureCounts(viewer, id(accountId)));
 }

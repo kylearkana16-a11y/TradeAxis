@@ -3,13 +3,14 @@
  * message within the offline threshold while the terminal reports its own broker link. Nothing here is ever set by the browser.
  */
 
-export type SyncState = "not_connected" | "connecting" | "synchronizing" | "connected" | "offline" | "stale" | "failed" | "disconnected";
+export type SyncState = "not_connected" | "connecting" | "synchronizing" | "connected" | "paused" | "offline" | "stale" | "failed" | "disconnected";
 
 export const SYNC_LABEL: Record<SyncState, string> = {
   not_connected: "Not connected",
   connecting: "Connecting",
   synchronizing: "Synchronizing",
   connected: "Connected",
+  paused: "Paused",
   offline: "Offline",
   stale: "Stale",
   failed: "Sync failed",
@@ -27,6 +28,8 @@ export interface DeviceState {
   lastError: string | null;
   terminalConnected: boolean | null;
   backfillDone: boolean;
+  /** P2J-R1: when the owner paused this account in TradeAxis Connector; null when not paused. */
+  pausedAt?: string | null;
 }
 
 export interface AccountSync {
@@ -50,6 +53,8 @@ export function accountSync(devices: readonly DeviceState[], now = Date.now()): 
   const last = devices.map((d) => d.lastSuccessAt).filter((v): v is string => v !== null).sort().at(-1) ?? null;
   if (active) {
     const seen = ms(active.lastSeenAt);
+    // P2J-R1: a pause the connector reported. Nothing is sent while paused, so the figures are the last synchronized ones, never live.
+    if (active.pausedAt) return out("paused", last, `Paused in TradeAxis Connector since ${syncTime(active.pausedAt)}. Figures are from the last synchronization.`);
     if (active.lastError) return out("failed", last, active.lastError);
     if (seen === null) return out(active.lastSuccessAt ? "offline" : "connecting", last, active.lastSuccessAt ? null : "Waiting for the connector's first message.");
     if (now - seen > OFFLINE_AFTER_MS) return out("offline", last, "The connector has not reported recently. MT5 or the PC may be closed.");
