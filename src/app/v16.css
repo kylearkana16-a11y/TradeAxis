@@ -1344,8 +1344,11 @@ body[data-scroll-locked] .auto-scrollbar:not([data-in-dialog=true]) {
   .live-table.compact .col-3 {
     display: none;
   }
-  .live-table.compact :is(th, td) {
+  .live-overview .live-table.compact tr > :is(th, td) {
     padding-inline: 5px;
+  }
+  .live-overview .live-table.compact tr > :first-child {
+    padding-left: 12px;
   }
   .live-table.compact :is(tbody, thead, tfoot) :is(td, th) {
     min-width: 0;
@@ -1354,8 +1357,14 @@ body[data-scroll-locked] .auto-scrollbar:not([data-in-dialog=true]) {
     white-space: normal;
     line-height: 1.2;
   }
-  .live-table.compact .row-more {
+  .live-overview .live-table.compact tr > .row-more {
+    width: 36px;
     padding: 0;
+  }
+}
+@container (max-width: 300px) {
+  .live-table.compact .col-4 {
+    display: none;
   }
 }
 /* P2J-R2: a list of settings with one switch each, and the automatic screenshots card built on it. */

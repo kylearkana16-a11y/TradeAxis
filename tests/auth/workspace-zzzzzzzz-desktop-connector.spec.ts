@@ -373,7 +373,10 @@ test("P2J-R2: Overview shows compact live data under the calendar: scope, pages 
   // A phone keeps the main columns; the rest is one button away.
   await page.setViewportSize({ width: 390, height: 900 });
   await expect(live.getByRole("columnheader", { name: "Stop loss" })).toBeHidden();
-  expect(await live.locator("[data-slot=table-container]").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0); // the result is on screen
+  for (const width of [390, 320]) { // the result is on screen without scrolling the table
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(() => live.locator("[data-slot=table-container]").evaluate((el) => el.scrollWidth - el.clientWidth), { message: `table at ${width}` }).toBeLessThanOrEqual(0);
+  }
   await expect(live.locator(".live-figure-value.negative, .live-figure-value.positive")).toHaveCount(1);
   await live.getByRole("button", { name: /^Show details of/ }).first().click();
   await expect(live.locator(".row-details")).toContainText("Stop loss");

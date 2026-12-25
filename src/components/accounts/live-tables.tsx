@@ -151,6 +151,7 @@ export function PositionsTable({ live, currency, accountId, compact = false, pag
   const lots = sumDecimals(live.positions.map((p) => p.volume), 8);
   const second = compact ? "col-2" : undefined;
   const third = compact ? "col-3" : undefined;
+  const fourth = compact ? "col-4" : undefined;
   return (
     <>
       <LiveFrame rows={paging.rows.length} size={paging.size} pages={paging.pages} turn={paging.turn}>
@@ -159,7 +160,7 @@ export function PositionsTable({ live, currency, accountId, compact = false, pag
             <TableRow>
               {!compact && <TableHead>Ticket</TableHead>}
               <TableHead>Symbol</TableHead><TableHead>Side</TableHead><NumHead className={third}>{compact ? "Lots" : "Volume"}</NumHead>
-              <NumHead className={third}>Entry price</NumHead><NumHead>Current price</NumHead><NumHead className={second}>Stop loss</NumHead>
+              <NumHead className={third}>Entry price</NumHead><NumHead className={fourth}>Current price</NumHead><NumHead className={second}>Stop loss</NumHead>
               <NumHead className={second}>Take profit</NumHead><NumHead>Floating P&L</NumHead>
               {compact && <TableHead className="row-more"><span className="sr-only">Details</span></TableHead>}
             </TableRow>
@@ -173,14 +174,14 @@ export function PositionsTable({ live, currency, accountId, compact = false, pag
                   <TableCell><SideBadge side={p.direction} /></TableCell>
                   <Num className={third}>{volume(p.volume)}</Num>
                   <Num className={third}>{price(p.symbol, p.openPrice)}</Num>
-                  <Num><LiveValue value={p.currentPrice}>{price(p.symbol, p.currentPrice)}</LiveValue></Num>
+                  <Num className={fourth}><LiveValue value={p.currentPrice}>{price(p.symbol, p.currentPrice)}</LiveValue></Num>
                   <Num className={second}>{price(p.symbol, p.stopLoss)}</Num>
                   <Num className={second}>{price(p.symbol, p.takeProfit)}</Num>
                   <Num className={cn("font-medium", p.profit !== null && toneOf(Number(p.profit)))}><LiveValue result value={p.profit}>{money(p.profit, currency, true)}</LiveValue></Num>
                   {compact && <MoreButton open={open === p.ticket} onToggle={() => setOpen(open === p.ticket ? null : p.ticket)} label={`${p.symbol} ${p.direction}`} />}
                 </TableRow>
                 {compact && open === p.ticket && (
-                  <RowDetails items={[["Lots", volume(p.volume)], ["Entry price", price(p.symbol, p.openPrice)], ["Stop loss", price(p.symbol, p.stopLoss)], ["Take profit", price(p.symbol, p.takeProfit)], ["Ticket", p.ticket], ["Opened", syncTime(p.openedAt)]]} />
+                  <RowDetails items={[["Lots", volume(p.volume)], ["Entry price", price(p.symbol, p.openPrice)], ["Current price", price(p.symbol, p.currentPrice)], ["Stop loss", price(p.symbol, p.stopLoss)], ["Take profit", price(p.symbol, p.takeProfit)], ["Ticket", p.ticket], ["Opened", syncTime(p.openedAt)]]} />
                 )}
               </Fragment>
             ))}
@@ -189,7 +190,7 @@ export function PositionsTable({ live, currency, accountId, compact = false, pag
             <TableRow>
               <TableCell colSpan={compact ? 2 : 3}>{`Total · ${live.positions.length} ${live.positions.length === 1 ? "position" : "positions"}`}</TableCell>
               <Num className={third}>{volume(lots)}</Num>
-              {compact ? <><TableCell className="col-3" /><TableCell /><TableCell className="col-2" /><TableCell className="col-2" /></> : <TableCell colSpan={4} />}
+              {compact ? <><TableCell className="col-3" /><TableCell className="col-4" /><TableCell className="col-2" /><TableCell className="col-2" /></> : <TableCell colSpan={4} />}
               <Num className={toneOf(Number(total))} data-testid="positions-total">{formatIn(Number(total), currency, true)}</Num>
               {compact && <TableCell className="row-more" />}
             </TableRow>
