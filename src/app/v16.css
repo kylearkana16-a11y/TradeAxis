@@ -1270,6 +1270,15 @@ body[data-scroll-locked] .auto-scrollbar:not([data-in-dialog=true]) {
   padding: 1px 4px;
   border-radius: 4px;
 }
+.live-figure-value.positive {
+  color: var(--positive);
+}
+.live-figure-value.negative {
+  color: var(--negative);
+}
+.live-overview .live-table table {
+  min-width: 0;
+}
 .live-overview .live-panel {
   container-type: inline-size;
 }
@@ -1283,8 +1292,10 @@ body[data-scroll-locked] .auto-scrollbar:not([data-in-dialog=true]) {
 .row-more button {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+  padding: 0;
   border: 0;
   border-radius: 6px;
   background: none;
@@ -1334,10 +1345,17 @@ body[data-scroll-locked] .auto-scrollbar:not([data-in-dialog=true]) {
     display: none;
   }
   .live-table.compact :is(th, td) {
-    padding-inline: 8px;
+    padding-inline: 5px;
   }
-  .live-table.compact :is(td, th).num {
+  .live-table.compact :is(tbody, thead, tfoot) :is(td, th) {
     min-width: 0;
+  }
+  .live-table.compact th {
+    white-space: normal;
+    line-height: 1.2;
+  }
+  .live-table.compact .row-more {
+    padding: 0;
   }
 }
 /* P2J-R2: a list of settings with one switch each, and the automatic screenshots card built on it. */
