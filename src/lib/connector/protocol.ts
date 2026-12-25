@@ -466,6 +466,28 @@ export function toTradeDealRow(d: SyncDeal, zone: string, line: number): TradeDe
   };
 }
 
+/* ---------------- P2J-R2: the dashboard's connection code ---------------- */
+
+/**
+ * The owner selects saved MT5 accounts in TradeAxis and gets one connection code for TradeAxis Connector. 12 characters of the 31-letter
+ * alphabet (about 59 bits), valid 10 minutes, shown once, redeemed once for all of its accounts. It authorizes reporting for exactly those
+ * accounts and nothing else; it is a pairing secret, not a second sign-in factor.
+ */
+export const CONNECT_CODE = { length: 12, group: 4, minutes: 10, maxAccounts: 20 } as const;
+
+/** "ABCD-EFGH-JKLM", as the dashboard shows it. */
+export const groupedCode = (code: string) => code.match(new RegExp(`.{1,${CONNECT_CODE.group}}`, "g"))?.join("-") ?? code;
+
+/** The code of a connector's request, with the spaces, dashes and letter case a person may type; or why it cannot be one. */
+export function parseConnectRequest(body: unknown): { code: string } | Fail {
+  if (!isObject(body) || body.v !== PROTOCOL_VERSION) return { error: "Unsupported connector version. Update TradeAxis Connector." };
+  const code = typeof body.code === "string" && body.code.length <= 40 ? body.code.replace(/[\s-]/g, "").toUpperCase() : "";
+  if (code.length !== CONNECT_CODE.length || [...code].some((c) => !PAIRING.alphabet.includes(c))) {
+    return { error: `A connection code has ${CONNECT_CODE.length} letters and digits. Check it in TradeAxis.` };
+  }
+  return { code };
+}
+
 /** The broker zone suggested by the observed server offset: UTC, or New York close (+7, the common MT5 server time), else none. */
 export function suggestZone(offsetMinutes: number | null, now = Date.now()): string | null {
   if (offsetMinutes === null) return null;

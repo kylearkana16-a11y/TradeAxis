@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomBytes, randomInt } from "node:crypto";
-import { PAIRING } from "@/lib/connector/protocol";
+import { CONNECT_CODE, PAIRING } from "@/lib/connector/protocol";
 
 /**
  * P2J connector secrets. A pairing code (shown once, 10 minutes) and a device token (32 random bytes, given to the connector once) are
@@ -10,11 +10,19 @@ import { PAIRING } from "@/lib/connector/protocol";
 
 export const sha256 = (secret: string) => createHash("sha256").update(secret, "utf8").digest("hex");
 
-export function newPairingCode(): string {
+function randomCode(length: number): string {
   let code = "";
-  for (let i = 0; i < PAIRING.length; i++) code += PAIRING.alphabet[randomInt(PAIRING.alphabet.length)];
+  for (let i = 0; i < length; i++) code += PAIRING.alphabet[randomInt(PAIRING.alphabet.length)];
   return code;
 }
+export const newPairingCode = () => randomCode(PAIRING.length);
+
+/**
+ * P2J-R2 connection code: one code, one stored hash per selected account (its slot), because every device row keeps its own unique hash.
+ * The prefix separates it from the Expert Advisor's pairing codes and the browser authorization, so neither can redeem the other.
+ */
+export const newConnectCode = () => randomCode(CONNECT_CODE.length);
+export const connectCodeHash = (code: string, slot: number) => sha256(`connect:v1:${slot}:${code}`);
 
 export const newDeviceToken = () => `tax1_${randomBytes(32).toString("base64url")}`;
 
@@ -35,6 +43,12 @@ export function bearerToken(header: string | null): string | null {
 
 const buckets = new Map<string, { count: number; resetAt: number }>();
 
+/** True once `key` used up its `limit`, without counting this look. */
+export function limitReached(key: string, limit: number, now = Date.now()): boolean {
+  const bucket = buckets.get(key);
+  return bucket !== undefined && bucket.resetAt > now && bucket.count >= limit;
+}
+
 /** True while `key` stays within `limit` requests per `windowMs`. */
 export function withinLimit(key: string, limit: number, windowMs: number, now = Date.now()): boolean {
   if (buckets.size > 10_000) for (const [k, b] of buckets) if (b.resetAt <= now) buckets.delete(k);
@@ -50,6 +64,9 @@ export function withinLimit(key: string, limit: number, windowMs: number, now = 
 export const RATE = {
   /** Pairing attempts per client address. With 50-bit codes valid 10 minutes, guessing is hopeless; this also limits the noise. */
   pair: { limit: 10, windowMs: 10 * 60_000 },
+  /** P2J-R2 connection codes: attempts per client address, and wrong codes from all addresses together (an address can be forged). */
+  connect: { limit: 10, windowMs: 10 * 60_000 },
+  connectWrong: { limit: 100, windowMs: 10 * 60_000 },
   /** Messages per device token: the connector needs about 2 a minute, plus history pages during a backfill. */
   sync: { limit: 120, windowMs: 60_000 },
   /** P2J-R1-R live pictures per device token: at most one a second, plus one for each position or order change. Never stored. */

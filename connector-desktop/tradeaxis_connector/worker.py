@@ -28,7 +28,7 @@ from .capture import CaptureLink, CaptureState, installed
 from .detect import running_paths
 from .readonly import ReadOnlyMT5
 from .log import setup as log_setup
-from .store import AccountState, Settings, account_key, load_account, mask
+from .store import AccountState, Settings, account_key, adopt_state, load_account, mask
 
 log = logging.getLogger("tradeaxis")  # configured per process in its entry point (log_setup)
 
@@ -57,6 +57,11 @@ def utc(seconds: float) -> datetime:
 
 def fingerprint(value: Any) -> str:
     return hashlib.sha1(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def same_account(after: Any, before: Any) -> bool:
+    """Login, server and currency are unchanged since `before` was read."""
+    return after is not None and (int(after.login), str(after.server), str(after.currency)) == (int(before.login), str(before.server), str(before.currency))
 
 
 class Reader:
@@ -231,6 +236,9 @@ class TerminalWorker:
     def add(self, key: str) -> None:
         state = load_account(key)
         if state is not None and state.device_token():
+            if same_path(state.terminal_path or ".") != same_path(self.path):
+                state.terminal_path = self.path  # P2J-R2: the owner opened this account in this terminal
+                state.save()
             self.runs[key] = AccountRun(state)
 
     def command(self, name: str, key: str | None = None, value: Any = None) -> None:
@@ -241,8 +249,14 @@ class TerminalWorker:
             self.settings = value
         elif name == "add" and key:
             self.add(key)
+        elif name == "adopt" and key and isinstance(value, dict):
+            # P2J-R2: a new connection code replaced this account's authorization. Saved here, by the only process that writes the file now.
+            self.runs.pop(key, None)
+            adopt_state(value)
+            self.add(key)
         elif name == "remove" and key:
             self.runs.pop(key, None)
+            self.report({"terminalPath": self.path, "removed": key})  # from now on this process never writes that account's file
         elif run and name in ("pause", "resume"):
             run.state.paused = name == "pause"
             run.state.save()
@@ -253,6 +267,13 @@ class TerminalWorker:
             run.next_try = 0
             run.full = True
             self.emit(run)
+        elif run and name == "sync" and run.state.awaiting:
+            # The owner's "Sync This Account": only for the account that is open in this terminal at this moment.
+            if self.signed_in == run.state.key:
+                run.state.awaiting = False
+                run.state.save()
+                run.full, run.next_try, run.failures = True, 0, 0
+                self.set(run, "synchronizing", "Reading the account from MT5.")
         elif run and name in ("sync", "reconnect"):
             run.full, run.next_try, run.failures = True, 0, 0
             if name == "reconnect":
@@ -266,7 +287,7 @@ class TerminalWorker:
         self.report({
             "key": s.key, "terminal": self.path, "status": run.status, "detail": run.detail, "lastSuccess": run.last_success,
             "paused": s.paused, "label": s.label, "login": s.login, "server": s.server, "company": s.company, "environment": s.environment,
-            "currency": s.currency, **run.snapshot, "capture": run.capture.status, "captureDetail": run.capture.detail,
+            "currency": s.currency, "awaiting": s.awaiting, **run.snapshot, "capture": run.capture.status, "captureDetail": run.capture.detail,
             "dataPath": self.link.data_path if self.link else "",
         })
 
@@ -277,19 +298,20 @@ class TerminalWorker:
             self.emit(run)
 
     def step(self) -> None:
-        """One pass: attach if needed, then serve the signed-in account if it is one of ours."""
+        """One pass: attach if needed, then serve the signed-in account if it is one of ours. Without accounts (P2J-R2) it only reports who
+        is signed in, so the supervisor notices when the owner opens an authorized account in this terminal."""
         now = self.clock()
-        if not self.runs:
-            return
         for run in list(self.runs.values()):
             self.report_pause(run, now)
         if not self.reader.attached:
             if now < self.next_attach:
                 return
-            log.info("attaching to %s", self.path)
+            if not self.attach_failures:
+                log.info("attaching to %s", self.path)
             # Only attach to a running terminal: initialize() would otherwise start MT5, signed in to whatever account it saved.
             ok = self.is_running() and self.reader.attach()
             if not ok:
+                self.seen(None)
                 self.attach_failures = min(self.attach_failures + 1, 6)
                 self.next_attach = now + (min(20, 5 * 2 ** self.attach_failures) if self.settings.auto_reconnect else 3600)
                 for run in self.runs.values():
@@ -307,23 +329,25 @@ class TerminalWorker:
             log.warning("terminal %s stopped answering: %s", self.path, type(error).__name__)
             self.reader.detach()
             self.next_attach = now + 5
+            self.seen(None)
             for run in self.runs.values():
                 if not run.state.paused:
                     self.fail(run, now, f"MT5 stopped answering ({type(error).__name__}). Retrying.")
             return
         if info is None:
-            self.signed_in = ""
+            self.seen(None)
+            for run in self.runs.values():
+                if not run.state.paused:
+                    self.set(run, "other_account", "MT5 is open but not signed in. Sign in to this account in MT5 to synchronize it.")
             self.reader.detach()
             self.next_attach = now + 5
             return
         key = account_key(str(int(info.login)), str(info.server))
         if key != self.signed_in:
-            self.signed_in = key
-            self.report({"terminalPath": self.path, "signedIn": payload.identity(info), "offsetMinutes": self.reader._offset,
-                         "terminal": payload.terminal_state(self.reader.terminal(), self.reader._offset)})
+            self.seen(info)
         for other, run in self.runs.items():
             if other != key and not run.state.paused:
-                self.set(run, "other_account", f"This terminal is signed in to another account (login {int(info.login)}). "
+                self.set(run, "other_account", f"MT5 is signed in to another account ({mask(str(int(info.login)))}). "
                          "Sign in to this account in MT5 to synchronize it; the connector never switches accounts.")
         run = self.runs.get(key)
         if run is None:
@@ -333,6 +357,9 @@ class TerminalWorker:
             return
         if info.currency != run.state.currency:
             self.set(run, "failed", "MT5 reports another account currency than the authorized one. Nothing is sent.")
+            return
+        if run.state.awaiting:
+            self.set(run, "ready", "Open in MT5 now. Click Sync This Account to start.")
             return
         if now < run.next_try:
             return
@@ -345,6 +372,16 @@ class TerminalWorker:
             self.next_attach = now + 5
             self.fail(run, now, f"Reading MT5 failed ({type(error).__name__}). Retrying.")
 
+    def seen(self, info: Any) -> None:
+        """Tells the supervisor which account this terminal is signed in to now; None when it is not signed in or does not answer."""
+        key = account_key(str(int(info.login)), str(info.server)) if info is not None else ""
+        if info is None and not self.signed_in:
+            return
+        self.signed_in = key
+        self.report({"terminalPath": self.path, "signedIn": None} if info is None else {
+            "terminalPath": self.path, "signedIn": payload.identity(info), "offsetMinutes": self.reader._offset,
+            "terminal": payload.terminal_state(self.reader.terminal(), self.reader._offset)})
+
     def is_running(self) -> bool:
         return same_path(self.path) in {same_path(p) for p in running_paths()}
 
@@ -355,7 +392,7 @@ class TerminalWorker:
         nothing and never touches the synchronization state. Runs between steps and while a synchronization request is under way."""
         run = self.runs.get(self.signed_in)
         now = self.clock()
-        if self.live_client is None or run is None or run.state.paused or not self.reader.attached or now < run.live_next:
+        if self.live_client is None or run is None or run.state.paused or run.state.awaiting or not self.reader.attached or now < run.live_next:
             return
         token = run.state.device_token()
         if not token:
@@ -373,7 +410,7 @@ class TerminalWorker:
             log.warning("live figures for %s: %s", mask(run.state.login), type(error).__name__)
             run.live_next = now + 5
             return
-        if after is None or int(after.login) != int(info.login) or str(after.server) != str(info.server):
+        if not same_account(after, info):
             run.live_next = now + 1
             return
         busy = bool(positions or orders)
@@ -434,8 +471,7 @@ class TerminalWorker:
 
         def confirmed() -> bool:
             """The terminal must still be signed in to the same account after reading: otherwise nothing read now is sent."""
-            after = self.reader.account()
-            return after is not None and int(after.login) == int(info.login) and str(after.server) == str(info.server)
+            return same_account(self.reader.account(), info)
 
         if deals_due:
             ok = self.sync_history(run, ident, terminal, account, positions, orders if orders is not None else self.reader.orders(), server_now, confirmed)
