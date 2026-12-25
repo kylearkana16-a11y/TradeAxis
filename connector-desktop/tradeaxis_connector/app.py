@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import logging
 import os
 import sys
 import threading
@@ -25,6 +26,7 @@ STATUS = {
     "offline": "MT5 closed", "paused": "Paused", "other_account": "Other account signed in", "revoked": "Not authorized",
 }
 SHOW_FLAG = "show.flag"
+QUIT_EVENT = "Local\\TradeAxisConnector.Quit"  # set by the installer and the uninstaller (build/installer.iss)
 MT5_DOWNLOAD = "https://www.metatrader5.com/en/download"
 
 
@@ -39,6 +41,24 @@ def single_instance() -> bool:
         (home() / SHOW_FLAG).write_text(str(time.time()))
         return False
     return True
+
+
+def on_quit_request(act) -> None:
+    """Calls `act` once when the installer or uninstaller asks this app to close. Closing the window only hides it, and the worker processes
+    have no window, so Windows cannot close the connector for an update by itself."""
+    if sys.platform != "win32":
+        return
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateEventW.restype = ctypes.c_void_p
+    kernel.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    event = kernel.CreateEventW(None, False, False, QUIT_EVENT)
+    if not event:
+        return
+
+    def wait():
+        if kernel.WaitForSingleObject(event, 0xFFFFFFFF) == 0:
+            act()
+    threading.Thread(target=wait, daemon=True, name="quit-request").start()
 
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -59,6 +79,18 @@ def set_autostart(on: bool) -> None:
                 pass
 
 
+def autostart_on() -> bool:
+    """What Windows will really do: the installer can write the same entry."""
+    if sys.platform != "win32":
+        return False
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+            return bool(winreg.QueryValueEx(key, APP_NAME)[0])
+    except OSError:
+        return False
+
+
 def tray_image():
     from PIL import Image, ImageDraw
     image = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
@@ -77,10 +109,17 @@ class App:
         self.root = tk.Tk()
         self.root.title(APP_NAME)
         self.root.geometry("980x560")
-        self.root.minsize(760, 420)
+        self.root.minsize(900, 460)
         self.root.configure(bg=BG)
+        if getattr(sys, "frozen", False):
+            try:
+                self.root.iconbitmap(default=sys.executable)
+            except tk.TclError:
+                pass
         self.root.protocol("WM_DELETE_WINDOW", self.hide)
         self.tray = None
+        self.closing = False
+        self.hinted = False
         self.auth: Authorization | None = None
         self.style()
         self.build()
@@ -88,6 +127,7 @@ class App:
         self.start_tray()
         if background and load_accounts():
             self.root.withdraw()
+        on_quit_request(lambda: self.root.after(0, self.quit))
         self.root.after(500, self.tick)
 
     def style(self) -> None:
@@ -96,9 +136,13 @@ class App:
         style.configure(".", background=BG, foreground=INK, font=("Segoe UI", 10))
         style.configure("Muted.TLabel", foreground=MUTED)
         style.configure("Title.TLabel", font=("Segoe UI Semibold", 15))
-        style.configure("Treeview", rowheight=28, fieldbackground="white", bordercolor=LINE)
-        style.configure("Treeview.Heading", font=("Segoe UI Semibold", 9), foreground=MUTED)
-        style.configure("Accent.TButton", foreground="white", background=ACCENT)
+        style.configure("Treeview", rowheight=32, fieldbackground="white", background="white", bordercolor=LINE, lightcolor="white", darkcolor="white")
+        style.map("Treeview", background=[("selected", "#e8eefc")], foreground=[("selected", INK)])
+        style.configure("Treeview.Heading", font=("Segoe UI Semibold", 9), foreground=MUTED, background=BG, relief="flat", padding=(4, 6))
+        style.configure("TButton", background="white", bordercolor=LINE, lightcolor="white", darkcolor="white", focuscolor=MUTED, padding=(12, 6))
+        style.map("TButton", background=[("active", "#f4f4f5"), ("disabled", BG)], foreground=[("disabled", "#a1a1aa")])
+        style.configure("Accent.TButton", foreground="white", background=ACCENT, bordercolor=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT, focuscolor="white")
+        style.configure("Horizontal.TProgressbar", troughcolor=LINE, background=ACCENT, bordercolor=LINE, lightcolor=ACCENT, darkcolor=ACCENT, thickness=6)
         style.map("Accent.TButton", background=[("active", "#1d4ed8"), ("disabled", "#93c5fd")])
 
     def build(self) -> None:
@@ -111,27 +155,37 @@ class App:
         self.summary = ttk.Label(self.root, style="Muted.TLabel", padding=(18, 0))
         self.summary.pack(fill="x")
 
+        # Closing the window and exiting are different things: both are named here, and Exit is in the tray menu as well.
+        foot = ttk.Frame(self.root, padding=(18, 8, 18, 12))
+        foot.pack(side="bottom", fill="x")
+        ttk.Separator(self.root).pack(side="bottom", fill="x")
+        ttk.Label(foot, style="Muted.TLabel", text="Closing this window keeps synchronization running in the tray.").pack(side="left")
+        ttk.Button(foot, text="Exit connector", command=self.exit).pack(side="right")
+        ttk.Button(foot, text="Run in background", command=self.hide).pack(side="right", padx=6)
+
         self.welcome = ttk.Frame(self.root, padding=40)
         ttk.Label(self.welcome, text="Connect your MT5 accounts", style="Title.TLabel").pack(anchor="w")
         ttk.Label(self.welcome, style="Muted.TLabel", wraplength=640, justify="left", text=(
-            "Open MetaTrader 5 and sign in as you normally do. TradeAxis Connector finds the account each terminal is signed in to and opens "
-            "TradeAxis in your browser so you can approve it. It is reporting-only: it never asks for your MT5 password and never places, "
-            "changes or closes a trade.")).pack(anchor="w", pady=(8, 16))
+            "1.  Open MetaTrader 5 and sign in as usual.\n"
+            "2.  Choose the accounts the connector finds.\n"
+            "3.  Approve them in your browser.\n\n"
+            "Reporting-only: it never asks for your MT5 password and never places, changes or closes a trade.")).pack(anchor="w", pady=(8, 16))
         ttk.Button(self.welcome, text="Find my MT5 accounts", style="Accent.TButton", command=self.add_accounts).pack(anchor="w")
 
         self.table_frame = ttk.Frame(self.root, padding=(18, 10, 18, 0))
         columns = ("account", "broker", "type", "login", "status", "last", "positions", "floating", "screenshots")
-        self.table = ttk.Treeview(self.table_frame, columns=columns, show="headings", selectmode="browse")
+        self.table = ttk.Treeview(self.table_frame, columns=columns, show="headings", selectmode="browse", height=4)
         for col, title, width in zip(columns, ("Account", "Broker · Platform", "Type", "Login", "Status", "Last sync", "Open", "Floating P&L", "Screenshots"),
-                                     (160, 170, 55, 75, 140, 80, 45, 105, 100)):
-            self.table.heading(col, text=title)
+                                     (150, 155, 50, 75, 125, 75, 45, 105, 160)):
+            self.table.heading(col, text=title, anchor="w" if col not in ("positions", "floating") else "e")
             self.table.column(col, width=width, anchor="w" if col not in ("positions", "floating") else "e")
-        self.table.pack(fill="both", expand=True)
         self.table.bind("<<TreeviewSelect>>", lambda _e: self.update_detail())
         self.detail = ttk.Label(self.table_frame, style="Muted.TLabel", wraplength=900, justify="left", padding=(0, 8))
-        self.detail.pack(fill="x")
+        # Placed from the bottom up: in a small window the table gives way, never the actions.
         bar = ttk.Frame(self.table_frame)
-        bar.pack(fill="x", pady=(0, 12))
+        bar.pack(side="bottom", fill="x", pady=(0, 12))
+        self.detail.pack(side="bottom", fill="x")
+        self.table.pack(fill="both", expand=True)
         self.buttons = {
             "sync": ttk.Button(bar, text="Sync now", command=lambda: self.selected_command("sync")),
             "pause": ttk.Button(bar, text="Pause", command=self.toggle_pause),
@@ -141,8 +195,9 @@ class App:
         }
         for button in self.buttons.values():
             button.pack(side="left", padx=(0, 6))
-        ttk.Button(bar, text="Pause all", command=lambda: self.supervisor.all("pause")).pack(side="right")
-        ttk.Button(bar, text="Resume all", command=lambda: self.supervisor.all("resume")).pack(side="right", padx=6)
+        self.all_bar = ttk.Frame(bar)  # shown with two or more accounts only
+        ttk.Button(self.all_bar, text="Pause all", command=lambda: self.supervisor.all("pause")).pack(side="right")
+        ttk.Button(self.all_bar, text="Resume all", command=lambda: self.supervisor.all("resume")).pack(side="right", padx=6)
 
     # ---------- refresh ----------
 
@@ -156,6 +211,15 @@ class App:
         return out
 
     def tick(self) -> None:
+        if self.closing:
+            return
+        try:
+            self.refresh()
+        except OSError as error:  # a file busy for a moment never stops the window's updates
+            logging.getLogger("tradeaxis").warning("window refresh: %s", type(error).__name__)
+        self.root.after(1000, self.tick)
+
+    def refresh(self) -> None:
         self.supervisor.poll()
         if (home() / SHOW_FLAG).exists():
             (home() / SHOW_FLAG).unlink(missing_ok=True)
@@ -164,6 +228,10 @@ class App:
         if rows:
             self.welcome.pack_forget()
             self.table_frame.pack(fill="both", expand=True)
+            if len(rows) > 1:
+                self.all_bar.pack(side="right")
+            else:
+                self.all_bar.pack_forget()
         else:
             self.table_frame.pack_forget()
             self.welcome.pack(fill="both", expand=True)
@@ -176,7 +244,7 @@ class App:
                 mask(row["login"]), "Paused" if row["paused"] else STATUS.get(row.get("status", ""), "Starting"),
                 time.strftime("%H:%M:%S", time.localtime(last)) if last else "never", row.get("positions", "—"),
                 f"{row['floating']} {row['currency']}" if row.get("floating") is not None else "N/A",
-                shots.describe(row.get("capture", "disabled")),
+                shots.describe(row.get("capture", "disabled")).removesuffix(" by the broker"),
             )
             if row["key"] in existing:
                 self.table.item(row["key"], values=values)
@@ -192,7 +260,6 @@ class App:
         self.update_detail()
         if self.tray is not None:
             self.tray.title = f"{APP_NAME}: {live} of {len(rows)} synchronizing"
-        self.root.after(1000, self.tick)
 
     def selected(self) -> dict | None:
         chosen = self.table.selection()
@@ -254,9 +321,28 @@ class App:
             self.quit()
         else:
             self.root.withdraw()
+            if not self.hinted:
+                self.hinted = True
+                try:
+                    self.tray.notify("Still running in the background. Right-click this icon and choose Exit to stop it.", APP_NAME)
+                except Exception:  # notifications are switched off in Windows: the window's footer says the same
+                    pass
+
+    def exit(self) -> None:
+        if messagebox.askyesno(APP_NAME, "Exit TradeAxis Connector?\n\nSynchronization stops until you open it again; it then catches up by "
+                               "itself. MetaTrader 5 and your trades are not affected."):
+            self.quit()
 
     def quit(self) -> None:
+        """Exits completely: workers save and stop first. Used by Exit, by the tray and by the installer."""
+        if self.closing:
+            return
+        self.closing = True
+        log = logging.getLogger("tradeaxis")
+        log.info("exiting: stopping %d worker(s)", len(self.supervisor.workers))
+        self.root.withdraw()
         self.supervisor.stop()
+        log.info("exited")
         if self.tray is not None:
             self.tray.stop()
         self.root.destroy()
@@ -268,12 +354,12 @@ class App:
             return
         later = lambda f: (lambda *_: self.root.after(0, f))  # noqa: E731 - tray callbacks run on the tray's thread
         menu = pystray.Menu(
-            pystray.MenuItem("Open Connector", later(self.show), default=True),
+            pystray.MenuItem("Open TradeAxis Connector", later(self.show), default=True),
             pystray.MenuItem(lambda _i: self.summary.cget("text")[:60] or "Starting", None, enabled=False),
             pystray.MenuItem("Pause all", later(lambda: self.supervisor.all("pause"))),
             pystray.MenuItem("Resume all", later(lambda: self.supervisor.all("resume"))),
             pystray.MenuItem("Settings", later(lambda: (self.show(), self.open_settings()))),
-            pystray.MenuItem("Exit", later(self.quit)),
+            pystray.MenuItem("Exit (stops synchronization)", later(self.quit)),
         )
         self.tray = pystray.Icon("TradeAxisConnector", tray_image(), APP_NAME, menu)
         self.tray.run_detached()
@@ -296,8 +382,9 @@ class DetectDialog:
         frame.pack(fill="both", expand=True)
         ttk.Label(frame, text="MT5 terminals on this PC", style="Title.TLabel").pack(anchor="w")
         self.note = ttk.Label(frame, style="Muted.TLabel", wraplength=800, justify="left",
-                              text="Looking for MetaTrader 5… Each running terminal is asked which account it is signed in to. Nothing is changed in MT5.")
+                              text="Looking for MetaTrader 5… Nothing is changed in MT5.")
         self.note.pack(anchor="w", pady=(4, 8))
+        self.progress = ttk.Progressbar(frame, mode="indeterminate")
         self.table = ttk.Treeview(frame, columns=("terminal", "account", "state"), show="headings", selectmode="extended", height=8)
         for col, title, width in (("terminal", "Terminal", 260), ("account", "Signed-in account", 300), ("state", "Status", 240)):
             self.table.heading(col, text=title)
@@ -314,7 +401,9 @@ class DetectDialog:
         self.scan()
 
     def scan(self) -> None:
-        self.note.configure(text="Looking for MetaTrader 5… Each running terminal is asked which account it is signed in to. Nothing is changed in MT5.")
+        self.note.configure(text="Looking for MetaTrader 5… Nothing is changed in MT5.")
+        self.progress.pack(fill="x", pady=(0, 8), before=self.table)
+        self.progress.start(12)
         self.table.delete(*self.table.get_children())
 
         def work():
@@ -324,6 +413,8 @@ class DetectDialog:
 
     def show(self, found: list[Detected]) -> None:
         self.found = found
+        self.progress.stop()
+        self.progress.pack_forget()
         self.table.delete(*self.table.get_children())
         for i, item in enumerate(found):
             ident = item.identity
@@ -336,8 +427,7 @@ class DetectDialog:
         if eligible:
             self.table.selection_set(eligible)
         self.note.configure(text=f"{len(found)} terminal{'s' if len(found) != 1 else ''} found, {len(eligible)} ready to connect. "
-                                 "One terminal is signed in to one account at a time: to add another account, sign it in to another MT5 terminal "
-                                 "(Set up another MT5 terminal… guides you), then connect it." if found else
+                                 "Each terminal holds one account at a time; use Set up another MT5 terminal… for a second account." if found else
                             "No MetaTrader 5 found. Install MT5 from your broker or MetaQuotes, sign in, then scan again.")
 
     def eligible_selection(self) -> list[Detected]:
@@ -369,6 +459,9 @@ class AuthorizeDialog:
         ttk.Label(frame, text=auth.code, font=("Consolas", 22, "bold")).pack(anchor="w")
         self.state = ttk.Label(frame, wraplength=560, justify="left", padding=(0, 10))
         self.state.pack(anchor="w")
+        self.progress = ttk.Progressbar(frame, mode="indeterminate")
+        self.progress.pack(fill="x")
+        self.progress.start(12)
         bar = ttk.Frame(frame)
         bar.pack(fill="x", side="bottom")
         ttk.Button(bar, text="Open the page again", command=auth.open).pack(side="left")
@@ -410,6 +503,8 @@ class AuthorizeDialog:
             lines.append(f"TradeAxis: {errors[0]}")
         self.state.configure(text="\n".join(lines))
         if not waiting:
+            self.progress.stop()
+            self.progress.pack_forget()
             self.top.after(2500, self.top.destroy)
 
 
@@ -643,7 +738,7 @@ class SettingsDialog:
         self.url = tk.StringVar(value=s.server_url)
         ttk.Entry(frame, textvariable=self.url, width=50).pack(anchor="w", pady=(2, 10))
         self.reconnect = tk.BooleanVar(value=s.auto_reconnect)
-        self.autostart = tk.BooleanVar(value=s.start_with_windows)
+        self.autostart = tk.BooleanVar(value=autostart_on())
         self.low = tk.BooleanVar(value=s.low_resource)
         ttk.Checkbutton(frame, text="Reconnect automatically when MT5 or TradeAxis comes back", variable=self.reconnect).pack(anchor="w")
         ttk.Checkbutton(frame, text="Start with Windows (runs in the background, in the tray)", variable=self.autostart).pack(anchor="w")

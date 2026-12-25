@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 import { Client } from "pg";
 import { open } from "../e2e/hydrated";
@@ -96,12 +96,91 @@ test("setup: the owner adds the account in Accounts (Real/Demo and type chosen t
   const card = page.locator(".connection-card").filter({ hasText: LABEL });
   await card.getByRole("button", { name: `Connect MT5: ${LABEL}` }).click();
   const panel = page.getByTestId("mt5-connect-panel");
-  await expect(panel.getByRole("link", { name: "Download TradeAxis Connector" })).toHaveAttribute("href", "/connector/TradeAxisConnectorSetup.exe");
+  await expect(panel.getByRole("link", { name: "Download Connector" })).toHaveAttribute("href", "/connector/TradeAxisConnectorSetup.exe");
   await expect(panel.getByRole("button", { name: "Create pairing code" })).toBeHidden();
-  await panel.getByText("Fallback: MT5 Expert Advisor (manual pairing)").click();
+  await panel.getByText("Advanced connection options").click();
   await expect(panel.getByRole("button", { name: "Create pairing code" })).toBeVisible();
   await panel.scrollIntoViewIfNeeded();
   await shot("1-connect-mt5-desktop-first");
+});
+
+test("P2J-R1-FIX: the panel states only what is true, helps when nothing opens, and fits every width in both themes", async () => {
+  // CI has no installer: a synthetic file stands in for it, and the page reads its real size and hash.
+  const exe = "public/connector/TradeAxisConnectorSetup.exe";
+  const about = "public/connector/TradeAxisConnectorSetup.json";
+  if (existsSync(exe)) throw new Error("This test writes its own installer file and never replaces a real one.");
+  const body = Buffer.alloc(3 * 1_048_576, 7);
+  const sha256 = createHash("sha256").update(body).digest("hex");
+  const panel = page.getByTestId("mt5-connect-panel");
+  const card = page.locator(".connection-card").filter({ hasText: LABEL });
+  const show = async () => {
+    await open(page, "/accounts/connections");
+    await card.getByRole("button", { name: `Connect MT5: ${LABEL}` }).click();
+    await expect(panel).toBeVisible();
+  };
+  try {
+    writeFileSync(exe, body);
+    // A description of another file: no version is shown rather than a wrong one.
+    writeFileSync(about, JSON.stringify({ version: "9.9.9", bytes: 1, sha256: "0".repeat(64) }));
+    await show();
+    await expect(panel.getByRole("link", { name: "Open Connector" })).toHaveAttribute("href", "tradeaxis-connector://open");
+    await expect(panel.getByTestId("installer-info")).toHaveCount(0);
+    writeFileSync(about, JSON.stringify({ version: "1.2.3", bytes: body.length, sha256 }));
+    await show();
+    await expect(panel.getByTestId("installer-info")).toHaveText("Version 1.2.3 · 3.0 MB · Windows 64-bit");
+
+    // Downloading is not installing: step 1 stays the current step and Download stays first.
+    const steps = panel.getByRole("list", { name: "Steps" }).getByRole("listitem");
+    await expect(steps).toHaveCount(3);
+    const [download] = await Promise.all([page.waitForEvent("download"), panel.getByRole("link", { name: "Download Connector" }).click()]);
+    expect(download.suggestedFilename()).toBe("TradeAxisConnectorSetup.exe");
+    await expect(panel.getByRole("status")).toContainText("Then choose Open Connector.");
+    await expect(steps.nth(0)).toHaveAttribute("aria-current", "step");
+    await expect(panel.locator(".mt5-steps .done")).toHaveCount(0);
+
+    // Opening claims nothing either, and leads to help and the download.
+    await panel.getByRole("link", { name: "Open Connector" }).evaluate((el) => el.addEventListener("click", (e) => e.preventDefault()));
+    await panel.getByRole("link", { name: "Open Connector" }).click();
+    await expect(panel.getByRole("status")).toContainText("Nothing opened?");
+    await panel.getByRole("status").getByRole("button", { name: "Troubleshooting" }).click();
+    await expect(panel.getByTestId("installer-sha256")).toHaveText(sha256);
+    await expect(panel).not.toContainText("Connected");
+
+    // Keyboard: the collapsed options open with Enter.
+    await panel.locator("summary", { hasText: "Advanced connection options" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(panel.getByRole("button", { name: "Create pairing code" })).toBeVisible();
+
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
+      for (const width of [320, 390, 768, 1024, 1440, 1920]) {
+        await page.setViewportSize({ width, height: 900 });
+        const problems = await page.evaluate(() => {
+          const out: string[] = [];
+          const root = document.documentElement;
+          if (root.scrollWidth > root.clientWidth) out.push(`page overflows by ${root.scrollWidth - root.clientWidth}`);
+          for (const box of document.querySelectorAll<HTMLElement>("[data-testid=mt5-connect-panel], .conn-list")) {
+            const edge = box.getBoundingClientRect();
+            for (const el of box.querySelectorAll<HTMLElement>("h2, h3, p, li, a, button, code, summary, .badge, .conn-detail")) {
+              const r = el.getBoundingClientRect();
+              if (r.width && (r.left < edge.left + 11 || r.right > edge.right - 11)) out.push(`near the border: ${el.textContent?.slice(0, 40)}`);
+            }
+            const buttons = [...box.querySelectorAll<HTMLElement>("a.btn, button.btn")].map((b) => b.getBoundingClientRect()).filter((r) => r.width);
+            buttons.forEach((a, i) => buttons.slice(i + 1).forEach((b) => {
+              if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) out.push("buttons overlap");
+            }));
+          }
+          return out;
+        });
+        expect(problems, `${theme} ${width}`).toEqual([]);
+        await shot(`fix-panel-${theme}-${width}`);
+      }
+    }
+  } finally {
+    rmSync(exe, { force: true });
+    rmSync(about, { force: true });
+    await page.setViewportSize({ width: 1440, height: 900 });
+  }
 });
 
 test("C, D, K: approve in the browser; the connector claims once with its verifier and synchronizes", async () => {
@@ -141,10 +220,10 @@ test("C, D, K: approve in the browser; the connector claims once with its verifi
   expect(await count("SELECT count(*) AS n FROM app.open_positions p JOIN app.accounts a ON a.id = p.account_id WHERE a.login = $1", [LOGIN])).toBe(1);
   expect(await count("SELECT count(*) AS n FROM app.accounts WHERE login IN ($1, $2)", [LOGIN, unknown.login])).toBe(1);
 
-  // This browser now offers Open TradeAxis Connector instead of another download.
+  // This browser now leads with Open Connector instead of another download.
   await open(page, "/accounts/connections");
   await page.getByRole("button", { name: "+ Connect MT5", exact: true }).click();
-  await expect(page.getByTestId("mt5-connect-panel").getByRole("link", { name: "Open TradeAxis Connector" })).toHaveAttribute("href", "tradeaxis-connector://open");
+  await expect(page.getByTestId("mt5-connect-panel").getByRole("link", { name: "Open Connector" })).toHaveAttribute("href", "tradeaxis-connector://open");
   await shot("4-open-connector");
 });
 
