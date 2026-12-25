@@ -3,6 +3,10 @@ import {
   CADENCE, CHALLENGE, DESKTOP, PAIRING, brokerInstant, serverKeyOf, suggestZone, toTradeDealRow, type DesktopClaim, type DetectedAccount, type PairRequest,
   type SyncBatch, type SyncDeal,
 } from "@/lib/connector/protocol";
+import type { LiveOrder, LivePicture } from "@/lib/connector/live";
+import {
+  announce, deviceEpoch, dropPicture, forgetDevices, ordersOf, publishPicture, setPicturePaused, trustedDevices, watched, type LiveDevice,
+} from "@/server/live-hub";
 import { accountSync, OFFLINE_AFTER_MS, type AccountSync, type DeviceState } from "@/lib/connector/state";
 import { isSupportedZone, parseDecimal, reviewDeals, type ExistingRecords, type PositionItem, type TradeDealRow } from "@/lib/mt5-import";
 import { detectAccount } from "@/lib/mt5-report";
@@ -130,12 +134,24 @@ export function createPairing(viewer: VerifiedClaims) {
   });
 }
 
+/** After the commit, accepted devices are checked again (`forgetDevices`), so an ended connection stops its live figures at once. */
+async function thenForget<T>(work: Promise<T>): Promise<T> {
+  try {
+    return await work;
+  } finally {
+    forgetDevices();
+  }
+}
+/** The accounts whose connection a transaction ended; their pictures are removed once it is committed. */
+type Ended = { workspaceId: string; accountId: string }[];
+const dropEnded = (ended: Ended) => ended.forEach((e) => dropPicture(e.workspaceId, e.accountId));
+
 /**
  * The owner approves a paired connector for the account that matches its MT5 login, server and currency (detected again here, never taken
  * from the browser) and confirms the broker's server time zone. Any other connector of that account is revoked: one reporter per account.
  */
 export function approveDevice(viewer: VerifiedClaims, deviceId: string, zone: string) {
-  return inWorkspace(viewer, async (db, workspaceId) => {
+  return thenForget(inWorkspace(viewer, async (db, workspaceId) => {
     if (!isSupportedZone(zone)) throw new RecordError("invalid", "Choose the broker server time zone.");
     const device = await db.connectorDevice.findFirst({ where: { id: deviceId, workspaceId }, select: DEVICE });
     if (!device || device.status !== "pending") throw new RecordError("changed", "This connector is no longer waiting for approval. Reload the page.");
@@ -154,12 +170,13 @@ export function approveDevice(viewer: VerifiedClaims, deviceId: string, zone: st
     });
     await audit(db, viewer, workspaceId, "connector.approved", "connector_device", deviceId, { accountId: match.accountId, zone, replaced: others.length });
     return connectorDataOf(db, workspaceId);
-  });
+  }));
 }
 
 /** Revokes one connector (any state). Its token stops working at once; every synchronized record stays. */
 export function revokeDevice(viewer: VerifiedClaims, deviceId: string) {
-  return inWorkspace(viewer, async (db, workspaceId) => {
+  const ended: Ended = [];
+  return thenForget(inWorkspace(viewer, async (db, workspaceId) => {
     const device = await db.connectorDevice.findFirst({ where: { id: deviceId, workspaceId }, select: { id: true, status: true, accountId: true } });
     if (!device) throw new RecordError("missing", "This connector no longer exists.");
     if (device.status !== "revoked") {
@@ -168,9 +185,10 @@ export function revokeDevice(viewer: VerifiedClaims, deviceId: string) {
       // P2J-R1: screenshots this connector uploaded but that are not published yet are withdrawn: nothing publishes after revocation.
       await withdrawRevokedDevices(db, workspaceId, [deviceId]);
       await audit(db, viewer, workspaceId, "connector.revoked", "connector_device", deviceId, {});
+      if (device.status === "active" && device.accountId) ended.push({ workspaceId, accountId: device.accountId });
     }
     return connectorDataOf(db, workspaceId);
-  });
+  })).then((data) => (dropEnded(ended), data));
 }
 
 async function markDisconnected(db: Db, workspaceId: string, accountId: string) {
@@ -180,7 +198,9 @@ async function markDisconnected(db: Db, workspaceId: string, accountId: string) 
 
 /** Disconnects an account: every connector of it is revoked. Trades, journal, snapshots and history stay. */
 export function disconnectAccount(viewer: VerifiedClaims, accountId: string) {
-  return inWorkspace(viewer, async (db, workspaceId) => {
+  const ended: Ended = [];
+  return thenForget(inWorkspace(viewer, async (db, workspaceId) => {
+    ended.push({ workspaceId, accountId });
     const at = now();
     const { count } = await db.connectorDevice.updateMany({
       where: { workspaceId, accountId, status: { not: "revoked" } },
@@ -190,7 +210,7 @@ export function disconnectAccount(viewer: VerifiedClaims, accountId: string) {
     await withdrawRevokedDevices(db, workspaceId);
     await audit(db, viewer, workspaceId, "connector.disconnected", "account", accountId, { revoked: count });
     return connectorDataOf(db, workspaceId);
-  });
+  })).then((data) => (dropEnded(ended), data));
 }
 
 /** Asks the account's connector for a full resend at its next message (within about a minute). */
@@ -519,6 +539,7 @@ const sameDeal = (stored: Prisma.TradeDealGetPayload<object>, d: SyncDeal) =>
  * on the device (so the page can show Sync failed); it stores no broker data.
  */
 export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error: string }): Promise<ConnectorAnswer> {
+  let after = () => {}; // what open pages are told, only once the transaction is committed
   const result = await withConnector("device", tokenHash, async (db, owner) => {
     const [device] = await db.$queryRaw<{ id: string }[]>`SELECT id FROM app.connector_devices WHERE id = ${owner.deviceId}::uuid FOR UPDATE`;
     if (!device) return refuse(401, "revoked", "This connector was revoked. Pair it again in TradeAxis.");
@@ -637,11 +658,12 @@ export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error:
       const converted = batch.positions.map((p) => ({ p, at: brokerInstant(p.time, zone) }));
       const stored = new Map((await db.openPosition.findMany({ where })).map((r) => [r.ticket, r]));
       const keep = new Set(batch.positions.map((p) => p.ticket));
-      await db.openPosition.deleteMany({ where: { ...where, ticket: { notIn: [...keep] } } });
+      if ([...stored.keys()].some((t) => !keep.has(t))) await db.openPosition.deleteMany({ where: { ...where, ticket: { notIn: [...keep] } } });
       const fresh: Prisma.OpenPositionCreateManyInput[] = [];
+      const moved: { id: string; values: PositionValues }[] = [];
       for (const { p, at: openedAt } of converted) {
         if (typeof openedAt === "string") continue;
-        const values = {
+        const values: PositionValues = {
           symbol: p.symbol, direction: p.type === "buy" ? "Buy" : "Sell", volume: p.volume, openPrice: p.priceOpen, openedAt: new Date(openedAt), rawTime: p.time,
           currentPrice: p.priceCurrent, stopLoss: p.sl, takeProfit: p.tp, profit: p.profit, swap: p.swap, observedAt: at,
         };
@@ -649,14 +671,16 @@ export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error:
         if (!old) {
           fresh.push({ ...where, ticket: p.ticket, ...values });
           event("position_opened", `position:${p.ticket}:opened`, new Date(openedAt), { positionTicket: p.ticket });
-        } else if (changed(old, values)) await db.openPosition.update({ where: { id: old.id }, data: values });
+        } else if (changed(old, { ...values })) moved.push({ id: old.id, values });
       }
+      if (moved.length) await updatePositions(db, owner.workspaceId, accountId, moved);
       if (fresh.length) await db.openPosition.createMany({ data: fresh, skipDuplicates: true });
     }
     if (batch.orders) {
       counts.orders = batch.orders.length;
       const stored = new Map((await db.pendingOrder.findMany({ where })).map((r) => [r.ticket, r]));
-      await db.pendingOrder.deleteMany({ where: { ...where, ticket: { notIn: batch.orders.map((o) => o.ticket) } } });
+      const kept = new Set(batch.orders.map((o) => o.ticket));
+      if ([...stored.keys()].some((t) => !kept.has(t))) await db.pendingOrder.deleteMany({ where: { ...where, ticket: { notIn: [...kept] } } });
       for (const o of batch.orders) {
         const placed = brokerInstant(o.time, zone);
         const expires = o.expiration ? brokerInstant(o.expiration, zone) : null;
@@ -753,6 +777,13 @@ export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error:
     // P2J-R1 durable cleanup: held screenshot bytes past their deadline are dropped on every accepted message too, not only when the
     // owner opens TradeAxis (two indexed updates; usually nothing matches).
     await expireCaptures(db, owner.workspaceId);
+    after = () => {
+      if ("error" in batch) return;
+      const picture = pictureOf(accountId, zone, batch, at.getTime(), false, ordersOf(owner.workspaceId, accountId));
+      if (picture) publishPicture(owner.workspaceId, picture, Date.parse(batch.sentAt));
+      else setPicturePaused(owner.workspaceId, accountId, false);
+      if (counts.newDeals > 0) announce(owner.workspaceId, "records");
+    };
     return {
       status: 200,
       body: {
@@ -762,7 +793,120 @@ export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error:
       },
     } as ConnectorAnswer;
   });
+  if (result?.status === 200) after();
   return result ?? refuse(401, "revoked", "This connector is not paired or was revoked. Pair it again in TradeAxis.");
+}
+
+/* ---------------- P2J-R1-R: live pictures (memory only) ---------------- */
+
+/** The live picture of a message, or null when it does not carry the account figures and positions together. */
+function pictureOf(accountId: string, zone: string, batch: SyncBatch, received: number, streaming: boolean, unchanged: LiveOrder[] | null = null): Omit<LivePicture, "changedAt"> | null {
+  if (!batch.account || !batch.positions || !(batch.orders || unchanged)) return null;
+  const a = batch.account;
+  const time = (wall: string) => {
+    const at = brokerInstant(wall, zone);
+    return typeof at === "string" ? null : new Date(at).toISOString();
+  };
+  return {
+    accountId, receivedAt: new Date(received).toISOString(), streaming, terminalConnected: batch.terminal.connected, paused: false,
+    figures: {
+      balance: money2(a.balance), equity: money2(a.equity), floatingPl: money2(a.profit), margin: money2(a.margin), freeMargin: money2(a.freeMargin),
+      marginLevel: a.marginLevel === null ? null : money2(a.marginLevel), credit: money2(a.credit),
+    },
+    // A position whose time the zone cannot resolve is left out, as in the saved list.
+    positions: batch.positions.flatMap((p) => {
+      const openedAt = time(p.time);
+      return openedAt === null ? [] : [{
+        ticket: p.ticket, symbol: p.symbol, direction: p.type === "buy" ? "Buy" : "Sell", volume: p.volume, openPrice: p.priceOpen, openedAt, currentPrice: p.priceCurrent,
+        stopLoss: p.sl, takeProfit: p.tp, profit: p.profit === null ? null : money2(p.profit), swap: p.swap === null ? null : money2(p.swap),
+      }];
+    }),
+    orders: batch.orders === null ? unchanged! : batch.orders.flatMap((o) => {
+      const placedAt = time(o.time);
+      return placedAt === null ? [] : [{
+        ticket: o.ticket, symbol: o.symbol, type: o.type, volume: o.volume, price: o.price, stopLoss: o.sl, takeProfit: o.tp, placedAt,
+        expiresAt: o.expiration ? time(o.expiration) : null,
+      }];
+    }),
+    digits: Object.fromEntries(batch.symbols.map((x) => [x.symbol, x.digits])),
+  };
+}
+
+/**
+ * A live message comes every second; its device is not looked up every second. A checked device is checked again after `checkMs` (the
+ * current message does not wait for it) and never trusted beyond `trustMs`. Whatever ends or changes a connection in this process calls
+ * `forgetDevices` after its commit, so a revoked connector's next live message is refused.
+ */
+const LIVE_TRUST = { checkMs: 30_000, trustMs: 60_000 } as const;
+
+async function checkLiveDevice(tokenHash: string): Promise<LiveDevice | ConnectorAnswer> {
+  const epoch = deviceEpoch();
+  const found = await withConnector("device", tokenHash, async (db, owner): Promise<LiveDevice | ConnectorAnswer> => {
+    const d = await db.connectorDevice.findUniqueOrThrow({ where: { id: owner.deviceId } });
+    const account = d.accountId ? await db.account.findFirst({
+      where: { id: d.accountId, workspaceId: owner.workspaceId },
+      select: { archivedAt: true, login: true, server: true, currency: true, connection: { select: { brokerTimezone: true } } },
+    }) : null;
+    const zone = account?.connection?.brokerTimezone;
+    if (d.status !== "active" || !d.accountId || !account || account.archivedAt || !zone
+      || account.login.trim() !== d.mt5Login || serverKeyOf(account.server) !== d.mt5ServerKey || account.currency !== d.mt5Currency) {
+      return refuse(409, "account", "This connector's account is not ready for live figures.");
+    }
+    return { workspaceId: owner.workspaceId, accountId: d.accountId, login: d.mt5Login, serverKey: d.mt5ServerKey, currency: d.mt5Currency, zone };
+  });
+  if (epoch !== deviceEpoch()) return checkLiveDevice(tokenHash); // a connection changed meanwhile: what was read may be from before it
+  const result = found ?? refuse(401, "revoked", "This connector is not paired or was revoked. Pair it again in TradeAxis.");
+  if ("body" in result) trustedDevices().delete(tokenHash);
+  else trustedDevices().set(tokenHash, { device: result, at: Date.now(), checking: false });
+  return result;
+}
+
+/** One live message: authorized and identity-checked like a synchronization, shown on open pages, never stored. */
+export async function receiveLive(tokenHash: string, batch: SyncBatch): Promise<ConnectorAnswer> {
+  const received = Date.now();
+  const entry = trustedDevices().get(tokenHash);
+  let device: LiveDevice;
+  if (entry && received - entry.at < LIVE_TRUST.trustMs) {
+    device = entry.device;
+    if (received - entry.at > LIVE_TRUST.checkMs && !entry.checking) {
+      entry.checking = true;
+      void checkLiveDevice(tokenHash).catch(() => { entry.checking = false; });
+    }
+  } else {
+    const checked = await checkLiveDevice(tokenHash);
+    if ("body" in checked) return checked;
+    device = checked;
+  }
+  if (batch.identity.login !== device.login || serverKeyOf(batch.identity.server) !== device.serverKey || batch.identity.currency !== device.currency) {
+    return refuse(409, "identity", "MT5 is signed in to another account than the paired one. Nothing was shown.");
+  }
+  const sentAt = Date.parse(batch.sentAt);
+  if (Math.abs(sentAt - received) > 24 * 3_600_000) return refuse(422, "clock", "The PC clock is more than a day off. Correct it.");
+  const picture = pictureOf(device.accountId, device.zone, batch, received, true);
+  if (!picture) return refuse(422, "invalid", "A live message needs the account figures, positions and orders.");
+  const shown = publishPicture(device.workspaceId, picture, sentAt);
+  return { status: 200, body: { ok: true, shown, watched: watched(device.workspaceId) } };
+}
+
+/** The signed-in owner's workspace, for the live stream. */
+export const workspaceIdOf = (viewer: VerifiedClaims) => inWorkspace(viewer, async (_db, workspaceId) => workspaceId);
+
+interface PositionValues {
+  symbol: string; direction: string; volume: string; openPrice: string; openedAt: Date; rawTime: string; currentPrice: string | null; stopLoss: string | null;
+  takeProfit: string | null; profit: string | null; swap: string | null; observedAt: Date;
+}
+/** P2J-R1-R: every changed position in one statement. With the database far away, one round trip per position made each message take seconds. */
+async function updatePositions(db: Db, workspaceId: string, accountId: string, moved: readonly { id: string; values: PositionValues }[]) {
+  const of = <K extends keyof PositionValues>(key: K) => moved.map((m) => m.values[key]);
+  await db.$executeRaw`
+    UPDATE app.open_positions p SET symbol = v.symbol, direction = v.direction, volume = v.volume, open_price = v.open_price, opened_at = v.opened_at,
+      raw_time = v.raw_time, current_price = v.current_price, stop_loss = v.stop_loss, take_profit = v.take_profit, profit = v.profit, swap = v.swap,
+      observed_at = ${moved[0].values.observedAt}::timestamptz, updated_at = now()
+    FROM unnest(${moved.map((m) => m.id)}::uuid[], ${of("symbol")}::text[], ${of("direction")}::text[], ${of("volume")}::numeric[], ${of("openPrice")}::numeric[],
+      ${of("openedAt").map((d) => d.toISOString())}::timestamptz[], ${of("rawTime")}::text[], ${of("currentPrice")}::numeric[], ${of("stopLoss")}::numeric[],
+      ${of("takeProfit")}::numeric[], ${of("profit")}::numeric[], ${of("swap")}::numeric[])
+      AS v(id, symbol, direction, volume, open_price, opened_at, raw_time, current_price, stop_loss, take_profit, profit, swap)
+    WHERE p.id = v.id AND p.workspace_id = ${workspaceId}::uuid AND p.account_id = ${accountId}::uuid`;
 }
 
 /** True when any reported value differs from the stored row (observation time aside), so unchanged rows are not rewritten. */
@@ -937,17 +1081,22 @@ export async function claimDesktop(request: DesktopClaim): Promise<DesktopClaimR
     });
     results.push(outcome ?? { ...base, status: "waiting" });
   }
+  forgetDevices(); // a claim replaces the account's earlier connector
   return results;
 }
 
 /** The connector disconnects itself ("Disconnect" in the app): its token stops working at once; every synchronized record stays. */
 export async function revokeSelf(tokenHash: string): Promise<boolean> {
+  const ended: Ended = [];
   const done = await withConnector("device", tokenHash, async (db, owner) => {
     const d = await db.connectorDevice.findUniqueOrThrow({ where: { id: owner.deviceId }, select: { id: true, accountId: true } });
     await db.connectorDevice.update({ where: { id: d.id }, data: { status: "revoked", tokenHash: null, pairingCodeHash: null, revokedAt: now() } });
     if (d.accountId) await markDisconnected(db, owner.workspaceId, d.accountId);
     await systemAudit(db, owner, "connector.revoked_by_device", "connector_device", d.id, {});
+    if (d.accountId) ended.push({ workspaceId: owner.workspaceId, accountId: d.accountId });
     return true;
   });
+  forgetDevices();
+  if (done) dropEnded(ended);
   return done === true;
 }

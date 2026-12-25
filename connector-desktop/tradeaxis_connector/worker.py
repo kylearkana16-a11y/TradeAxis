@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from . import payload
-from .api import Answer, Client
+from .api import Answer, Client, PatientClient
 from .capture import CaptureLink, CaptureState, installed
 from .detect import running_paths
 from .readonly import ReadOnlyMT5
@@ -37,6 +37,13 @@ DEALS_CHECK = 5  # seconds between cheap "new deals?" checks
 DEALS_FORCE = 300  # an incremental history pass at least every 5 minutes
 ORDERS_EVERY = 60
 OFFSET_EVERY = 600
+# P2J-R1-R live figures (memory of TradeAxis only, for open pages). Synchronization (saved in the database) stays separate and slower.
+LIVE_OPEN = 1.0  # seconds between looks at an account with positions or orders while a TradeAxis page is open
+LIVE_FLAT = 2.0  # ... with nothing open, or in low-resource mode
+LIVE_UNWATCHED = 5.0  # ... while no page is open
+LIVE_CONFIRM = (5.0, 10.0)  # an unchanged account is confirmed this often: with something open, flat (the page calls 20 s without a message stale)
+LIVE_SAVE = 31  # while live figures are accepted, moving prices are saved this often (the server keeps at most one snapshot per 30 s)
+LIVE_DEALS_CHECK = 2  # ... and new deals are looked for this often
 LATER = 2 * 86_400  # history queries end two days after "now", whatever the broker zone
 
 
@@ -188,15 +195,25 @@ class AccountRun:
         self.pause_sent: bool | None = None  # last pause state the server accepted; None = not reported yet
         self.pause_next = 0.0
         self.digits_sent: set[str] = set()
+        # P2J-R1-R
+        self.live_next = 0.0
+        self.live_sent = 0.0
+        self.live_fp = ""
+        self.live_shape = ""
+        self.live_ok = False  # TradeAxis accepts live figures (an older one answers 404)
+        self.live_failures = 0
+        self.watched = True
 
 
 class TerminalWorker:
     def __init__(self, path: str, keys: list[str], settings: Settings, mt5: ReadOnlyMT5 | None = None, client: Client | None = None,
-                 report: Callable[[dict], None] | None = None, clock: Callable[[], float] = time.time):
+                 live: Client | None = None, report: Callable[[dict], None] | None = None, clock: Callable[[], float] = time.time):
         self.path = path
         self.settings = settings
         self.reader = Reader(mt5 or ReadOnlyMT5(), path)
-        self.client = client or Client(settings.server_url)
+        self.client = client or PatientClient(settings.server_url, self.live)
+        self.live_client = live or (None if client else Client(settings.server_url))
+        self.nudged = False  # the live look saw a position or order appear, change or go: synchronize now
         self.report = report or (lambda _status: None)
         self.clock = clock
         self.runs: dict[str, AccountRun] = {}
@@ -331,9 +348,64 @@ class TerminalWorker:
     def is_running(self) -> bool:
         return same_path(self.path) in {same_path(p) for p in running_paths()}
 
+    # ---------- P2J-R1-R: live figures ----------
+
+    def live(self) -> None:
+        """One look at the signed-in account for the open pages. Sends it when something changed, or to confirm that nothing did; stores
+        nothing and never touches the synchronization state. Runs between steps and while a synchronization request is under way."""
+        run = self.runs.get(self.signed_in)
+        now = self.clock()
+        if self.live_client is None or run is None or run.state.paused or not self.reader.attached or now < run.live_next:
+            return
+        token = run.state.device_token()
+        if not token:
+            return
+        try:
+            info = self.reader.account()
+            if info is None or account_key(str(int(info.login)), str(info.server)) != run.state.key or info.currency != run.state.currency:
+                run.live_next = now + 1  # the next step sorts out who is signed in
+                return
+            positions, orders = self.reader.positions(), self.reader.orders()
+            terminal = payload.terminal_state(self.reader.terminal(), self.reader._offset)
+            figures = payload.account_state(info)
+            after = self.reader.account()
+        except Exception as error:  # the next step detaches and reports it
+            log.warning("live figures for %s: %s", mask(run.state.login), type(error).__name__)
+            run.live_next = now + 5
+            return
+        if after is None or int(after.login) != int(info.login) or str(after.server) != str(info.server):
+            run.live_next = now + 1
+            return
+        busy = bool(positions or orders)
+        every = LIVE_FLAT if self.settings.low_resource or not busy else LIVE_OPEN
+        run.live_next = now + (every if run.watched else LIVE_UNWATCHED)
+        shape = fingerprint([[[p["ticket"], p["volume"], p["sl"], p["tp"]] for p in positions], orders])
+        if shape != run.live_shape:
+            self.nudged = bool(run.live_shape)
+            run.live_shape = shape
+        fp = fingerprint([figures, positions, orders, terminal["connected"]])
+        if fp == run.live_fp and now - run.live_sent < LIVE_CONFIRM[0 if busy else 1] - 0.5:
+            return
+        message = payload.batch(1, now, payload.identity(info), terminal, figures, positions, orders)
+        symbols = sorted({x["symbol"] for x in [*positions, *orders]} & self.reader._known)[:payload.PAGE]
+        if symbols:
+            message["symbols"] = [{"symbol": s, "digits": self.reader._digits[s]} for s in symbols]
+        answer = self.live_client.live(token, message)
+        if answer.ok:
+            run.live_ok, run.live_failures = True, 0
+            run.live_fp, run.live_sent = fp, now
+            run.watched = answer.body.get("watched") is not False
+            return
+        # Refused or unreachable: synchronization goes on at its own cadence, and only it decides about the connection and its status.
+        run.live_ok, run.live_fp = False, ""
+        run.live_failures = min(run.live_failures + 1, 5)
+        run.live_next = now + (600 if answer.status in (404, 405) else 2 ** run.live_failures)
+
     def serve(self, run: AccountRun, info: Any, now: float) -> None:
         state = run.state
-        p_every, a_every = self.settings.cadence
+        # Open pages get moving prices from the live figures, so saving them can be slower. New, changed and closed positions, orders and
+        # deals are still synchronized as soon as they are seen.
+        p_every, a_every = (LIVE_SAVE, LIVE_SAVE) if run.live_ok else self.settings.cadence
         term = self.reader.terminal()
         positions = self.reader.positions()
         symbols = [p["symbol"] for p in positions]
@@ -344,11 +416,13 @@ class TerminalWorker:
         account = payload.account_state(info)
         acc_fp = fingerprint(account)
 
+        if shape != run.positions_fp:
+            run.next_deals_check = 0  # a position that changed or went has a deal: look now, not at the next check
         deals_due = run.full or not state.backfill_done or now >= run.next_deals
         if not deals_due and now >= run.next_deals_check:
-            run.next_deals_check = now + DEALS_CHECK
+            run.next_deals_check = now + (LIVE_DEALS_CHECK if run.live_ok else DEALS_CHECK)
             deals_due = self.reader.deals_total(run.check_start, (server_now or int(now)) + LATER) != run.deals_seen
-        orders = self.reader.orders() if (deals_due or now >= run.next_orders) else None
+        orders = self.reader.orders() if (deals_due or now >= run.next_orders or run.live_ok) else None
         orders_changed = orders is not None and fingerprint(orders) != run.orders_fp
         positions_due = shape != run.positions_fp or (bool(positions) and now >= run.next_positions)
         account_due = (acc_fp != run.account_fp and now >= run.next_account) or now - run.last_sent >= HEARTBEAT
@@ -542,8 +616,12 @@ class TerminalWorker:
                 pass
             except (EOFError, OSError):
                 break
+            self.nudged = False
             self.step()
-            time.sleep(1)
+            until = time.monotonic() + 1
+            while not self.nudged and time.monotonic() < until:
+                self.live()
+                time.sleep(0.25)
         self.reader.detach()
 
 

@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import json
 import ssl
+import threading
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from typing import Callable
 
 from . import __version__
 
@@ -52,6 +54,10 @@ class Client:
     def sync(self, token: str, message: dict) -> Answer:
         return self.post("/api/connector/v1/sync", message, token)
 
+    def live(self, token: str, message: dict) -> Answer:
+        """The newest account figures, positions and orders for the pages open now. TradeAxis shows them and stores nothing."""
+        return self.post("/api/connector/v1/live", message, token)
+
     def claim(self, verifier: str, terminals: list[dict]) -> Answer:
         return self.post("/api/connector/v1/desktop/claim", {"v": 1, "verifier": verifier, "terminals": terminals})
 
@@ -67,6 +73,31 @@ class Client:
 
     def state(self, token: str, paused: bool | None, capture_status: str | None) -> Answer:
         return self.post("/api/connector/v1/state", {"v": 1, "paused": paused, "captureStatus": capture_status}, token)
+
+
+class PatientClient(Client):
+    """A client whose requests do not stop the worker: the request runs on a helper thread while `meanwhile` is called on the worker's own
+    thread about every 0.1 s, which keeps the live figures moving during a slow synchronization. One request at a time, as before; only
+    this class uses the helper thread, and MT5 is never called from it."""
+
+    def __init__(self, base_url: str, meanwhile: Callable[[], None]):
+        super().__init__(base_url)
+        self.meanwhile = meanwhile
+
+    def send(self, method: str, path: str, data: bytes, content_type: str, token: str | None = None, extra: dict | None = None) -> Answer:
+        out: list[Answer] = []
+        done = threading.Event()
+
+        def run() -> None:
+            try:
+                out.append(Client.send(self, method, path, data, content_type, token, extra))
+            finally:
+                done.set()
+
+        threading.Thread(target=run, daemon=True, name="request").start()
+        while not done.wait(0.1):
+            self.meanwhile()
+        return out[0] if out else Answer(0, {})
 
 
 def _json(raw: bytes) -> dict:

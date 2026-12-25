@@ -372,6 +372,100 @@ test("P2J-R live MT5 data: a new synchronization refreshes the open page without
   expect(await page.evaluate(() => (window as unknown as { shift: number }).shift)).toBeLessThan(0.01);
 });
 
+/*
+ * P2J-R1-R: live messages, as TradeAxis Connector sends them every second while a page is open. Shown on the open page, never stored.
+ */
+const liveMessage = (profit: number, over: Record<string, unknown> = {}, auth = token) => {
+  const money = (v: number) => v.toFixed(2);
+  return api.post("/api/connector/v1/live", {
+    headers: { authorization: `Bearer ${auth}` },
+    data: {
+      v: 1, batchId: randomUUID(), seq: 1, sentAt: new Date().toISOString(), identity, terminal,
+      account: { ...liveAccountMoved, equity: money(50297 + profit), profit: money(profit) },
+      positions: [livePosition({ ticket: "71012", symbol: "EURUSD", type: "buy", volume: "2.00", priceOpen: "1.04210", time: "2026.12.20 08:15:00", priceCurrent: (1.0421 + profit / 200_000).toFixed(5), sl: "1.04000", tp: "1.05000", profit: money(profit) })],
+      orders: [], deals: [], ...over,
+    },
+  });
+};
+
+test("P2J-R1-R: an open page follows live messages within seconds; tab, scroll and layout stay; nothing is stored; silence is Stale", async () => {
+  const live = await liveSection("dark", 1440, 900);
+  const total = live.getByTestId("positions-total");
+  const equity = page.locator(".account-summary .metric").filter({ hasText: "Equity" });
+  const floating = page.locator(".account-summary .metric").filter({ hasText: "Floating P&L" });
+  const stored = () => count("SELECT (SELECT count(*) FROM app.account_snapshots) + (SELECT count(*) FROM app.trading_events) + (SELECT count(*) FROM app.sync_runs) AS n");
+  await expect(total).toHaveText(`${MINUS}$203.00`);
+  expect((await liveMessage(-12)).status()).toBe(200);
+  await expect(total).toHaveText(`${MINUS}$12.00`, { timeout: 3_000 });
+  await expect(live.getByTestId("live-state")).toHaveText("Live");
+  await expect(live.locator("tbody tr")).toHaveCount(1); // positions that closed left at once
+  const before = await stored();
+  await page.evaluate(() => {
+    const w = window as unknown as { shift: number; same: Element | null };
+    w.shift = 0;
+    w.same = document.querySelector("[data-testid=live-broker] tbody tr");
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries() as unknown as { value: number }[]) w.shift += e.value;
+    }).observe({ type: "layout-shift", buffered: false });
+  });
+  const scroll = await page.evaluate(() => window.scrollY);
+
+  // Negative to positive, zero, and positive to negative: the position, the account and the colours follow each message.
+  for (const [profit, text, tone] of [[8, "+$8.00", /positive/], [0, "$0.00", null], [250, "+$250.00", /positive/], [-31, `${MINUS}$31.00`, /negative/]] as const) {
+    expect(await (await liveMessage(profit)).json()).toMatchObject({ ok: true, shown: true, watched: true });
+    const cell = live.locator("tbody tr").locator("td").last();
+    await expect(cell).toHaveText(text, { timeout: 3_000 });
+    if (tone) await expect(cell).toHaveClass(tone);
+    else await expect(cell).not.toHaveClass(/positive|negative/);
+    await expect(floating).toContainText(text);
+    await expect(equity).toContainText(`$${(50297 + profit).toLocaleString("en-US")}.00`);
+  }
+  await expect(live.getByTestId("account-floating-note")).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { same: Element | null }).same?.isConnected)).toBe(true); // updated in place, not rebuilt
+  expect(await page.evaluate(() => (window as unknown as { shift: number }).shift)).toBeLessThan(0.01);
+  expect(await page.evaluate(() => window.scrollY)).toBe(scroll);
+  await live.screenshot({ path: `${LIVE_SHOTS}/state-live.png`, animations: "disabled" });
+
+  // A chosen tab stays while figures move.
+  await live.getByRole("button", { name: /^Pending orders/ }).click();
+  await liveMessage(5);
+  await expect(floating).toContainText("+$5.00");
+  await expect(live.locator("table")).toHaveCount(0);
+  await expect(live).toContainText("No pending orders.");
+  expect(await stored()).toBe(before);
+
+  // Refused messages show nothing; without a session there is no stream.
+  expect((await liveMessage(9999, {}, `tax1_${"A".repeat(43)}`)).status()).toBe(401);
+  expect((await liveMessage(9999, { identity: { ...identity, login: "7009999" } })).status()).toBe(409);
+  await expect(floating).toContainText("+$5.00");
+  const signedOut = await api.get("/api/live", { maxRedirects: 0 });
+  expect(signedOut.status()).not.toBe(200);
+  expect(signedOut.headers()["content-type"] ?? "").not.toContain("event-stream");
+
+  // No message any more: figures stay, labelled with their time, and are no longer called live.
+  await expect(live.getByTestId("live-state")).toHaveText("Stale", { timeout: 30_000 });
+  await expect(live).toContainText("not current");
+  await liveMessage(6);
+  await expect(live.getByTestId("live-state")).toHaveText("Live", { timeout: 3_000 });
+});
+
+test("P2J-R1-R: a trade the broker closed appears in the open Journal without a reload, once", async () => {
+  await open(page, "/journal");
+  await page.getByLabel("Date range", { exact: true }).selectOption("all");
+  await page.getByLabel("Journal environment").selectOption("demo");
+  const rows = page.getByRole("button", { name: /^Open journal for/ });
+  await expect(rows).toHaveCount(1);
+  const closing = [
+    deal({ ticket: "61011", order: "71091", position: "71091", time: "2026.12.18 09:00:00", type: "buy", entry: "in" }),
+    deal({ ticket: "61012", order: "71092", position: "71091", time: "2026.12.18 11:00:00", type: "sell", entry: "out", price: "0.80100", profit: "50.00", reason: "sl" }),
+  ];
+  expect((await sync({ deals: [...liveDeals, ...closing] })).status()).toBe(200);
+  await expect(rows).toHaveCount(2, { timeout: 10_000 });
+  expect((await sync({ deals: [...liveDeals, ...closing] })).status()).toBe(200);
+  expect(await count("SELECT count(*) AS n FROM app.trading_events WHERE deal_ticket = '61012' AND kind IN ('sl_executed', 'full_close')")).toBe(2);
+  expect(await count("SELECT count(*) AS n FROM app.trades t JOIN app.accounts a ON a.id = t.account_id WHERE a.login = $1", [LOGIN])).toBe(2);
+});
+
 test("P2J-R live MT5 data: empty, loading, stale and offline states", async () => {
   // Empty: the connector reports no positions and no orders.
   expect((await sync({ account: { ...liveAccount, profit: "0.00", equity: "50297.00", margin: "0.00", freeMargin: "50297.00", marginLevel: null }, positions: [], orders: [], deals: liveDeals })).status()).toBe(200);
@@ -432,7 +526,7 @@ test("account switching and replay are refused; Disconnect revokes the token and
   expect((await sync()).status()).toBe(401);
   await page.reload();
   await expect(card).toContainText("Disconnected");
-  expect(await count("SELECT count(*) AS n FROM app.trades t JOIN app.accounts a ON a.id = t.account_id WHERE a.login = $1", [LOGIN])).toBe(1);
+  expect(await count("SELECT count(*) AS n FROM app.trades t JOIN app.accounts a ON a.id = t.account_id WHERE a.login = $1", [LOGIN])).toBe(2);
 });
 
 test("cleanup through the app: deleting the account removes its synchronized records", async () => {

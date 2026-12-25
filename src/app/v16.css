@@ -705,6 +705,17 @@ body[data-scroll-locked] .auto-scrollbar:not([data-in-dialog=true]) {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+/* P2J-R1-R: a live value changes in place: its colour eases, and a longer amount does not push the columns. */
+.live-table tbody td.num:last-child,
+.live-table tfoot td.num:last-child {
+  min-width: 124px;
+  transition: color 0.25s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-table td.num {
+    transition: none !important;
+  }
+}
 .live-table tfoot td {
   position: sticky;
   bottom: 0;

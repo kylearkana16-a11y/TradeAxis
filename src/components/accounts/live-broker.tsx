@@ -8,22 +8,18 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge, type BadgeTone } from "@/components/ui/badge";
 import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
 import { fixed, priceDigits, sumDecimals, syncSecond, volume } from "@/lib/connector/live-format";
+import { QUIET_AFTER_MS, STALE_AFTER_MS, type LivePicture } from "@/lib/connector/live";
 import { syncTime, type SyncState } from "@/lib/connector/state";
 import type { Account } from "@/lib/domain/types";
 import { formatIn, toneOf } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { LiveAccount } from "@/server/dal/connector";
-import { loadAccountsAction } from "@/server/actions/accounts";
 import { liveAccountAction, resolveCandidateAction } from "@/server/actions/connector";
-import { loadTradingAction } from "@/server/actions/trading";
-import { putSaved, putSavedTrades } from "@/state/workspace-store";
+import { useCaptureVersion, useLive, useSync } from "@/state/live-store";
 import { refreshFromServer } from "./mt5-connect";
 
 const money = (value: string | null, currency: string, signed = false) => (value === null ? "N/A" : formatIn(Number(value), currency, signed));
 const label = (type: string) => type.charAt(0).toUpperCase() + type.slice(1).replace(/_/g, " ");
-
-/** How often an open Account Details page asks the server for the connector's latest picture (only while the page is visible). */
-const REFRESH_MS = 15_000;
 
 const STATE_TONE: Record<SyncState, BadgeTone> = {
   connected: "received",
@@ -36,6 +32,18 @@ const STATE_TONE: Record<SyncState, BadgeTone> = {
   disconnected: "neutral",
   not_connected: "neutral",
 };
+
+/** The saved picture with everything a newer live message carried; its figures, positions and orders belong to that one message. */
+function withPicture(saved: LiveAccount, picture: LivePicture | undefined): LiveAccount {
+  // A synchronization saved between two live messages is no reason to step back; without a stream the newer of the two counts.
+  const behind = picture && saved.observedAt !== null ? Date.parse(saved.observedAt) - Date.parse(picture.receivedAt) : 0;
+  if (!picture || behind > (picture.streaming ? STALE_AFTER_MS : 0)) return saved;
+  const at = picture.receivedAt;
+  return {
+    ...saved, positions: picture.positions, orders: picture.orders, observedAt: at, live: { observedAt: at, positionsAt: at, ...picture.figures },
+    digits: { ...saved.digits, ...picture.digits },
+  };
+}
 
 type Section = "positions" | "orders" | "balance";
 
@@ -50,53 +58,36 @@ type Section = "positions" | "orders" | "balance";
  * P2J-R1: the account figures come from the newest connector message (`live.live`, overwritten per message; the throttled snapshot
  * history is only the fallback before the first one). When that message also carried the position list, figures and positions are from
  * the same message and say so; otherwise each keeps its own time. Figures are shown exactly as MT5 reported them, never recomputed.
+ *
+ * P2J-R1-R: the saved picture loaded here is replaced by every newer live message (LiveStream, within a second or two of MT5), figures,
+ * positions and orders together. Only this section and the account figures re-render; the tab, the scroll position and the charts stay.
  */
 export function LiveBroker({ account }: { account: Account }) {
-  const [live, setLive] = useState<LiveAccount | null>(null);
+  const [saved, setSaved] = useState<LiveAccount | null>(null);
   const [error, setError] = useState("");
   const [section, setSection] = useState<Section>("positions");
-  const sync = account.connection?.sync;
+  const sync = useSync(account);
+  const picture = useLive(account.id)?.picture;
+  const captures = useCaptureVersion();
+  const synced = account.connection?.sync?.lastSuccessAt;
   const currency = account.currency ?? "USD";
-  const active = sync !== undefined && sync.state !== "not_connected" && sync.state !== "disconnected";
 
   useEffect(() => {
     let cancelled = false;
     void liveAccountAction(account.id).then((result) => {
       if (cancelled) return;
       if (result.ok) {
-        setLive(result.data);
+        setSaved(result.data);
         setError("");
       } else setError(result.error);
     });
     return () => {
       cancelled = true;
     };
-  }, [account.id, sync?.lastSuccessAt]);
-
-  // While the page is open, the server's newest account record (state, snapshot) is fetched on a timer; a new successful synchronization
-  // then reloads this section through the effect above. Trades are reloaded only when the balance moved (a position closed).
-  const initialBalance = account.balance;
-  useEffect(() => {
-    if (!active) return;
-    let balance = initialBalance;
-    const timer = setInterval(async () => {
-      if (document.visibilityState !== "visible") return;
-      const accounts = await loadAccountsAction();
-      if (!accounts.ok) return;
-      putSaved(accounts.data);
-      const after = accounts.data.accounts.find((a) => a.id === account.id)?.snapshot?.balance;
-      if (after !== undefined && Number(after) !== balance) {
-        balance = Number(after);
-        const trading = await loadTradingAction();
-        if (trading.ok) putSavedTrades(trading.data.trades);
-      }
-    }, REFRESH_MS);
-    return () => clearInterval(timer);
-    // The starting balance is read once per timer; later balances are tracked inside it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [account.id, active]);
+  }, [account.id, synced, captures]);
 
   if (!sync) return null;
+  const live = saved && withPicture(saved, picture);
   const at = live?.observedAt ?? sync.lastSuccessAt;
   const head = (
     <PanelHead title="Live MT5 data" description={at ? `Last synchronized ${syncSecond(at)}` : "Nothing synchronized yet"}>
@@ -131,6 +122,7 @@ export function LiveBroker({ account }: { account: Account }) {
   }
 
   const snap = live.live ?? live.snapshot;
+  const quiet = sync.current && picture !== undefined && live.positions.length > 0 && Date.parse(picture.receivedAt) - Date.parse(picture.changedAt) > QUIET_AFTER_MS;
   const digits = priceDigits([
     ...live.positions.map((p) => ({ symbol: p.symbol, prices: [p.openPrice, p.currentPrice, p.stopLoss, p.takeProfit] })),
     ...live.orders.map((o) => ({ symbol: o.symbol, prices: [o.price, o.stopLoss, o.takeProfit] })),
@@ -171,7 +163,10 @@ export function LiveBroker({ account }: { account: Account }) {
           <LiveFigure label="Margin level" value={snap?.marginLevel == null ? "N/A" : `${fixed(snap.marginLevel, 2)}%`} />
           <LiveFigure label="Credit" value={money(snap?.credit ?? null, currency)} />
         </div>
-        <p className="live-caption">{snap ? `Account figures as of ${syncSecond(snap.observedAt)}` : "No account figures reported yet"}</p>
+        <p className="live-caption">
+          {snap ? `Account figures as of ${syncSecond(snap.observedAt)}` : "No account figures reported yet"}
+          {quiet && <span data-testid="live-quiet">{`. MT5 has reported no price change since ${syncSecond(picture.changedAt)}: the market may be closed or quiet.`}</span>}
+        </p>
 
         <Tabs label="Live MT5 data" items={tabs} value={section} onChange={setSection} className="live-tabs" />
         <div role="region" aria-label={tabs.find(([id]) => id === section)![1]} className="live-panel">
