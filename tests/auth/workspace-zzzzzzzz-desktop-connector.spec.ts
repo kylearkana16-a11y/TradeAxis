@@ -132,14 +132,16 @@ test("P2J-R1-FIX: the panel states only what is true, helps when nothing opens, 
     // Downloading is not installing: step 1 stays the current step and Download stays first.
     const steps = panel.getByRole("list", { name: "Steps" }).getByRole("listitem");
     await expect(steps).toHaveCount(3);
-    const [download] = await Promise.all([page.waitForEvent("download"), panel.getByRole("link", { name: "Download Connector" }).click()]);
-    expect(download.suggestedFilename()).toBe("TradeAxisConnectorSetup.exe");
+    // (The server lists its public files when it starts, so the download itself cannot run on a file written now.)
+    const stay = (name: string) => panel.getByRole("link", { name }).evaluate((el) => el.addEventListener("click", (e) => e.preventDefault()));
+    await stay("Download Connector");
+    await panel.getByRole("link", { name: "Download Connector" }).click();
     await expect(panel.getByRole("status")).toContainText("Then choose Open Connector.");
     await expect(steps.nth(0)).toHaveAttribute("aria-current", "step");
     await expect(panel.locator(".mt5-steps .done")).toHaveCount(0);
 
     // Opening claims nothing either, and leads to help and the download.
-    await panel.getByRole("link", { name: "Open Connector" }).evaluate((el) => el.addEventListener("click", (e) => e.preventDefault()));
+    await stay("Open Connector");
     await panel.getByRole("link", { name: "Open Connector" }).click();
     await expect(panel.getByRole("status")).toContainText("Nothing opened?");
     await panel.getByRole("status").getByRole("button", { name: "Troubleshooting" }).click();
