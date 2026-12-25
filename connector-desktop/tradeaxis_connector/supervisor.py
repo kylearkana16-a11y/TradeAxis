@@ -144,12 +144,14 @@ class Supervisor:
             worker.commands.put(("settings", None, settings))
 
     def stop(self) -> None:
+        """Asks every worker to stop: it finishes its step, its checkpoint is already on disk (saved before each send), and it detaches from
+        MT5. One still busy after 8 s is ended; only this connector's own processes are ever touched, never a terminal."""
         for worker in self.workers.values():
             try:
                 worker.commands.put(("stop", None, None))
             except (OSError, ValueError):
                 pass
-        deadline = time.time() + 5
+        deadline = time.time() + 8
         for worker in self.workers.values():
             worker.process.join(max(0.1, deadline - time.time()))
             if worker.process.is_alive():

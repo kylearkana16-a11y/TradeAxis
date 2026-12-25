@@ -19,11 +19,15 @@ if ($editor) {
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
 $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw "Inno Setup 6 is not installed (winget install JRSoftware.InnoSetup --scope user)" }
-& $iscc /Q build\installer.iss
+$version = [regex]::Match((Get-Content tradeaxis_connector\__init__.py -Raw), '__version__ = "([\d.]+)"').Groups[1].Value
+& $iscc /Q "/DAppVersion=$version" build\installer.iss
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
 $setup = Join-Path $root "dist\TradeAxisConnectorSetup.exe"
 $public = Join-Path (Split-Path -Parent $root) "public\connector"
 Copy-Item $setup $public -Force
 $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
 "{0} *TradeAxisConnectorSetup.exe" -f $hash | Set-Content -Encoding ascii (Join-Path $public "TradeAxisConnectorSetup.exe.sha256")
+# What TradeAxis shows next to the download (src/server/installer.ts checks it against the file it really serves).
+$manifest = @{ version = $version; bytes = (Get-Item $setup).Length; sha256 = $hash } | ConvertTo-Json
+[IO.File]::WriteAllText((Join-Path $public "TradeAxisConnectorSetup.json"), $manifest)
 "Installer: $setup ($([math]::Round((Get-Item $setup).Length / 1MB, 1)) MB) sha256 $hash"

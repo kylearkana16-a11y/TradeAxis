@@ -105,13 +105,18 @@ test("an existing account offers Connect MT5 on its card and its own page, namin
   await expect(card.getByRole("button", { name: `Connect MT5: ${LABEL}` })).toBeVisible();
   await shot("2-connections-card-connect");
   await card.getByRole("button", { name: `Connect MT5: ${LABEL}` }).click();
-  await expect(page.getByTestId("connect-target")).toContainText(`For ${LABEL} · MT5 #${LOGIN} · ${SERVER}`);
+  await expect(page.getByTestId("connect-target")).toContainText(`For ${LABEL}${SERVER} · MT5 ••••${LOGIN.slice(-4)}`);
   // P2J-R: TradeAxis Connector leads; the Expert Advisor pairing is the fallback, one click away.
-  await page.getByText("Fallback: MT5 Expert Advisor (manual pairing)").click();
+  await page.getByText("Advanced connection options").click();
   await expect(page.getByRole("button", { name: "Create pairing code" })).toBeVisible();
   await page.getByTestId("mt5-connect-panel").scrollIntoViewIfNeeded();
   await shot("3-connect-panel-for-account");
   await page.getByTestId("mt5-connect-panel").getByRole("button", { name: "Close" }).click();
+  // The row: Demo badge, masked login, one status, and no financial entry for a demo account.
+  await expect(card.getByText("Demo", { exact: true })).toBeVisible();
+  await expect(card).toContainText(`••••${LOGIN.slice(-4)}`);
+  await expect(card).not.toContainText(LOGIN);
+  await expect(card.getByRole("button", { name: "Financial entry" })).toHaveCount(0);
   await card.getByRole("button", { name: "Overview" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(LABEL);
   await shot("4-account-page-notice-connect");
@@ -128,7 +133,7 @@ test("Connect MT5: pairing code, connector pairs, owner approves the detected ac
   await page.getByRole("button", { name: "Connect MT5", exact: true }).click();
   await expect(page).toHaveURL(/[?&]tab=connection&connect=1/);
   await expect(page.getByTestId("connect-target")).toContainText(LABEL);
-  await page.getByText("Fallback: MT5 Expert Advisor (manual pairing)").click();
+  await page.getByText("Advanced connection options").click();
   await expect(page.getByRole("link", { name: "Download TradeAxisConnector.mq5" })).toHaveAttribute("href", "/connector/TradeAxisConnector.mq5");
   await page.getByRole("button", { name: "Create pairing code" }).click();
   const code = (await page.getByTestId("pairing-code").textContent())!.trim();

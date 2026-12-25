@@ -754,3 +754,319 @@ body[data-scroll-locked] .auto-scrollbar:not([data-in-dialog=true]) {
     max-height: 360px;
   }
 }
+/* P2J-R1-FIX: Connect MetaTrader 5 panel, one inset for everything in it. */
+.connect-panel > .panel-head {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.mt5-connect {
+  display: grid;
+  gap: 16px;
+  padding: 4px 20px 20px;
+}
+.mt5-connect > * {
+  min-width: 0;
+}
+.mt5-connect [role=status]:empty {
+  display: none;
+}
+.mt5-target {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 13px;
+}
+.mt5-target span:nth-child(2) {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.mt5-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mt5-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--canvas);
+  color: var(--muted);
+}
+.mt5-steps li.current {
+  border-color: var(--muted);
+}
+.mt5-steps b {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.mt5-step-text {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+}
+.mt5-step-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.mt5-step-mark svg {
+  width: 14px;
+  height: 14px;
+}
+.mt5-steps li.current .mt5-step-mark {
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--primary-text);
+}
+.mt5-steps li.done .mt5-step-mark {
+  border-color: transparent;
+  background: var(--greenBg);
+  color: var(--positive);
+}
+.mt5-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+.mt5-version {
+  font-size: 12px;
+  color: var(--muted);
+}
+.mt5-hint.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0;
+}
+.mt5-hint.notice + .notice {
+  margin-top: 8px;
+}
+.mt5-hint > span {
+  flex: 1 1 260px;
+}
+.mt5-pending {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.mt5-pending .notice {
+  margin: 10px 0;
+}
+.mt5-more {
+  border-top: 1px solid var(--line);
+  margin-bottom: -10px;
+}
+.mt5-more details + details {
+  border-top: 1px solid var(--line);
+}
+.mt5-more summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  list-style: none;
+}
+.mt5-more summary::-webkit-details-marker {
+  display: none;
+}
+.mt5-more summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.mt5-more summary svg {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.mt5-more details[open] summary svg {
+  transform: rotate(90deg);
+}
+.mt5-more-body {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 2px 0 16px 24px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.mt5-more-body > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.mt5-more-body b {
+  font-weight: 600;
+  color: var(--text);
+}
+.mt5-more-body p {
+  max-width: 76ch;
+  margin: 0;
+}
+.mt5-more-body a {
+  color: var(--text);
+  text-decoration: underline;
+}
+.mt5-more-body :is(ol, ul) {
+  display: grid;
+  gap: 8px;
+  max-width: 76ch;
+  margin: 0;
+  padding-left: 18px;
+  list-style: disc;
+}
+.mt5-more-body ol {
+  list-style: decimal;
+}
+.mt5-more-body code {
+  overflow-wrap: anywhere;
+}
+.mt5-hash {
+  display: grid;
+  gap: 4px;
+}
+.mt5-hash > code {
+  color: var(--text);
+}
+.pairing-code {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--subtle);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--text);
+}
+.mt5-devices {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+.mt5-devices > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+/* Account rows: name, status and actions line up from row to row. */
+.connection-card.account-row {
+  grid-template-columns: auto minmax(0, 1fr) 210px 480px;
+  gap: 6px 16px;
+}
+.account-row-main,
+.account-row-status {
+  min-width: 0;
+}
+.account-row-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.account-row-name h3 {
+  margin: 0;
+}
+.account-row .conn-detail {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+.account-row-status .conn-detail {
+  display: block;
+}
+.account-row-actions {
+  justify-content: flex-end;
+  gap: 8px;
+}
+.account-row .account-row-note {
+  grid-column: 2 / -1;
+  margin: 0;
+}
+@media (max-width: 1400px) {
+  .connection-card.account-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .account-row .account-row-status {
+    grid-column: 3;
+    text-align: right;
+  }
+  .account-row .account-row-actions {
+    grid-column: 2 / -1;
+    justify-content: flex-start;
+    margin-top: 6px;
+  }
+}
+@media (max-width: 850px) {
+  .mt5-connect {
+    padding: 2px 14px 16px;
+  }
+  .mt5-steps {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .mt5-steps li {
+    padding: 12px;
+  }
+  .mt5-more-body {
+    padding-left: 0;
+  }
+}
+@media (max-width: 600px) {
+  .connection-card.account-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .account-row .account-row-status {
+    grid-column: 2;
+    text-align: left;
+  }
+  .mt5-actions .financial-actions {
+    width: 100%;
+  }
+  .mt5-actions .financial-actions > * {
+    flex: 1 1 150px;
+  }
+}
+/* The connector's authorization page: nothing touches the card's edge. */
+.authorize-card > :not([data-slot=card-header], .connection-card) {
+  margin-inline: 20px;
+}
+.authorize-card > .connection-card {
+  grid-template-columns: minmax(0, 1fr);
+}
+.authorize-card > .financial-actions {
+  margin-block: 14px 20px;
+}
+.authorize-card .desktop-permissions p {
+  margin: 0 0 8px;
+}
+@media (max-width: 850px) {
+  .authorize-card > :not([data-slot=card-header], .connection-card) {
+    margin-inline: 14px;
+  }
+}

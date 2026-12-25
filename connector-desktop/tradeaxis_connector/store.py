@@ -14,6 +14,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 from ctypes import wintypes
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -73,7 +74,16 @@ def write_json(path: Path, value: dict) -> None:
         json.dump(value, f, indent=1)
         f.flush()
         os.fsync(f.fileno())
-    os.replace(tmp, path)
+    # Windows refuses to replace a file while another process has it open (the window reads the states every second, antivirus scans them):
+    # that is over within milliseconds, so the checkpoint is saved by trying again instead of failing the synchronization.
+    for attempt in range(20):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.05)
 
 
 def read_json(path: Path) -> dict | None:

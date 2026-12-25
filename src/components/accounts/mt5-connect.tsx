@@ -1,17 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Check, ChevronRight, Download, ExternalLink, X } from "lucide-react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Badge, Notice, PanelHead } from "@/components/common/primitives";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { NativeSelect } from "@/components/ui/native-select";
-import { syncTime } from "@/lib/connector/state";
+import type { BadgeTone } from "@/components/ui/badge";
+import { syncTime, type SyncState } from "@/lib/connector/state";
 import { isActive, type Account } from "@/lib/domain/types";
 import { NY_CLOSE_ZONE } from "@/lib/mt5-import";
+import { cn } from "@/lib/utils";
 import type { ConnectorData, DeviceSummary } from "@/server/dal/connector";
+import type { InstallerInfo } from "@/server/installer";
 import {
-  approveDeviceAction, createPairingAction, disconnectAccountAction, loadConnectorsAction, requestSyncAction, revokeDeviceAction,
+  approveDeviceAction, createPairingAction, disconnectAccountAction, installerInfoAction, loadConnectorsAction, requestSyncAction, revokeDeviceAction,
 } from "@/server/actions/connector";
 import { loadAccountsAction } from "@/server/actions/accounts";
 import { loadTradingAction } from "@/server/actions/trading";
@@ -19,7 +23,7 @@ import { putSaved, putSavedTrades } from "@/state/workspace-store";
 
 /** Polls only while the panel is open, every 5 seconds, for at most 10 minutes (the life of a pairing code). */
 const POLL_MS = 5_000;
-/** Remembered in this browser after an authorization, so Connect MT5 offers "Open TradeAxis Connector" instead of another download. */
+/** Remembered in this browser after an authorization (never after a mere download), so Connect MT5 leads with Open Connector. */
 export const INSTALLED_KEY = "tradeaxis.connector.installed";
 /** The Windows installer (built from connector-desktop/, see docs/backend/desktop-connector.md) and the link it registers to open the app. */
 export const INSTALLER_URL = "/connector/TradeAxisConnectorSetup.exe";
@@ -43,9 +47,18 @@ export async function refreshFromServer() {
 }
 
 const modeLabel = (mode: string | null) => ({ demo: "Demo", contest: "Contest", real: "Real" })[mode ?? ""] ?? "Not reported";
+export const maskedLogin = (login: string) => (login.length > 4 ? `••••${login.slice(-4)}` : login);
+export const syncTone = (state: SyncState | undefined): BadgeTone =>
+  state === "connected" ? "received" : state === "failed" ? "breached" : state === "connecting" || state === "synchronizing" || state === "stale" ? "pending" : "neutral";
 
 /** A saved account with no working connector: never paired, or disconnected. It can be connected; it is never created again. */
 export const canConnect = (account: Account) => isActive(account) && (!account.connection?.sync || ["not_connected", "disconnected"].includes(account.connection.sync.state));
+
+const STEPS = [
+  { title: "Install TradeAxis Connector", text: "A small Windows app. Nothing to set up in MT5." },
+  { title: "Select detected MT5 accounts", text: "It finds the MT5 terminals open on this PC." },
+  { title: "Authorize and synchronize", text: "Approve in the browser. Sync starts by itself." },
+];
 
 /**
  * Pairing is per MT5 terminal; approval links the connector to the saved account matching its login, server and currency.
@@ -53,10 +66,13 @@ export const canConnect = (account: Account) => isActive(account) && (!account.c
  */
 export function Mt5ConnectPanel({ onClose, account }: { onClose: () => void; account?: Account }) {
   const [data, setData] = useState<ConnectorData | null>(null);
+  const [installer, setInstaller] = useState<InstallerInfo | null>(null);
   const [code, setCode] = useState<{ code: string; expiresAt: string } | null>(null);
   const [message, setMessage] = useState({ error: false, text: "" });
   const [busy, setBusy] = useState(false);
   const [installed, setInstalled] = useState(false);
+  const [tried, setTried] = useState<"download" | "open" | null>(null);
+  const [help, setHelp] = useState(false);
   const origin = typeof window === "undefined" ? "" : window.location.origin;
 
   const load = useCallback(async () => {
@@ -68,6 +84,7 @@ export function Mt5ConnectPanel({ onClose, account }: { onClose: () => void; acc
   useEffect(() => {
     const first = setTimeout(() => {
       void load();
+      void installerInfoAction().then((result) => result.ok && setInstaller(result.data));
       try {
         setInstalled(localStorage.getItem(INSTALLED_KEY) === "1");
       } catch {
@@ -96,89 +113,136 @@ export function Mt5ConnectPanel({ onClose, account }: { onClose: () => void; acc
   }
 
   const pending = data?.devices.filter((d) => d.status === "pending") ?? [];
-  const known = data?.devices.filter((d) => d.status === "active" || d.status === "revoked").slice(0, 10) ?? [];
+  const active = data?.devices.filter((d) => d.status === "active") ?? [];
+  // Only what the server received counts as connected; an opened app or a download never does.
+  const sync = account ? data?.sync[account.id] : undefined;
+  const connected = sync?.state === "connected";
+  const step = connected ? 3 : pending.length ? 2 : installed ? 1 : 0;
+  const download = (primary: boolean) => (
+    <a className={buttonVariants({ variant: primary ? "primary" : "default" })} href={INSTALLER_URL} download onClick={() => setTried("download")}>
+      <Download aria-hidden="true" /> Download Connector
+    </a>
+  );
+  const openApp = (primary: boolean) => (
+    <a className={buttonVariants({ variant: primary ? "primary" : "default" })} href={OPEN_URL} onClick={() => setTried("open")}>
+      <ExternalLink aria-hidden="true" /> Open Connector
+    </a>
+  );
   return (
-    <Card className="panel" role="region" aria-label="Connect MT5" data-testid="mt5-connect-panel">
-      <PanelHead title="Connect MT5" description="Read-only. TradeAxis never asks for your MT5 password and never places, changes or closes a trade.">
-        <Button size="small" onClick={onClose}>Close</Button>
+    <Card className="panel connect-panel" role="region" aria-label="Connect MetaTrader 5" data-testid="mt5-connect-panel">
+      <PanelHead title="Connect MetaTrader 5" description="Read-only sync of trades, balance and open positions. Your MT5 password is never needed.">
+        <Button size="iconSmall" variant="ghost" aria-label="Close" onClick={onClose}><X aria-hidden="true" /></Button>
       </PanelHead>
-      {account && (
-        <p className="conn-detail connect-target" data-testid="connect-target">
-          For <b>{account.label}</b> · MT5 #{account.login} · {account.server}. Use the connector in that account&apos;s terminal; approval links it to
-          this saved account. No new account is created.
-        </p>
-      )}
-      <div className="desktop-connector" data-testid="desktop-connector">
-        <h4>TradeAxis Connector for Windows (recommended)</h4>
-        <ol className="mt5-steps">
-          <li><b>{installed ? "Open TradeAxis Connector." : "Download and install TradeAxis Connector."}</b> No Python, no settings and nothing to add to a chart.</li>
-          <li><b>It finds your MT5 terminals</b> and the account each one is signed in to, and opens this site to authorize them.</li>
-          <li><b>Approve the accounts here.</b> Synchronization starts at once and keeps running while MT5 and the connector are open.</li>
+      <div className="mt5-connect">
+        {account && (
+          <p className="mt5-target" data-testid="connect-target">
+            <span>For <b>{account.label}</b></span>
+            <span>{`${account.server} · MT5 ${maskedLogin(account.login)}`}</span>
+            {connected && <Badge label="Connected" tone="received" />}
+          </p>
+        )}
+        <ol className="mt5-steps" aria-label="Steps">
+          {STEPS.map(({ title, text }, index) => (
+            <li key={title} className={cn(index < step && "done", index === step && "current")} aria-current={index === step ? "step" : undefined}>
+              <span className="mt5-step-mark">{index < step ? <Check aria-label="Done" /> : index + 1}</span>
+              <span className="min-w-0"><b>{title}</b><span className="mt5-step-text">{text}</span></span>
+            </li>
+          ))}
         </ol>
-        <div className="financial-actions">
-          {installed ? (
-            <>
-              <a className={buttonVariants({ variant: "primary" })} href={OPEN_URL}>Open TradeAxis Connector</a>
-              <a className="conn-detail" href={INSTALLER_URL} download>Download again</a>
-            </>
-          ) : (
-            <>
-              <a className={buttonVariants({ variant: "primary" })} href={INSTALLER_URL} download>Download TradeAxis Connector</a>
-              <a className="conn-detail" href={OPEN_URL}>Already installed? Open it</a>
-            </>
+        <div className="mt5-actions" data-testid="desktop-connector">
+          <div className="financial-actions">
+            {installed ? <>{openApp(true)}{download(false)}</> : <>{download(true)}{openApp(false)}</>}
+          </div>
+          {installer && (
+            <span className="mt5-version" data-testid="installer-info">{`Version ${installer.version} · ${(installer.bytes / 1_048_576).toFixed(1)} MB · Windows 64-bit`}</span>
           )}
         </div>
-      </div>
-      <details className="ea-fallback">
-        <summary>Fallback: MT5 Expert Advisor (manual pairing)</summary>
-        <ol className="mt5-steps">
-          <li>
-            <b>Install the connector.</b>{" "}
-            <a href="/connector/TradeAxisConnector.mq5" download>Download TradeAxisConnector.mq5</a>. In MT5: File → Open Data Folder → MQL5 → Experts,
-            copy the file there, open it in MetaEditor and press Compile (F7). In Tools → Options → Expert Advisors, tick “Allow WebRequest for
-            listed URL” and add <code>{origin}</code>. Algo Trading can stay off: the connector never trades.
-          </li>
-          <li>
-            <b>Pair it.</b> Attach the connector to any chart of the account, set <i>ServerUrl</i> to <code>{origin}</code> and paste this code in{" "}
-            <i>PairingCode</i>.{" "}
-            {code ? (
-              <span>
-                Code <code className="pairing-code" data-testid="pairing-code">{code.code}</code>, valid until {syncTime(code.expiresAt)}, single use.
-              </span>
-            ) : (
-              <Button size="small" variant="primary" disabled={busy} onClick={newCode}>Create pairing code</Button>
-            )}
-          </li>
-          <li><b>Approve the account</b> it reports, below. Nothing is synchronized before your approval.</li>
-        </ol>
-      </details>
-      <div role="status">{message.text && <Notice className={message.error ? "warning" : undefined}>{message.text}</Notice>}</div>
-      {pending.map((d) => (
-        <PendingDevice key={d.id} device={d} onDone={(next, text) => { setData(next); setMessage({ error: false, text }); setCode(null); void refreshFromServer(); }} onError={(text) => setMessage({ error: true, text })} />
-      ))}
-      {known.length > 0 && (
-        <div className="conn-devices">
-          <h4>Connectors</h4>
-          {known.map((d) => (
-            <div key={d.id} className="conn-detail">
-              {`MT5 ${d.login ?? "?"} · ${d.server ?? "?"} · ${d.status === "active" ? `last message ${syncTime(d.lastSeenAt)}` : `revoked ${syncTime(d.revokedAt)}`}`}{" "}
-              {d.status === "active" && (
-                <Button
-                  size="small"
-                  onClick={async () => {
-                    const result = await revokeDeviceAction(d.id);
-                    if (result.ok) setData(result.data);
-                    setMessage(result.ok ? { error: false, text: "Connector revoked. Its token no longer works; synchronized records stay." } : { error: true, text: result.error });
-                  }}
-                >
-                  Revoke
-                </Button>
-              )}
-            </div>
-          ))}
+        <div role="status">
+          {tried === "download" && (
+            <Notice className="mt5-hint">
+              <span>Run <b>TradeAxisConnectorSetup.exe</b> from your downloads. It also updates a connector that is already running. Then choose Open Connector.</span>
+            </Notice>
+          )}
+          {tried === "open" && (
+            <Notice className="mt5-hint">
+              <span>Your browser was asked to open the connector. <b>Nothing opened?</b> It may not be installed on this PC: download it, run Setup, then try again.</span>
+              <Button size="small" onClick={() => setHelp(true)}>Troubleshooting</Button>
+            </Notice>
+          )}
+          {message.text && <Notice className={cn("mt5-hint", message.error && "warning")}>{message.text}</Notice>}
         </div>
-      )}
+        {pending.map((d) => (
+          <PendingDevice key={d.id} device={d} onDone={(next, text) => { setData(next); setMessage({ error: false, text }); setCode(null); void refreshFromServer(); }} onError={(text) => setMessage({ error: true, text })} />
+        ))}
+        <div className="mt5-more">
+          <Disclosure title="Troubleshooting" open={help} onToggle={setHelp}>
+            <ul>
+              <li><b>Windows shows a warning.</b> The installer is not code-signed yet. Continue only with a file downloaded from this page.</li>
+              <li><b>Setup cannot close the connector.</b> Right-click its icon near the clock, choose Exit, then click Retry. MT5 can stay open.</li>
+              <li><b>No account is listed.</b> Open MetaTrader 5, sign in, then choose Scan again in the connector.</li>
+              <li><b>Open Connector does nothing.</b> Start TradeAxis Connector from the Windows Start menu, or run Setup again.</li>
+            </ul>
+            {installer && (
+              <div className="mt5-hash">
+                <span>SHA-256 of the installer (check with <code>Get-FileHash</code> in PowerShell)</span>
+                <code data-testid="installer-sha256">{installer.sha256}</code>
+              </div>
+            )}
+          </Disclosure>
+          <Disclosure title="Advanced connection options">
+            <p>
+              <b>MT5 Expert Advisor (manual pairing).</b> Only if you cannot use TradeAxis Connector. Brokers and prop firms may restrict or forbid
+              Expert Advisors: use it only where yours permits it.
+            </p>
+            <ol>
+              <li>
+                <a href="/connector/TradeAxisConnector.mq5" download>Download TradeAxisConnector.mq5</a>, copy it to MQL5 → Experts (File → Open Data
+                Folder) and compile it in MetaEditor (F7).
+              </li>
+              <li>In Tools → Options → Expert Advisors, allow WebRequest for <code>{origin}</code>. Algo Trading can stay off.</li>
+              <li>
+                Attach it to a chart, set <i>ServerUrl</i> to <code>{origin}</code> and <i>PairingCode</i> to a new code, then approve the account here.
+              </li>
+            </ol>
+            {code ? (
+              <p>Code <code className="pairing-code" data-testid="pairing-code">{code.code}</code> Single use, valid until {syncTime(code.expiresAt)}.</p>
+            ) : (
+              <Button size="small" disabled={busy} onClick={newCode}>Create pairing code</Button>
+            )}
+            {active.length > 0 && (
+              <div className="mt5-devices">
+                <b>Authorized connectors</b>
+                {active.map((d) => (
+                  <div key={d.id}>
+                    <span>{`${d.server ?? "Unknown server"} · MT5 ${maskedLogin(d.login ?? "?")} · last message ${syncTime(d.lastSeenAt)}`}</span>
+                    <Button
+                      size="small"
+                      aria-label={`Revoke the connector of MT5 ${maskedLogin(d.login ?? "?")}`}
+                      onClick={async () => {
+                        const result = await revokeDeviceAction(d.id);
+                        if (result.ok) setData(result.data);
+                        setMessage(result.ok ? { error: false, text: "Connector revoked. Its token no longer works; synchronized records stay." } : { error: true, text: result.error });
+                      }}
+                    >
+                      Revoke
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Disclosure>
+        </div>
+      </div>
     </Card>
+  );
+}
+
+function Disclosure({ title, open, onToggle, children }: { title: string; open?: boolean; onToggle?: (open: boolean) => void; children: ReactNode }) {
+  return (
+    <details open={open} onToggle={(e) => onToggle?.(e.currentTarget.open)}>
+      <summary><ChevronRight aria-hidden="true" />{title}</summary>
+      <div className="mt5-more-body">{children}</div>
+    </details>
   );
 }
 
@@ -188,7 +252,7 @@ function PendingDevice({ device, onDone, onError }: { device: DeviceSummary; onD
   const match = device.match;
   const mismatch = match && "accountId" in match && device.tradeMode && (device.tradeMode === "real") !== (match.environment === "real");
   return (
-    <div className="connection-card" data-testid="pending-connector">
+    <div className="mt5-pending" data-testid="pending-connector">
       <div>
         <h3>{`MT5 ${device.login} · ${device.server}`}</h3>
         <div className="conn-detail">
@@ -238,14 +302,14 @@ function PendingDevice({ device, onDone, onError }: { device: DeviceSummary; onD
 }
 
 /** Sync now and Disconnect for an account with a connector. Shown only for an account that has one. */
-export function ConnectorActions({ account, onMessage }: { account: Account; onMessage: (text: string) => void }) {
+export function ConnectorActions({ account, onMessage, compact = false }: { account: Account; onMessage: (text: string) => void; compact?: boolean }) {
   const [confirming, setConfirming] = useState(false);
   const sync = account.connection?.sync;
   if (!sync || sync.state === "not_connected") return null;
   const live = sync.state !== "disconnected" && sync.state !== "connecting";
   return (
     <>
-      {live && (
+      {live && !(compact && sync.state === "offline") && (
         <Button
           size="small"
           onClick={async () => {
@@ -256,7 +320,7 @@ export function ConnectorActions({ account, onMessage }: { account: Account; onM
           Sync now
         </Button>
       )}
-      <Button size="small" onClick={async () => onMessage((await refreshFromServer()) ? "Updated from the server." : "Could not reach the server.")}>Refresh</Button>
+      {!compact && <Button size="small" onClick={async () => onMessage((await refreshFromServer()) ? "Updated from the server." : "Could not reach the server.")}>Refresh</Button>}
       {live &&
         (confirming ? (
           <Button
@@ -274,7 +338,6 @@ export function ConnectorActions({ account, onMessage }: { account: Account; onM
         ) : (
           <Button size="small" onClick={() => setConfirming(true)}>Disconnect</Button>
         ))}
-      <Badge label={sync.label} tone={sync.state === "connected" ? "received" : sync.state === "failed" ? "breached" : sync.state === "connecting" || sync.state === "synchronizing" ? "pending" : "neutral"} />
     </>
   );
 }

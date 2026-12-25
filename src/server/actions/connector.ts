@@ -5,6 +5,7 @@ import { PERSONAL } from "@/lib/mode";
 import { RecordError } from "@/server/dal/core";
 import * as captures from "@/server/dal/captures";
 import * as dal from "@/server/dal/connector";
+import { installerInfo } from "@/server/installer";
 import { requireUser } from "@/server/session";
 import { describeFailure, type Result } from "./results";
 
@@ -31,6 +32,11 @@ const id = (value: unknown) => {
 
 export async function loadConnectorsAction() {
   return run("load connectors", (viewer) => dal.listConnectorData(viewer));
+}
+
+/** Version, size and SHA-256 of the connector installer this server offers; null when it cannot vouch for one. */
+export async function installerInfoAction() {
+  return run("read the connector installer", () => installerInfo());
 }
 
 export async function createPairingAction() {

@@ -70,7 +70,7 @@ export function DesktopAuthorize({ challenge, encoded, code, device, items }: { 
   }
 
   return (
-    <Card className="panel" role="region" aria-label="Authorize TradeAxis Connector" data-testid="desktop-authorize">
+    <Card className="panel authorize-card" role="region" aria-label="Authorize TradeAxis Connector" data-testid="desktop-authorize">
       <PanelHead
         title="Review the request"
         description={`TradeAxis Connector${device ? ` on ${device}` : ""} asks to report these MT5 accounts to your workspace.`}

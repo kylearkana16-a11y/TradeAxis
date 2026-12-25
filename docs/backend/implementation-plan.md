@@ -995,6 +995,16 @@ Owner phase "P2J-R1 — MIGRATION, RELEASE AND FINAL VERIFICATION". Approved: mi
   - installer signing and automatic updates, before public release;
   - storage quotas and capacity testing, in P2K.
 
+## P2J-R1-FIX: connector updates and the Connect MetaTrader 5 panel (2026-12-25, PR #47)
+
+- **Installer root cause:** the running connector (a tray app that hides on close) and its windowless workers hold their own files; Windows'
+  Restart Manager cannot close either. Setup now closes, replaces, restores on failure and reopens the connector itself; uninstall keeps the
+  user's data by default. Details and acceptance: `desktop-connector.md`, "Updating and closing".
+- **Connector 1.1.1:** 21,704,600 bytes, sha256 `7ca208694e05decc1918752195c01813bdb91500e5600f3ddf19f70d6acb6487`, unsigned.
+- **Panel:** unstyled classes replaced by a three-step panel; version, size and SHA-256 are read from the served file
+  (`src/server/installer.ts`); account rows show one status, masked login and Real/Demo; no financial entry for demo accounts.
+- No migration, no server API, calculation or capture-permission change.
+
 ## Exact next task
 
 Owner verification of P2J-R1 on the existing ACG Free Trial account (no capture EA there), then a closeout PR. P2J, P2J-R and P2J-R1 stay

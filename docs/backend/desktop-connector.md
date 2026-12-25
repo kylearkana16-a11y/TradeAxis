@@ -9,7 +9,7 @@ limitations.
 
 ## Install
 
-1. In TradeAxis open **Accounts → Connections → Connect MT5** and click **Download TradeAxis Connector**
+1. In TradeAxis open **Accounts → Connections → Connect MT5** and click **Download Connector**
    (`/connector/TradeAxisConnectorSetup.exe`, about 21 MB).
 2. Run the installer. It installs for the current Windows user only (`%LOCALAPPDATA%\Programs\TradeAxis Connector`) and needs no
    administrator rights, no Python, no command line, no Docker and no MT5 setting change.
@@ -19,12 +19,15 @@ limitations.
    "Windows protected your PC": click **More info → Run anyway** only for a file you downloaded from your own TradeAxis. Compare it with the
    SHA-256 in `TradeAxisConnectorSetup.exe.sha256` next to it if you want to be sure.
 
-Once installed, TradeAxis shows **Open TradeAxis Connector** instead of the download link (remembered in this browser after the first
-authorization; the link opens the app through the `tradeaxis-connector://` protocol it registers).
+The panel shows the version, size and SHA-256 of the file this server really offers. **Open Connector** leads after the first authorization
+in this browser, never merely because the installer was downloaded (the link opens the app through the `tradeaxis-connector://` protocol it registers).
 
-Uninstall: Windows **Settings → Apps → TradeAxis Connector → Uninstall**. It removes the app, its shortcut, the protocol entry, the
-start-with-Windows entry and its data folder (`%LOCALAPPDATA%\TradeAxis Connector`, including the saved device tokens). Revoke the devices
-in TradeAxis as well if the PC is gone (see Disconnect).
+**Update:** run the new Setup over the old version, with the connector and MT5 open. Setup closes the connector, updates it and opens it again;
+accounts, sync position, settings and the start-with-Windows choice stay. See "Updating and closing" below.
+
+Uninstall: Windows **Settings → Apps → TradeAxis Connector → Uninstall**. It closes the connector and removes the app, its shortcuts, the
+protocol entry and the start-with-Windows entry. It asks whether to remove saved connections and settings too (default: keep; a silent
+uninstall keeps them). MT5 terminals set up by the connector are never deleted. Revoke the devices in TradeAxis as well if the PC is gone.
 
 ## Connect (first time)
 
@@ -95,6 +98,7 @@ account interval (5–30 s, default 10), low-resource mode (10 s / 30 s), automa
 | "Authorization expired or revoked" | Authorize the account again. |
 | Different account than expected | The terminal was switched. Switch it back, or authorize the new account. |
 | Windows blocks the installer | Unsigned app, see Install step 3. |
+| Setup says the connector is still open | Tray icon → **Exit**, then **Retry**. MT5 can stay open. |
 | Logs | `%LOCALAPPDATA%\TradeAxis Connector\logs` (secrets are redacted). |
 
 ## Architecture
@@ -169,11 +173,33 @@ Recommendation: 1–4 accounts on an 8 GB PC (MT5 terminals use far more memory 
 the PC must be on for live sync. Cost: none beyond the existing Supabase/Vercel plans; server load grows with accounts × open positions
 (about 20 requests and 2 snapshot rows per minute per account with open trades, 1 per minute when idle).
 
+## Updating and closing (P2J-R1-FIX, 1.1.1)
+
+Why 1.0.0/1.1.0 could not be updated while running (reproduced with the Setup log): closing the window only hides it to the tray, and each
+terminal's worker is the same exe without any window, holding `python312.dll` and the MetaTrader5 module. Windows' Restart Manager can close
+neither, so Setup stopped with "unable to automatically close all applications". Uninstalling to work around it deleted the data folder.
+
+`build/installer.iss` now does it itself (`CloseApplications=no`):
+
+1. Signals `Local\TradeAxisConnector.Quit`; the app stops its workers (checkpoints are on disk before each send, MT5 is detached) and exits.
+2. 1.0.0/1.1.0 do not listen: their app process, which holds no sync state, is ended and the workers save and stop by themselves.
+   Only processes whose program file is the installed `TradeAxisConnector.exe` are touched. If one remains, Setup says so and offers Retry.
+3. Moves the old version to `{app}\.previous`, which Windows allows only when no file is in use; restores and reopens it on cancel or
+   error. If Setup itself is killed, the next Setup finds `.previous` and completes the update.
+4. Opens the connector again (in the tray after a silent Setup).
+
+Acceptance on Windows 11 with the real installers, a signed-in MT5 and a local stand-in server: fresh install, update while closed, in the
+tray, with workers synchronizing, from 1.1.0, cancelled, blocked by a locked file, Setup killed, uninstall, second start. Tokens, sequence,
+cursor, pause, settings and startup entry kept; no message refused; the MT5 process unchanged throughout.
+
+Closing the window keeps synchronizing; **Exit connector** (window) or **Exit** (tray) stops it completely.
+
 ## Building the installer (maintainers)
 
 `powershell -ExecutionPolicy Bypass -File connector-desktop\build\build.ps1` creates a venv, installs pinned dependencies
 (`requirements.txt`, `requirements-dev.txt`), runs the tests, runs PyInstaller and Inno Setup 6 (`winget install JRSoftware.InnoSetup`),
-and copies `TradeAxisConnectorSetup.exe` plus its `.sha256` to `public/connector/` (both git-ignored; not committed). Tests only:
+and copies `TradeAxisConnectorSetup.exe`, its `.sha256` and a `.json` (version, size, hash) to `public/connector/` (git-ignored; not committed).
+The version has one source, `tradeaxis_connector/__init__.py`; `build/version.txt` is checked against it by a test. Tests only:
 `connector-desktop\.venv\Scripts\python -m pytest connector-desktop\tests`.
 
 ## Limitations and pending
