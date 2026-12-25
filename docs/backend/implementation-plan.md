@@ -1005,7 +1005,18 @@ Owner phase "P2J-R1 — MIGRATION, RELEASE AND FINAL VERIFICATION". Approved: mi
   (`src/server/installer.ts`); account rows show one status, masked login and Real/Demo; no financial entry for demo accounts.
 - No migration, no server API, calculation or capture-permission change.
 
+## P2J-R1-R: near-real-time live MT5 figures (2026-12-25, PR #48)
+
+- **Cause:** the page asked every 15 s, and one `/sync` message took several seconds over the distance to the database (a round trip per
+  changed position) while the connector waited for the answer. Together: figures 13 to 30 s behind MT5.
+- **Now:** connector -> `POST /api/connector/v1/live` -> server memory -> `GET /api/live` (event stream) -> only the affected components.
+  `/sync` stays the only durable path; snapshot throttling is unchanged and live messages are never stored.
+- **Connector 1.2.0.** Older connectors keep working at their old pace. No migration, no financial formula change.
+- Measurements, limits and acceptance state: `mt5-integration.md`, P2J-R1-R.
+- **Open:** acceptance with moving prices and owner-made opens/closes (market closed on 2026-12-25). P2K: live figures are held in one
+  server process, so hosting with several processes needs a shared transport.
+
 ## Exact next task
 
-Owner verification of P2J-R1 on the existing ACG Free Trial account (no capture EA there), then a closeout PR. P2J, P2J-R and P2J-R1 stay
+Owner verification of P2J-R1 and P2J-R1-R on the existing ACG Free Trial account (no capture EA there; market open), then a closeout PR. P2J, P2J-R and P2J-R1 stay
 "ready for owner verification" until owner acceptance. P2K is not started and needs separate owner approval.
