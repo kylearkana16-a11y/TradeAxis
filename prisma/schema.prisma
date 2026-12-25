@@ -163,6 +163,18 @@ model AccountConnection {
   captureExit      Boolean   @default(false) @map("capture_exit") @db.Boolean
   captureConsentAt DateTime? @map("capture_consent_at") @db.Timestamptz(6)
   captureRevokedAt DateTime? @map("capture_revoked_at") @db.Timestamptz(6)
+  /// P2J-R1: the account figures of the newest connector message, as MT5 reported them, for Live MT5 Data only (overwritten; the
+  /// throttled account_snapshots history is separate). liveObservedAt is when those figures were read; livePositionsAt is the newest
+  /// message that carried the complete open-position list. Equal times mean the same message.
+  liveBalance      Decimal?  @map("live_balance") @db.Decimal(20, 2)
+  liveCredit       Decimal?  @map("live_credit") @db.Decimal(20, 2)
+  liveEquity       Decimal?  @map("live_equity") @db.Decimal(20, 2)
+  liveFloatingPl   Decimal?  @map("live_floating_pl") @db.Decimal(20, 2)
+  liveFreeMargin   Decimal?  @map("live_free_margin") @db.Decimal(20, 2)
+  liveMargin       Decimal?  @map("live_margin") @db.Decimal(20, 2)
+  liveMarginLevel  Decimal?  @map("live_margin_level") @db.Decimal(20, 2)
+  liveObservedAt   DateTime? @map("live_observed_at") @db.Timestamptz(6)
+  livePositionsAt  DateTime? @map("live_positions_at") @db.Timestamptz(6)
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)

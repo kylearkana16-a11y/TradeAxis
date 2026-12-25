@@ -41,8 +41,15 @@ function captionOf(image: JournalImage): string {
   return `${image.source} · ${image.category}${when}${image.capture.deal ? ` · deal ${image.capture.deal}` : ""}${image.capture.timeframe ? ` · ${image.capture.timeframe}` : ""}`;
 }
 
-const noteText = (n: CaptureNote) =>
-  `${n.side === "entry" ? "Entry" : "Exit"} screenshot unavailable: ${UNAVAILABLE_LABEL[n.reason as keyof typeof UNAVAILABLE_LABEL] ?? "it could not be captured"}.`;
+function noteText(n: CaptureNote) {
+  const side = n.side === "entry" ? "Entry" : "Exit";
+  const why = UNAVAILABLE_LABEL[n.reason as keyof typeof UNAVAILABLE_LABEL] ?? "it could not be captured";
+  // P2J-R1 stages: a capture on its way is said to be on its way; one that was not made says why. Nothing is shown as an image until published.
+  if (n.stage === "pending_upload") return `${side} screenshot: Pending upload from TradeAxis Connector.`;
+  if (n.stage === "pending_publication") return `${side} screenshot: Pending publication. It is saved to this journal the next time TradeAxis is open.`;
+  if (n.stage === "failed") return `${side} screenshot failed: ${why}.`;
+  return `${side} screenshot unavailable: ${why}.`;
+}
 
 export function TradeScreenshots({ tradeId, images, captureNotes = [], onAttach, onRemove, onStored, status }: TradeScreenshotsProps) {
   const [category, setCategory] = useState<string>(IMAGE_CATEGORIES[0]);

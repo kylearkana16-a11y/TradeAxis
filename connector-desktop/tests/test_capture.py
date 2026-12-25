@@ -107,7 +107,11 @@ def test_intake_accepts_only_this_login_and_server_and_bounds_the_queue(tmp_path
     for n in range(capture.MAX_QUEUE + 5):
         drop_capture(tmp_path, deal=str(100 + n))
     link.intake("k", "50001", "Synthetic-Demo", T0)
-    assert q.size() == capture.MAX_QUEUE
+    # P2J-R1 final: a burst never disappears. Images stay bounded; every capture beyond the bound is kept as an unavailable record.
+    assert q.images() == capture.MAX_QUEUE
+    assert q.size() == capture.MAX_QUEUE + 5 + 2
+    full = [i for i in q.items() if i.reason == "queue_full"]
+    assert len(full) == 6 and all(i.sha256 is None and not q.image(i).exists() for i in full)
 
 
 # ---------- end to end through the worker ----------
@@ -270,3 +274,90 @@ def test_install_copies_only_its_own_files_into_the_terminal(tmp_path, monkeypat
     assert "Installed" in message and capture.installed(str(data))
     assert sorted(p.name for p in (data / "MQL5" / "Experts" / "TradeAxis").iterdir()) == ["TradeAxisCapture.ex5", "TradeAxisCapture.mq5"]
     assert other.read_bytes() == b"owner's own"
+
+
+# ---------- P2J-R1 final corrections ----------
+
+def test_burst_beyond_every_queue_is_recorded_unavailable_never_dropped_or_made_up(tmp_path):
+    state = authorize()
+    fake, data = terminal_with_data(tmp_path)
+    rec = Recorder()
+    consenting(rec)
+    now = [float(T0)]
+    w = make_worker(fake, rec, [state.key], lambda: now[0])
+    w.step()
+    # The EA's own overflow records (it ran out of capture slots, or could not capture within 60 s) reach TradeAxis as unavailable.
+    drop_capture(data, deal="11", image=None, status="unavailable", reason="queue_full")
+    drop_capture(data, deal="12", side="exit", image=None, status="unavailable", reason="busy")
+    rec.capture_answers = [Answer(200, {"ok": True, "done": True, "status": "unavailable"})] * 2
+    for _ in range(2):
+        now[0] += 1
+        w.step()
+    sent = {(c["deal"], c["unavailable"]) for c in rec.captures}
+    assert sent == {("11", "queue_full"), ("12", "busy")}
+    assert all(c["image"] is None for c in rec.captures) and rec.uploads == []
+
+
+def test_server_queue_full_for_a_day_turns_the_image_into_an_unavailable_record(tmp_path):
+    link = capture.CaptureLink(str(tmp_path), Recorder())
+    drop_capture(tmp_path, deal="21")
+    link.intake("k", "50001", "Synthetic-Demo", T0)
+    q = link.queue("k")
+    link.client.capture_answers = [Answer(429, {"ok": False, "code": "queue_full", "error": "full"})]
+    link.upload_one("k", "tok", "50001", "Synthetic-Demo", T0 + 10)
+    assert q.items()[0].sha256 is not None  # retried later, image kept
+    later = T0 + capture.QUEUE_FULL_GIVE_UP + 3600
+    item = q.items()[0]
+    item.next_try = 0
+    q.save(item)
+    link.client.capture_answers = [Answer(429, {"ok": False, "code": "queue_full", "error": "full"})]
+    link.upload_one("k", "tok", "50001", "Synthetic-Demo", later)
+    item = q.items()[0]
+    assert item.sha256 is None and item.reason == "queue_full" and not q.image(item).exists()
+    link.client.capture_answers = [Answer(200, {"ok": True, "done": True, "status": "unavailable"})]
+    link.upload_one("k", "tok", "50001", "Synthetic-Demo", later + 1)
+    assert link.client.captures[-1]["unavailable"] == "queue_full" and q.items() == []
+
+
+def test_broker_disabled_expert_advisors_turn_capture_off_and_keep_synchronizing(tmp_path):
+    state = authorize()
+    fake, data = terminal_with_data(tmp_path)
+    rec = Recorder()
+    consenting(rec)
+    now = [float(T0)]
+    w = make_worker(fake, rec, [state.key], lambda: now[0])
+    WithExperts = namedtuple("WithExperts", fake.acct._fields + ("trade_expert",))
+    fake.acct = WithExperts(*fake.acct, False)  # MT5's ACCOUNT_TRADE_EXPERT, as the broker set it
+    drop_capture(data, deal="31")
+    w.step()
+    now[0] += 1
+    w.step()
+    assert capture.read_kv(capture.capture_dir(str(data)) / "control.txt")["until"] == "0"
+    assert rec.captures == [] and rec.uploads == []
+    assert (None, "not_permitted") in rec.states
+    assert rec.messages  # ordinary synchronization continued
+    assert capture.describe("not_permitted") == "Not permitted by the broker"
+
+
+def test_two_terminals_pause_one_the_other_keeps_capturing(tmp_path):
+    a, b = authorize("50001"), authorize("50002")
+    fa, da = terminal_with_data(tmp_path, "ta")
+    fb, db = terminal_with_data(tmp_path, "tb")
+    from fake_mt5 import account
+    fb.acct = account(login=50002)
+    rec = Recorder()
+    consenting(rec)
+    rec.answers = rec.answers * 2
+    now = [float(T0)]
+    wa = make_worker(fa, rec, [a.key], lambda: now[0])
+    wb = make_worker(fb, rec, [b.key], lambda: now[0])
+    wb.path = "C:/MT5b/terminal64.exe"
+    wa.step()
+    wb.step()
+    wa.command("pause", a.key)
+    now[0] += 1
+    wa.step()
+    wb.step()
+    assert capture.read_kv(capture.capture_dir(str(da)) / "control.txt")["until"] == "0"
+    assert int(capture.read_kv(capture.capture_dir(str(db)) / "control.txt")["until"]) > now[0]
+    assert wb.runs[b.key].status != "paused" and not b.paused

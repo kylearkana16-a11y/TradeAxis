@@ -54,7 +54,12 @@ export async function requestSyncAction(accountId: string) {
 }
 
 export async function liveAccountAction(accountId: string) {
-  return run("load live account", (viewer) => dal.liveAccount(viewer, id(accountId)));
+  return run("load live account", async (viewer) => {
+    // P2J-R1: while Live MT5 Data is open it refreshes every 15 s; each refresh also publishes held screenshots in the owner's own
+    // session (the only identity allowed to write Storage), so they appear within seconds instead of at the next page load.
+    await captures.publishCaptures(viewer).catch((error: unknown) => describeFailure("publish screenshots", error));
+    return dal.liveAccount(viewer, id(accountId));
+  });
 }
 
 export async function resolveCandidateAction(accountId: string, position: string, decision: string, manualTradeId?: string) {
@@ -93,4 +98,9 @@ export async function setCaptureSettingsAction(accountId: string, settings: unkn
 
 export async function revokeCaptureConsentAction(accountId: string) {
   return run("revoke screenshot consent", (viewer) => captures.revokeCaptureConsent(viewer, id(accountId)));
+}
+
+/** P2J-R1: how many of this account's captures are in each stage (Pending upload, Pending publication, Published, Unavailable, Failed). */
+export async function captureCountsAction(accountId: string) {
+  return run("load screenshot status", (viewer) => captures.captureCounts(viewer, id(accountId)));
 }

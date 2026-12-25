@@ -483,17 +483,20 @@ class TerminalWorker:
         if link is None:
             return
         login, server = str(int(info.login)), str(info.server)
-        on = (cs.entry or cs.exit) and not run.state.paused
+        # MT5's own ACCOUNT_TRADE_EXPERT: False when the broker disabled Expert Advisors for this account. Then the capture component is never
+        # enabled for it, whatever TradeAxis answered (unknown counts as not disabled; the owner's broker confirmation still applies).
+        permitted = getattr(info, "trade_expert", True) is not False
+        on = (cs.entry or cs.exit) and not run.state.paused and permitted
         token = run.state.device_token()
         result = None
         try:
             cs.last_control = link.control(login, cs.entry and on, cs.exit and on, now, force=(cs.reported is None), last=cs.last_control)
             link.intake(run.state.key, login, server, now)
-            if run.capture_known and not (cs.entry or cs.exit):
-                link.drop_all(run.state.key)  # consent off or revoked: nothing waiting is uploaded
+            if (run.capture_known and not (cs.entry or cs.exit)) or not permitted:
+                link.drop_all(run.state.key)  # consent off or revoked, or EAs not permitted: nothing waiting is uploaded
             elif token and on:
                 result = link.upload_one(run.state.key, token, login, server, now)
-            stable = "disabled" if not (cs.entry or cs.exit) else "not_installed" if not installed(link.data_path) else (
+            stable = "not_permitted" if not permitted else "disabled" if not (cs.entry or cs.exit) else "not_installed" if not installed(link.data_path) else (
                 "ready" if link.heartbeat(login, now) else "unavailable")
         except Exception as error:  # screenshots never stop synchronization: shown as the status and retried
             log.warning("screenshots for %s: %s", mask(run.state.login), type(error).__name__)
@@ -501,7 +504,7 @@ class TerminalWorker:
         if result is not None:
             cs.last_event = now
             cs.status, cs.detail = result
-        elif now - cs.last_event > 60 or stable in ("disabled", "not_installed"):
+        elif now - cs.last_event > 60 or stable in ("disabled", "not_installed", "not_permitted"):
             cs.status = stable
             cs.detail = {
                 "disabled": "Automatic screenshots are off for this account in TradeAxis.",
@@ -509,8 +512,10 @@ class TerminalWorker:
                 "unavailable": "TradeAxis Capture is not running in MT5. Attach it to any chart.",
                 "ready": "Ready: entry and exit charts are captured after each deal.",
                 "failed": cs.detail,
+                "not_permitted": "MT5 reports that the broker disabled Expert Advisors for this account, so automatic screenshots are not "
+                                 "available. Use manual upload in the TradeAxis journal. Synchronization continues.",
             }.get(stable, "")
-        if token and stable != cs.reported and stable in ("disabled", "not_installed", "ready", "unavailable", "failed") and now >= cs.backoff:
+        if token and stable != cs.reported and stable in ("disabled", "not_installed", "ready", "unavailable", "failed", "not_permitted") and now >= cs.backoff:
             answer = self.client.state(token, None, stable)
             if answer.ok:
                 cs.reported = stable

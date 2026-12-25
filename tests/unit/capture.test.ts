@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { CAPTURE, captureSwitches, parseCaptureRequest, parseStateReport } from "@/lib/connector/capture";
+import { CAPTURE, CAPTURE_STAGES, captureEligibility, captureStage, captureSwitches, parseCaptureRequest, parseStateReport } from "@/lib/connector/capture";
 import { fixed, priceDigits } from "@/lib/connector/live-format";
 import { parseBatch } from "@/lib/connector/protocol";
 import { accountSync, SYNC_LABEL } from "@/lib/connector/state";
@@ -102,5 +102,33 @@ describe("P2J-R1 source audit", () => {
       const code = readFileSync(route, "utf8");
       expect(code).not.toMatch(/createSignedUpload|signedUploadUrl|service_role|SERVICE_ROLE|writeObject\(/);
     }
+  });
+});
+
+describe("P2J-R1 final corrections", () => {
+  test("every server status maps to one of the owner-facing stages", () => {
+    expect(["authorized", "received", "publishing", "published", "unavailable", "rejected", "expired", "withdrawn", "limit", "failed"].map(captureStage)).toEqual([
+      "pending_upload", "pending_publication", "pending_publication", "published", "unavailable", "failed", "failed", "failed", "failed", "failed",
+    ]);
+    expect(CAPTURE_STAGES).toEqual(["captured", "pending_upload", "pending_publication", "published", "unavailable", "failed"]);
+  });
+
+  test("burst reasons are accepted as unavailable reports, never as images", () => {
+    const base = { v: 1, login: "1", server: "S", deal: "2", symbol: "EURUSD", side: "entry", capturedAt: new Date().toISOString(), image: null };
+    expect(parseCaptureRequest({ ...base, unavailable: "queue_full" })).toMatchObject({ unavailable: "queue_full", image: null });
+    expect(parseCaptureRequest({ ...base, unavailable: "busy" })).toMatchObject({ unavailable: "busy" });
+    expect(parseCaptureRequest({ ...base, unavailable: "made_up" })).toEqual({ error: "The unavailable reason is unknown." });
+  });
+
+  test("eligibility: ACG Free Trial, non-MT5 and broker-disabled EAs are refused; other accounts need the owner's confirmation only", () => {
+    const base = { platform: "MT5", stage: null, firm: null, provider: null, company: null, componentStatus: null };
+    expect(captureEligibility(base)).toEqual({ ok: true });
+    expect(captureEligibility({ ...base, stage: "Free Trial", firm: "Alpha Capital Group" })).toMatchObject({ ok: false, code: "acg_free_trial" });
+    expect(captureEligibility({ ...base, stage: "Free Trial", company: "Alpha Capital Group Limited" })).toMatchObject({ ok: false, code: "acg_free_trial" });
+    expect(captureEligibility({ ...base, stage: "Free Trial", provider: "AlphaCapital" })).toMatchObject({ ok: false, code: "acg_free_trial" });
+    expect(captureEligibility({ ...base, firm: "Alpha Capital Group" })).toEqual({ ok: true });
+    expect(captureEligibility({ ...base, platform: "cTrader" })).toMatchObject({ ok: false, code: "platform" });
+    expect(captureEligibility({ ...base, componentStatus: "not_permitted" })).toMatchObject({ ok: false, code: "broker_disabled" });
+    expect(parseStateReport({ v: 1, captureStatus: "not_permitted" })).toEqual({ paused: null, captureStatus: "not_permitted" });
   });
 });

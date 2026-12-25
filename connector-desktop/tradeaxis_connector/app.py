@@ -580,8 +580,10 @@ class ScreenshotDialog:
             "network; Algo Trading can stay off.\n"
             "3. In MT5: Navigator (Ctrl+N) > right-click Expert Advisors > Refresh, then drag TradeAxis > TradeAxis Capture onto any chart "
             "and click OK. Keep that chart open.\n\n"
-            "Some brokers and prop firms restrict Expert Advisors: check your firm's rules first. To stop, switch screenshots off in "
-            "TradeAxis, Pause the account here, or remove the Expert Advisor from the chart.")).pack(anchor="w")
+            "Brokers and prop firms may restrict or forbid Expert Advisors, including ones that only capture charts. Install it only if "
+            "your broker permits it on this account and has approved it where approval is required. Not available on Alpha Capital "
+            "Group Free Trial accounts or where MT5 reports Expert Advisors disabled; use manual upload in the journal instead. To stop, "
+            "switch screenshots off in TradeAxis, Pause the account here, or remove the Expert Advisor from the chart.")).pack(anchor="w")
         bar = ttk.Frame(frame)
         bar.pack(fill="x", side="bottom")
         self.install_button = ttk.Button(bar, text="Install capture component", style="Accent.TButton", command=self.install)
@@ -601,6 +603,15 @@ class ScreenshotDialog:
         if not row.get("dataPath"):
             self.install_button.state(["disabled"])
             text = "Open this account's MT5 terminal first: the connector needs it running to find its folder."
+        elif row.get("capture") == "not_permitted":
+            self.install_button.state(["disabled"])  # never installed where the broker disabled Expert Advisors
+            text = f"Status: {shots.describe('not_permitted')}. {row.get('captureDetail', '')}"
+        elif row.get("capture", "disabled") == "disabled":
+            # Installed only after TradeAxis switched capture on for this account: never for an account it is not available on
+            # (an Alpha Capital Group Free Trial is never switched on), never before the owner's consent and broker confirmation.
+            self.install_button.state(["disabled"])
+            text = ("Automatic screenshots are off for this account in TradeAxis, or not available on it. Switch them on there first "
+                    "(step 1); the component can be installed after that.")
         else:
             self.install_button.state(["!disabled"])
             text = f"Status: {shots.describe(row.get('capture', 'disabled'))}. {row.get('captureDetail', '')}"

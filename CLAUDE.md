@@ -278,7 +278,9 @@ docs/backend/mt5-connector-guide.md). Contract: docs/backend/mt5-integration.md 
    per account, all switches default OFF. Capture-only EA `connector-desktop/mql5/TradeAxisCapture.mq5` (source audit in
    tests/test_capture.py: no trade, network or DLL calls, never weaken). The connector never touches Storage: single-use 120 s ticket,
    bytes held in `trade_captures` (bounded), published by the owner's own session through `storeFile`. Never attach a capture to a
-   trade not matched by its synced deal ticket. Guide: docs/backend/automatic-screenshots.md.
+   trade not matched by its synced deal ticket. Never offer, enable or install it on an Alpha Capital Group Free Trial account or
+   where MT5 reports Expert Advisors disabled; never bypass a broker restriction; never present a generated chart as an MT5 capture;
+   publication only after authorization is re-checked (consent, side, eligibility, active device). Guide: docs/backend/automatic-screenshots.md.
 
 ## Personal Authentication Rules
 

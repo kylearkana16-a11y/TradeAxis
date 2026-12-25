@@ -909,7 +909,7 @@ They are preserved; whether to void them is the owner's decision.
 
 Design and flow: `automatic-screenshots.md`. Built on `feat/p2j-r1-automatic-trade-screenshots` from main `c9812b3`.
 
-- One additive migration `20261225000000_automatic_trade_screenshots` (sha256 `6233f88e796a22d55f830b31404fccf5c6fa527162760d759a6eef3520017556`):
+- One additive migration `20261225000000_automatic_trade_screenshots` (first revision sha256 `6233f88e796a22d55f830b31404fccf5c6fa527162760d759a6eef3520017556`, superseded by the final corrections below):
   consent columns on `account_connections`, `paused_at` and `capture_status` on `connector_devices`, tables `account_symbols` and
   `trade_captures` (lifecycle trigger, RLS, 4 policies each), event kinds `sync_paused` / `sync_resumed`. Rehearsed on a restore of
   fresh official backups (operations.md); **not applied: owner approval required**. Rollback: `TradeAxis-backups/rollback-p2j-r1.sql`.
@@ -923,7 +923,51 @@ Design and flow: `automatic-screenshots.md`. Built on `feat/p2j-r1-automatic-tra
 **Not done, needs the owner:** migration approval and apply; real ACG demo verification (EA attached by the owner, owner-placed trades:
 entry, exit, partial close, Paused/Resume, precision, measured image size and timings); real two-terminal acceptance.
 
+## P2J-R1 final security and compatibility corrections, 2026-12-25
+
+Owner phase "P2J-R1 — FINAL SECURITY AND COMPATIBILITY CORRECTIONS" on PR #46, from head `82b9881`.
+
+- **Broker compatibility.**
+  - Alpha Capital Group states that EAs are not enabled on Free Trial accounts and that EAs must be pre-approved.
+  - No supported, documented-compliant non-EA capture exists: the MT5 Python API cannot capture charts; window capture is unsupported and
+    can show the wrong chart; a generated chart is not a screenshot.
+  - Capture stays optional and is refused on ACG Free Trial, non-MT5 and EA-disabled accounts (`captureEligibility`).
+  - Consent includes the broker-permission confirmation; the connector's Install waits for TradeAxis consent.
+- **Publication.**
+  - Six states (Captured, Pending upload, Pending publication, Published, Unavailable, Failed), shown in journal notes and as per-account
+    counts.
+  - Publication also runs on Live MT5 Data refreshes.
+  - Authorization is re-checked before and after the Storage write.
+  - Revocation of consent or of the device withdraws held and in-flight captures.
+  - Atomic workspace quota (advisory lock); expiry on every connector message.
+  - Background publication without the owner's session is not supported safely (it needs an unrestricted credential), so publication stays
+    session-based.
+- **Bursts.**
+  - EA 1.10: 64 capture slots plus 4,096 overflow tickets recorded as `queue_full`; `busy` after 60 s.
+  - Connector: 50 images plus 2,000 records per account; a server `queue_full` lasting a day becomes an `unavailable` record.
+  - Trades and synchronization are unaffected.
+- **Live MT5 Data.** `account_connections.live_*`: the figures of the newest message, plus `live_positions_at`. Same-message figures and
+  positions are shown together; others keep their own times. The snapshot history is unchanged.
+- **Pause.** Per device and therefore per account; verified with two terminals (DB test and pytest). Images received before a pause still
+  publish; revocation during a pause withdraws them.
+- **Migration revised in place** (never applied anywhere official). Added:
+  - `live_*` columns and `account_connections_live_check`;
+  - reasons `queue_full`, `busy`, `device`;
+  - component status `not_permitted`.
+
+  New sha256 `98e1efbd65d5d848f14da179b7f7ccaa2cf69d1f36595eea78a25e49af4332c5`. Re-rehearsed on the pre-P2J-R1 backups (operations.md).
+  Rollback script updated. **Not applied: fresh owner approval required.**
+- **Tests:**
+  - tests/db/captures.test.ts: 27 (9 new);
+  - tests/unit/capture.test.ts: 27;
+  - connector pytest: 40 (4 new);
+  - signed-in spec: Live MT5 Data expectations updated to same-message figures.
+- **Real capture verification: BLOCKED.** The only MT5 account is the ACG Free Trial, and the EA must not be attached to it. No other
+  approved demo exists. Image size, latencies, CPU/RAM, staging and Storage use are not measured, and no synthetic figures were
+  substituted.
+
 ## Exact next task
 
-Owner review of the P2J-R1 security design and migration approval; then apply (fresh backup first), merge, rebuild the installer and
+Owner review of the P2J-R1 final corrections and fresh approval of migration `98e1efbd…32c5`; a broker-approved demo account for real capture
+measurement (optional); then apply (fresh backup first), merge, rebuild the installer and
 :3000, and run the owner verification. P2J, P2J-R and P2J-R1 stay "ready for owner verification" until owner acceptance. P2K is not started.

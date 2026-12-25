@@ -352,3 +352,17 @@ Residual risks: a compromised PC with a valid device token can upload a real-loo
 account (the server cannot prove pixels came from MT5); held bytes sit in the database (not Storage) for up to 30 days and count
 against database size; capture happens on the user's own PC and shows whatever the chart shows (indicators, objects); some brokers
 or prop firms restrict EAs, which the consent card states. Not verified yet with a real MT5 capture.
+
+P2J-R1 final corrections (2026-12-25):
+- **Broker gating.** Capture is refused on Alpha Capital Group Free Trial accounts, on non-MT5 accounts, and where MT5 reports Expert
+  Advisors disabled (`not_permitted`). Consent includes the owner's broker-permission confirmation. The connector installs the EA only
+  after TradeAxis has switched capture on.
+- **Workspace-wide atomic quota.** An advisory transaction lock makes it hold across terminals.
+- **Durable expiry.** Overdue bytes are dropped on every accepted connector message.
+- **Authorization re-checked before and after the Storage write.** If consent, the side switch, eligibility or the device was revoked
+  during the write, the capture is withdrawn and the file unlinked and purged.
+- **Device revocation.** Revoke and Disconnect withdraw the device's held captures.
+- **No silent burst loss.** Overflow and late captures are recorded as `unavailable` (`queue_full`, `busy`).
+
+Background publication (without the owner's session) was evaluated and not built: it needs an unrestricted or long-lived credential
+(service-role key, stored refresh token, or S3 keys).

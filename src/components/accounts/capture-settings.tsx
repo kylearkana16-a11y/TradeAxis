@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Badge, Notice } from "@/components/common/primitives";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { CAPTURE_STAGES, CAPTURE_STAGE_LABEL, type CaptureEligibility, type CaptureStage } from "@/lib/connector/capture";
 import type { Account } from "@/lib/domain/types";
-import { revokeCaptureConsentAction, setCaptureSettingsAction } from "@/server/actions/connector";
+import { captureCountsAction, revokeCaptureConsentAction, setCaptureSettingsAction } from "@/server/actions/connector";
 import { refreshFromServer } from "./mt5-connect";
 
 const COMPONENT: Record<string, string> = {
@@ -14,6 +15,7 @@ const COMPONENT: Record<string, string> = {
   ready: "Ready",
   unavailable: "Capture component not running",
   failed: "Capture component failed",
+  not_permitted: "Expert Advisors disabled by the broker",
 };
 
 const masked = (login: string) => `••••${login.slice(-4)}`;
@@ -28,7 +30,18 @@ export function CaptureSettings({ account }: { account: Account }) {
   const [agreed, setAgreed] = useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  if (!capture || account.connection?.method !== "agent") return null;
+  const [status, setStatus] = useState<{ counts: Partial<Record<CaptureStage, number>>; eligibility: CaptureEligibility } | null>(null);
+  const agent = account.connection?.method === "agent";
+  useEffect(() => {
+    if (!agent) return;
+    let cancelled = false;
+    void captureCountsAction(account.id).then((r) => !cancelled && r.ok && setStatus(r.data));
+    return () => {
+      cancelled = true;
+    };
+  }, [account.id, agent, capture?.enabled, capture?.consentAt]);
+  if (!capture || !agent) return null;
+  const blocked = status && !status.eligibility.ok ? status.eligibility.reason : null;
   const consented = Boolean(capture.consentAt);
   const wantsOn = draft.enabled && (draft.entry || draft.exit);
   const needsConsent = wantsOn && !consented;
@@ -71,8 +84,18 @@ export function CaptureSettings({ account }: { account: Account }) {
         {capture.enabled ? `On for ${state} screenshots.` : "Off."}{" "}
         {capture.status && <Badge label={COMPONENT[capture.status] ?? capture.status} tone={capture.status === "ready" ? "received" : "neutral"} />}
       </p>
+      {blocked && (
+        <div data-testid="capture-not-available">
+          <Notice className="warning">{blocked} Synchronization, Live MT5 Data and manual screenshot upload are not affected.</Notice>
+        </div>
+      )}
+      {status && CAPTURE_STAGES.some((st) => status.counts[st]) && (
+        <p className="muted" data-testid="capture-counts">
+          {CAPTURE_STAGES.filter((st) => status.counts[st]).map((st) => `${CAPTURE_STAGE_LABEL[st]}: ${status.counts[st]}`).join(" · ")}
+        </p>
+      )}
       <div className="strategy-checks">
-        {box("enabled", "Automatic screenshot capture")}
+        {box("enabled", "Automatic screenshot capture", Boolean(blocked) && !draft.enabled)}
         {box("entry", "Entry screenshots", !draft.enabled)}
         {box("exit", "Exit screenshots", !draft.enabled)}
       </div>
@@ -103,15 +126,23 @@ export function CaptureSettings({ account }: { account: Account }) {
               delete them in the journal.
             </li>
             <li>
-              <b>Broker rules:</b> the capture component is an MT5 Expert Advisor that never trades (Algo Trading can stay off). Some brokers and prop
-              firms restrict Expert Advisors or chart tools on their accounts: check your firm&apos;s rules before you install it.
+              <b>Broker rules:</b> the capture component is an MT5 Expert Advisor (TradeAxisCapture) that never trades. Brokers and prop firms may
+              restrict or forbid Expert Advisors, including ones that only capture charts. TradeAxis cannot read your broker&apos;s rules: confirm
+              them first, and get any required approval (some firms, such as Alpha Capital Group, pre-approve every EA by email).
+            </li>
+            <li>
+              <b>Not available on:</b> Alpha Capital Group Free Trial accounts (ACG does not enable EAs on them), non-MT5 accounts, and accounts whose
+              broker disabled Expert Advisors in MT5. On those, use manual screenshot upload in the journal. TradeAxis never makes up a chart image.
             </li>
           </ul>
           {needsConsent && (
             <label className="strategy-check">
               <input type="checkbox" checked={agreed} disabled={busy} onChange={(e) => setAgreed(e.currentTarget.checked)} />
               <span>
-                <strong>I allow automatic chart screenshots for this account as described.</strong>
+                <strong>
+                  I allow automatic chart screenshots for this account as described, and I confirm that my broker permits the TradeAxisCapture
+                  Expert Advisor on this account (approved by the broker where it requires approval).
+                </strong>
               </span>
             </label>
           )}
@@ -119,7 +150,7 @@ export function CaptureSettings({ account }: { account: Account }) {
       )}
       <div role="status">{message && <Notice>{message}</Notice>}</div>
       <div className="financial-actions" style={{ marginTop: 15 }}>
-        <Button variant="primary" disabled={busy || !changed || (needsConsent && !agreed)} onClick={save}>
+        <Button variant="primary" disabled={busy || !changed || (needsConsent && !agreed) || (Boolean(blocked) && wantsOn)} onClick={save}>
           {needsConsent ? "Allow and save" : "Save screenshot settings"}
         </Button>
         {consented && (

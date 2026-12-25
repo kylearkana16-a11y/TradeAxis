@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, inject, test, vi } from "vitest";
 import { firmKey, parseAccountFields } from "@/lib/accounts/account-input";
-import { parseCaptureRequest, type CaptureRequest } from "@/lib/connector/capture";
+import { CAPTURE, parseCaptureRequest, type CaptureRequest } from "@/lib/connector/capture";
 import { parseBatch, type SyncDeal } from "@/lib/connector/protocol";
 import { accountSync } from "@/lib/connector/state";
 
@@ -539,3 +539,233 @@ describe("P2J-R1 paused state and symbol precision", () => {
     expect(parseBatch({ v: 1, batchId: randomUUID(), seq: 1, sentAt: new Date().toISOString(), identity: identityOf(a), terminal, symbols: [{ symbol: "USDJPY", digits: 11 }] })).toEqual({ error: "Symbol 1: digits must be 0 to 10." });
   });
 });
+
+/*
+ * P2J-R1 final security and compatibility corrections (owner phase "P2J-R1 — FINAL SECURITY AND COMPATIBILITY CORRECTIONS").
+ */
+describe("P2J-R1 final corrections", () => {
+  test("broker compatibility: an Alpha Capital Group Free Trial and an account whose broker disabled EAs never capture; sync is unaffected", async () => {
+    const { viewer } = await newUser();
+    const a = await addAccount(viewer);
+    const device = await connect(viewer, a);
+    await admin.query(
+      "UPDATE app.accounts SET type = 'Prop Evaluation', environment = 'demo', stage = 'Free Trial', provider_name = 'Alpha Capital Group', size = 50000 WHERE id = $1",
+      [a.id],
+    );
+    await expect(consent(viewer, a.id)).rejects.toThrow(/Alpha Capital Group does not enable Expert Advisors on Free Trial/);
+    expect(await count("SELECT count(*) n FROM app.account_connections WHERE account_id = $1 AND capture_consent_at IS NULL AND NOT capture_enabled", [a.id])).toBe(1);
+    // Even if the switches were on (set before the account became a Free Trial), the connector is told to capture nothing and tickets are refused.
+    await admin.query("UPDATE app.account_connections SET capture_enabled = true, capture_entry = true, capture_exit = true, capture_consent_at = now() WHERE account_id = $1", [a.id]);
+    const answer = await send(device, { deals: closed(1) });
+    expect(answer).toMatchObject({ status: 200, body: { capture: { entry: false, exit: false } } });
+    expect(await count("SELECT count(*) n FROM app.trades WHERE account_id = $1", [a.id])).toBe(1);
+    expect((await upload(device, png(1))).auth).toMatchObject({ status: 403, body: { code: "not_permitted" } });
+    expect((await captures.captureCounts(viewer, a.id)).eligibility).toMatchObject({ ok: false, code: "acg_free_trial" });
+
+    // MT5 reports that the broker disabled Expert Advisors for the account.
+    const b = await addAccount(viewer);
+    const other = await connect(viewer, b);
+    await consent(viewer, b.id);
+    await send(other, { deals: closed(1) });
+    expect(await captures.reportState(other.hash, { paused: null, captureStatus: "not_permitted" })).toMatchObject({ status: 200, body: { capture: { entry: false, exit: false } } });
+    expect((await upload(other, png(1))).auth).toMatchObject({ status: 403, body: { code: "not_permitted" } });
+    await expect(captures.setCaptureSettings(viewer, b.id, { enabled: true, entry: true, exit: false })).rejects.toThrow(/broker has disabled Expert Advisors/);
+  });
+
+  test("atomic quota: concurrent authorizations from two terminals of one workspace never exceed the workspace hold limit", async () => {
+    const { viewer } = await newUser();
+    const [a, b] = [await addAccount(viewer), await addAccount(viewer)];
+    const [da, db] = [await connect(viewer, a), await connect(viewer, b)];
+    await consent(viewer, a.id);
+    await consent(viewer, b.id);
+    const many = [...closed(1), ...closed(2), ...closed(3), ...closed(4)];
+    await send(da, { deals: many });
+    await send(db, { deals: many });
+    const limits = CAPTURE as { holdCount: number };
+    const saved = limits.holdCount;
+    limits.holdCount = 3;
+    try {
+      const asks = [1, 2, 3, 4].flatMap((n) =>
+        [da, db].map((d, i) => {
+          const bytes = png(10 * n + i);
+          return captures.authorizeCapture(d.hash, request(d, { deal: String(1000 + 2 * n), order: String(5000 + 2 * n), position: String(9000 + n), image: { sha256: hex(bytes), size: bytes.length } }));
+        }),
+      );
+      const answers = await Promise.all(asks);
+      expect(answers.filter((x) => x.status === 200)).toHaveLength(3);
+      expect(answers.filter((x) => x.status === 429 && x.body.code === "queue_full")).toHaveLength(5);
+    } finally {
+      limits.holdCount = saved;
+    }
+    expect(await count("SELECT count(*) n FROM app.trade_captures WHERE account_id IN ($1, $2) AND status = 'authorized'", [a.id, b.id])).toBe(3);
+  });
+
+  test("consent revoked while a publication is writing to Storage: the capture is withdrawn and the written file removed, never published", async () => {
+    const { viewer } = await newUser();
+    const a = await addAccount(viewer);
+    const device = await connect(viewer, a);
+    await consent(viewer, a.id);
+    await send(device, { deals: closed(1) });
+    const { captureId } = await upload(device, png(1));
+    publishSeam().store = async (v, fileId, bytes) => {
+      const stored = await files.storeFile(v, fileId, bytes);
+      await captures.revokeCaptureConsent(viewer, a.id); // the owner revokes in another tab while the write completes
+      return stored;
+    };
+    try {
+      expect(await captures.publishCaptures(viewer)).toMatchObject({ published: 0 });
+    } finally {
+      publishSeam().store = undefined;
+    }
+    const row = (await admin.query("SELECT status, failure_reason, content, file_id FROM app.trade_captures WHERE id = $1", [captureId])).rows[0];
+    expect(row).toMatchObject({ status: "withdrawn", failure_reason: "consent", content: null });
+    expect(await count("SELECT count(*) n FROM app.journal_images WHERE file_id = $1", [row.file_id])).toBe(0);
+    expect(await count("SELECT count(*) n FROM app.files WHERE id = $1 AND status = 'ready'", [row.file_id])).toBe(0);
+    expect(store.objects.size === 0 || ![...store.objects.keys()].some((k) => k.includes(row.file_id))).toBe(true);
+    expect((await journalOf(viewer, await tradeOf(a.id, "9001")))?.images ?? []).toHaveLength(0);
+  });
+
+  test("device revoked during upload or before publication: held captures are withdrawn and never published; the ticket stops working", async () => {
+    const { viewer } = await newUser();
+    const a = await addAccount(viewer);
+    const device = await connect(viewer, a);
+    await consent(viewer, a.id);
+    await send(device, { deals: [...closed(1), ...closed(2)] });
+    const held = await upload(device, png(1));
+    const bytes = png(2);
+    const pending = await captures.authorizeCapture(device.hash, request(device, { deal: "1004", order: "5004", position: "9002", image: { sha256: hex(bytes), size: bytes.length } }));
+    const { captureId, uploadTicket } = pending.body as { captureId: string; uploadTicket: string };
+    await connector.revokeDevice(viewer, device.deviceId);
+    expect(await captures.receiveCapture(device.hash, captureId, uploadTicket, bytes)).toMatchObject({ status: 401 });
+    expect(await count("SELECT count(*) n FROM app.trade_captures WHERE id = ANY($1::uuid[]) AND status = 'withdrawn' AND failure_reason = 'device' AND content IS NULL", [[held.captureId, captureId]])).toBe(2);
+    expect(await captures.publishCaptures(viewer)).toMatchObject({ published: 0 });
+    expect(await count("SELECT count(*) n FROM app.journal_images ji JOIN app.trades t ON t.id = ji.trade_id WHERE t.account_id = $1", [a.id])).toBe(0);
+
+    // Revoked while the Storage write runs: removed again.
+    const b = await addAccount(viewer);
+    const second = await connect(viewer, b);
+    await consent(viewer, b.id);
+    await send(second, { deals: closed(1) });
+    const late = await upload(second, png(3));
+    publishSeam().store = async (v, fileId, data) => {
+      const stored = await files.storeFile(v, fileId, data);
+      await connector.revokeDevice(viewer, second.deviceId);
+      return stored;
+    };
+    try {
+      expect(await captures.publishCaptures(viewer)).toMatchObject({ published: 0 });
+    } finally {
+      publishSeam().store = undefined;
+    }
+    expect((await admin.query("SELECT status, failure_reason FROM app.trade_captures WHERE id = $1", [late.captureId])).rows[0]).toMatchObject({ status: "withdrawn", failure_reason: "device" });
+    expect(await count("SELECT count(*) n FROM app.journal_images ji JOIN app.trades t ON t.id = ji.trade_id WHERE t.account_id = $1", [b.id])).toBe(0);
+  });
+
+  test("bursts and stages: queue_full and busy are saved as Unavailable with their reason; pending stages show in the journal; trades are untouched", async () => {
+    const { viewer } = await newUser();
+    const a = await addAccount(viewer);
+    const device = await connect(viewer, a);
+    await consent(viewer, a.id);
+    await send(device, { deals: [...closed(1), ...closed(2)] });
+    expect(await captures.authorizeCapture(device.hash, request(device, { unavailable: "queue_full" }))).toMatchObject({ status: 200, body: { status: "unavailable" } });
+    expect(await captures.authorizeCapture(device.hash, request(device, { deal: "1003", order: "5003", side: "exit", unavailable: "busy" }))).toMatchObject({ status: 200 });
+    await upload(device, png(5), { deal: "1004", order: "5004", position: "9002" });
+    const notes = (await journalOf(viewer, await tradeOf(a.id, "9001"))).captureNotes;
+    expect(notes).toEqual([
+      expect.objectContaining({ side: "entry", reason: "queue_full", stage: "unavailable" }),
+      expect.objectContaining({ side: "exit", reason: "busy", stage: "unavailable" }),
+    ]);
+    expect((await journalOf(viewer, await tradeOf(a.id, "9002"))).captureNotes).toEqual([expect.objectContaining({ stage: "pending_publication" })]);
+    expect((await captures.captureCounts(viewer, a.id)).counts).toEqual({ unavailable: 2, pending_publication: 1 });
+    expect(await count("SELECT count(*) n FROM app.trades WHERE account_id = $1", [a.id])).toBe(2);
+    await captures.publishCaptures(viewer);
+    expect((await captures.captureCounts(viewer, a.id)).counts).toEqual({ unavailable: 2, published: 1 });
+  });
+
+  test("durable expiry: held bytes past their deadline are dropped by the next connector message, without the owner opening TradeAxis", async () => {
+    const { viewer } = await newUser();
+    const a = await addAccount(viewer);
+    const device = await connect(viewer, a);
+    await consent(viewer, a.id);
+    await send(device, { deals: closed(1) });
+    const { captureId } = await upload(device, png(1));
+    await admin.query("UPDATE app.trade_captures SET expires_at = now() - interval '1 minute' WHERE id = $1", [captureId]);
+    await send(device);
+    expect((await admin.query("SELECT status, failure_reason, content FROM app.trade_captures WHERE id = $1", [captureId])).rows[0]).toEqual({ status: "expired", failure_reason: "expired", content: null });
+  });
+
+  test("live figures: account figures and positions of the same message are shown together; later figures keep their own time; history stays throttled", async () => {
+    const { viewer } = await newUser();
+    const a = await addAccount(viewer);
+    const device = await connect(viewer, a);
+    const position = (profit: string) => ({ ticket: "77", symbol: "USDJPY", type: "buy", volume: "0.10", priceOpen: "156.420", time: "2026.12.01 09:00:00", priceCurrent: "156.500", sl: null, tp: null, profit, swap: "0.00" });
+    const account = (profit: string, equity: string) => ({ balance: "50000.00", equity, profit, margin: "100.00", freeMargin: equity, marginLevel: "50000.00", credit: "0.00" });
+    await send(device, { account: account("5.00", "50005.00"), positions: [position("5.00")] });
+    let live = await connector.liveAccount(viewer, a.id);
+    expect(live.live).toMatchObject({ floatingPl: "5.00", equity: "50005.00" });
+    expect(live.live!.observedAt).toBe(live.live!.positionsAt);
+    // Prices move: one message with both. The live figures follow; the snapshot history does not add a row within 30 s.
+    await send(device, { account: account("-7.25", "49992.75"), positions: [position("-7.25")] });
+    live = await connector.liveAccount(viewer, a.id);
+    expect(live.live).toMatchObject({ floatingPl: "-7.25", equity: "49992.75" });
+    expect(live.live!.observedAt).toBe(live.live!.positionsAt);
+    expect(live.positions[0].profit).toBe("-7.25");
+    expect(live.snapshot?.floatingPl).toBe("5.00");
+    expect(await count("SELECT count(*) n FROM app.account_snapshots WHERE account_id = $1", [a.id])).toBe(1);
+    // A message with account figures only: they keep their own time, the positions keep theirs; nothing is forced to agree.
+    await new Promise((r) => setTimeout(r, 5));
+    await send(device, { account: account("-9.00", "49991.00"), positions: null });
+    live = await connector.liveAccount(viewer, a.id);
+    expect(live.live!.floatingPl).toBe("-9.00");
+    expect(live.positions[0].profit).toBe("-7.25");
+    expect(live.live!.observedAt > live.live!.positionsAt!).toBe(true);
+  });
+
+  test("pause with several terminals: pausing one account never pauses, blocks or hides another; consent revocation during pause discards its queue", async () => {
+    const { viewer } = await newUser();
+    const [a, b] = [await addAccount(viewer), await addAccount(viewer)];
+    const [da, db] = [await connect(viewer, a), await connect(viewer, b)];
+    await consent(viewer, a.id);
+    await consent(viewer, b.id);
+    await send(da, { deals: closed(1) });
+    await send(db, { deals: closed(1) });
+    const heldBeforePause = await upload(da, png(1));
+    expect(await captures.reportState(da.hash, { paused: true, captureStatus: null })).toMatchObject({ status: 200, body: { paused: true } });
+    expect(await count("SELECT count(*) n FROM app.connector_devices WHERE id = $1 AND paused_at IS NULL", [db.deviceId])).toBe(1);
+    expect((await upload(da, png(2), { deal: "1003", order: "5003", side: "exit" })).auth).toMatchObject({ status: 409, body: { code: "paused" } });
+    expect((await upload(db, png(3))).received?.status).toBe(200);
+    expect((await send(db, { deals: [...closed(1), ...closed(2)] })).status).toBe(200);
+    expect(await count("SELECT count(*) n FROM app.trades WHERE account_id = $1", [b.id])).toBe(2);
+    const states = (await accounts.listAccountData(viewer)).accounts;
+    expect(states.find((x) => x.id === a.id)?.connection?.sync?.state).toBe("paused");
+    expect(states.find((x) => x.id === b.id)?.connection?.sync?.state).not.toBe("paused");
+    // Images received before the pause were captured and uploaded with consent: they publish. Revoking consent during the pause would
+    // have withdrawn them; here account B's is published too.
+    expect(await captures.publishCaptures(viewer)).toMatchObject({ published: 2 });
+    expect(await count("SELECT count(*) n FROM app.trade_captures WHERE id = $1 AND status = 'published'", [heldBeforePause.captureId])).toBe(1);
+    await send(da, { deals: [...closed(1), ...closed(2)] });
+    const queued = await upload(da, png(4), { deal: "1004", order: "5004", position: "9002" });
+    await captures.reportState(da.hash, { paused: true, captureStatus: null });
+    await captures.revokeCaptureConsent(viewer, a.id);
+    expect(await count("SELECT count(*) n FROM app.trade_captures WHERE id = $1 AND status = 'withdrawn'", [queued.captureId])).toBe(1);
+    expect(await count("SELECT count(*) n FROM app.account_connections WHERE account_id = $1 AND capture_enabled", [b.id])).toBe(1);
+  });
+
+  test("no cross-workspace leakage: counts, notes and publication see only the caller's workspace", async () => {
+    const owner = await newUser();
+    const a = await addAccount(owner.viewer);
+    const device = await connect(owner.viewer, a);
+    await consent(owner.viewer, a.id);
+    await send(device, { deals: closed(1) });
+    await upload(device, png(1));
+    const stranger = await newUser();
+    expect((await captures.captureCounts(stranger.viewer, a.id)).counts).toEqual({});
+    expect(await captures.publishCaptures(stranger.viewer)).toEqual({ published: 0, waiting: 0 });
+    await expect(captures.revokeCaptureConsent(stranger.viewer, a.id)).rejects.toThrow();
+    expect(await count("SELECT count(*) n FROM app.trade_captures WHERE account_id = $1 AND status = 'received'", [a.id])).toBe(1);
+  });
+});
+
+function publishSeam() {
+  return captures.publishSeam;
+}

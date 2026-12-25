@@ -3,13 +3,13 @@ import {
   CADENCE, CHALLENGE, DESKTOP, PAIRING, brokerInstant, serverKeyOf, suggestZone, toTradeDealRow, type DesktopClaim, type DetectedAccount, type PairRequest,
   type SyncBatch, type SyncDeal,
 } from "@/lib/connector/protocol";
-import { captureSwitches } from "@/lib/connector/capture";
 import { accountSync, OFFLINE_AFTER_MS, type AccountSync, type DeviceState } from "@/lib/connector/state";
 import { isSupportedZone, parseDecimal, reviewDeals, type ExistingRecords, type PositionItem, type TradeDealRow } from "@/lib/mt5-import";
 import { detectAccount } from "@/lib/mt5-report";
 import { Prisma } from "@/generated/prisma/client";
 import { challengeOf, desktopClaimHash, newDeviceToken, newPairingCode, sha256 } from "@/server/connector-auth";
 import { type ConnectorOwner, type VerifiedClaims, withConnector } from "@/server/db";
+import { effectiveSwitches, expireCaptures, withdrawRevokedDevices } from "./captures";
 import { audit, type Db, inWorkspace, RecordError } from "./core";
 
 /**
@@ -165,6 +165,8 @@ export function revokeDevice(viewer: VerifiedClaims, deviceId: string) {
     if (device.status !== "revoked") {
       await db.connectorDevice.update({ where: { id: deviceId }, data: { status: "revoked", tokenHash: null, pairingCodeHash: null, revokedAt: now() } });
       if (device.accountId) await markDisconnected(db, workspaceId, device.accountId);
+      // P2J-R1: screenshots this connector uploaded but that are not published yet are withdrawn: nothing publishes after revocation.
+      await withdrawRevokedDevices(db, workspaceId, [deviceId]);
       await audit(db, viewer, workspaceId, "connector.revoked", "connector_device", deviceId, {});
     }
     return connectorDataOf(db, workspaceId);
@@ -185,6 +187,7 @@ export function disconnectAccount(viewer: VerifiedClaims, accountId: string) {
       data: { status: "revoked", tokenHash: null, pairingCodeHash: null, revokedAt: at },
     });
     await markDisconnected(db, workspaceId, accountId);
+    await withdrawRevokedDevices(db, workspaceId);
     await audit(db, viewer, workspaceId, "connector.disconnected", "account", accountId, { revoked: count });
     return connectorDataOf(db, workspaceId);
   });
@@ -206,6 +209,11 @@ export interface LiveAccount {
   orders: { ticket: string; symbol: string; type: string; volume: string; price: string; stopLoss: string | null; takeProfit: string | null; placedAt: string; expiresAt: string | null }[];
   observedAt: string | null;
   snapshot: { observedAt: string; balance: string; equity: string | null; floatingPl: string | null; margin: string | null; freeMargin: string | null; marginLevel: string | null; credit: string | null } | null;
+  /**
+   * P2J-R1: the account figures of the newest connector message (null before the first one), with `positionsAt`, the newest message that
+   * carried the complete position list. `observedAt === positionsAt` means the figures and the positions come from the same message.
+   */
+  live: { observedAt: string; positionsAt: string | null; balance: string; equity: string | null; floatingPl: string | null; margin: string | null; freeMargin: string | null; marginLevel: string | null; credit: string | null } | null;
   balanceHistory: { ticket: string; type: string; executedAt: string; amount: string }[];
   candidates: { position: string; symbol: string; direction: string; closedAt: string; net: string; manualTradeIds: string[] }[];
   /** P2J-R1: broker price precision (MT5 SYMBOL_DIGITS) per symbol as the connector reported it; absent symbols use the display fallback. */
@@ -222,7 +230,13 @@ export function liveAccount(viewer: VerifiedClaims, accountId: string): Promise<
       db.pendingOrder.findMany({ where, orderBy: { placedAt: "asc" } }),
       db.accountSnapshot.findFirst({ where: { ...where, source: "sync" }, orderBy: { observedAt: "desc" } }),
       db.tradeDeal.findMany({ where: { ...where, type: { in: [...BALANCE_TYPES] } }, orderBy: { executedAt: "desc" }, take: 50 }),
-      db.accountConnection.findUnique({ where: { workspaceId_accountId: where }, select: { lastSuccessAt: true } }),
+      db.accountConnection.findUnique({
+        where: { workspaceId_accountId: where },
+        select: {
+          lastSuccessAt: true, liveObservedAt: true, livePositionsAt: true, liveBalance: true, liveEquity: true, liveFloatingPl: true, liveMargin: true,
+          liveFreeMargin: true, liveMarginLevel: true, liveCredit: true,
+        },
+      }),
       db.accountSymbol.findMany({ where, select: { symbol: true, digits: true } }),
     ]);
     return {
@@ -246,6 +260,11 @@ export function liveAccount(viewer: VerifiedClaims, accountId: string): Promise<
         position: p.position, symbol: p.symbol, direction: p.trade!.direction, closedAt: p.trade!.closedAt, net: p.trade!.recordedNet, manualTradeIds: p.candidates,
       })),
       digits: Object.fromEntries(symbols.map((s) => [s.symbol, s.digits])),
+      live: connection?.liveObservedAt && connection.liveBalance ? {
+        observedAt: connection.liveObservedAt.toISOString(), positionsAt: connection.livePositionsAt?.toISOString() ?? null, balance: connection.liveBalance.toFixed(2),
+        equity: connection.liveEquity?.toFixed(2) ?? null, floatingPl: connection.liveFloatingPl?.toFixed(2) ?? null, margin: connection.liveMargin?.toFixed(2) ?? null,
+        freeMargin: connection.liveFreeMargin?.toFixed(2) ?? null, marginLevel: connection.liveMarginLevel?.toFixed(2) ?? null, credit: connection.liveCredit?.toFixed(2) ?? null,
+      } : null,
     };
   });
 }
@@ -590,6 +609,28 @@ export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error:
       }
     }
 
+    // 1b. P2J-R1 Live MT5 Data: the account figures of this message, overwritten (never a history row), so the live page shows figures from
+    // the same message as the open positions it lists whenever the connector sent both together. live_positions_at marks the newest
+    // message that carried the complete position list; account figures sampled in a later message keep their own time. Written only
+    // when a figure changed, the message carried positions, or the stored time is older than the heartbeat write interval.
+    if (batch.account && connection) {
+      const a = batch.account;
+      const eq = (v: Prisma.Decimal | null, w: string | null) => (v === null ? w === null : w !== null && v.toFixed(2) === money2(w));
+      const same = connection.liveBalance !== null && eq(connection.liveBalance, a.balance) && eq(connection.liveEquity, a.equity)
+        && eq(connection.liveFloatingPl, a.profit) && eq(connection.liveMargin, a.margin) && eq(connection.liveFreeMargin, a.freeMargin)
+        && eq(connection.liveMarginLevel, a.marginLevel) && eq(connection.liveCredit, a.credit);
+      const fresh = connection.liveObservedAt && at.getTime() - connection.liveObservedAt.getTime() < CADENCE.heartbeatWrite * 1000;
+      if (!same || batch.positions || !fresh) {
+        await db.accountConnection.update({
+          where: { id: connection.id },
+          data: {
+            liveBalance: a.balance, liveEquity: a.equity, liveFloatingPl: a.profit, liveMargin: a.margin, liveFreeMargin: a.freeMargin,
+            liveMarginLevel: a.marginLevel, liveCredit: a.credit, liveObservedAt: at, ...(batch.positions && { livePositionsAt: at }),
+          },
+        });
+      }
+    }
+
     // 2. Open positions and pending orders: the message holds the complete list; only differences are written.
     if (batch.positions) {
       counts.positions = batch.positions.length;
@@ -709,12 +750,15 @@ export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error:
     if (batch.deals.length > 0 || batch.history !== null) {
       await db.syncRun.create({ data: { workspaceId: owner.workspaceId, connectionId: connection.id, startedAt: at, finishedAt: now(), status: "succeeded", counts: counts as unknown as Prisma.InputJsonValue } });
     }
+    // P2J-R1 durable cleanup: held screenshot bytes past their deadline are dropped on every accepted message too, not only when the
+    // owner opens TradeAxis (two indexed updates; usually nothing matches).
+    await expireCaptures(db, owner.workspaceId);
     return {
       status: 200,
       body: {
         ok: true, status: "active", ack: batch.seq, cursor: cursor ?? "", syncRequested: requested && !batch.history?.complete, backfillDone, poll: CADENCE.heartbeat,
         // P2J-R1: the screenshot switches the owner consented to for this account; the connector captures nothing else.
-        capture: captureSwitches(connection),
+        capture: await effectiveSwitches(db, owner.workspaceId, accountId, connection),
       },
     } as ConnectorAnswer;
   });

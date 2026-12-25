@@ -278,12 +278,13 @@ test("P2J-R live MT5 data: below the calendar, margin cards, tabs with counts, p
   await expect(live.getByTestId("live-state")).toHaveText("Connected");
   await expect(live).toContainText(/Last synchronized [A-Z][a-z]{2} \d{1,2}, \d{2}:\d{2}:\d{2} \(Manila\)/);
 
-  // Margin: four neutral cards from the account snapshot. The second message moved prices only, so the snapshot is the first one.
+  // Margin: four neutral cards. P2J-R1: they come from the newest message (the second, which moved prices), not from the throttled
+  // snapshot history, which still holds only the first picture.
   const margin = live.getByRole("group", { name: "Margin" });
   await expect(margin.getByRole("group")).toHaveCount(4);
   await expect(margin.getByRole("group", { name: "Used margin: $1,520.40" })).toBeVisible();
-  await expect(margin.getByRole("group", { name: "Free margin: $48,657.60" })).toBeVisible();
-  await expect(margin.getByRole("group", { name: "Margin level: 3,300.31%" })).toBeVisible();
+  await expect(margin.getByRole("group", { name: "Free margin: $48,568.60" })).toBeVisible();
+  await expect(margin.getByRole("group", { name: "Margin level: 3,294.46%" })).toBeVisible();
   await expect(margin.getByRole("group", { name: "Credit: $100.00" })).toBeVisible();
   expect(await margin.locator(".positive, .negative").count()).toBe(0);
 
@@ -312,9 +313,9 @@ test("P2J-R live MT5 data: below the calendar, margin cards, tabs with counts, p
   await expect(live.locator("tfoot td").first()).toHaveText("Total · 4 positions");
   await expect(live.locator("tfoot td").nth(1)).toHaveText("3.85");
   await expect(live.getByTestId("positions-total")).toHaveText(`${MINUS}$208.00`);
-  // The account's own figure (−119.00, first message) is shown with its own time, never forced to match.
-  await expect(live.getByTestId("account-floating-note")).toContainText(`Account floating P&L ${MINUS}$119.00 as of`);
-  await expect(live.getByTestId("account-floating-note")).toContainText("reported in an earlier message");
+  // P2J-R1: the account's own floating figure (−208.00) and these positions came in the same message and agree, so no note is needed.
+  // They are never forced to agree: a differing MT5 figure would be shown beside the total with its own time (DB test "live figures").
+  await expect(live.getByTestId("account-floating-note")).toHaveCount(0);
 
   await tabs.getByRole("button", { name: "Pending orders (2)" }).click();
   await expect(live.locator("tbody tr")).toHaveCount(2);

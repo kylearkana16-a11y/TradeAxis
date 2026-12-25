@@ -46,6 +46,10 @@ type Section = "positions" | "orders" | "balance";
  * P2J-R: the connection state and the last successful synchronization lead the section; margin figures are neutral amounts in their own
  * cards; positions, orders and balance operations are tabs. Every figure carries the time it was reported: the account figures (one
  * snapshot row) and the position rows are stored from different messages when only prices moved, so they are never forced to agree.
+ *
+ * P2J-R1: the account figures come from the newest connector message (`live.live`, overwritten per message; the throttled snapshot
+ * history is only the fallback before the first one). When that message also carried the position list, figures and positions are from
+ * the same message and say so; otherwise each keeps its own time. Figures are shown exactly as MT5 reported them, never recomputed.
  */
 export function LiveBroker({ account }: { account: Account }) {
   const [live, setLive] = useState<LiveAccount | null>(null);
@@ -126,7 +130,7 @@ export function LiveBroker({ account }: { account: Account }) {
     );
   }
 
-  const snap = live.snapshot;
+  const snap = live.live ?? live.snapshot;
   const digits = priceDigits([
     ...live.positions.map((p) => ({ symbol: p.symbol, prices: [p.openPrice, p.currentPrice, p.stopLoss, p.takeProfit] })),
     ...live.orders.map((o) => ({ symbol: o.symbol, prices: [o.price, o.stopLoss, o.takeProfit] })),
@@ -204,8 +208,9 @@ function Positions({ live, currency, price }: { live: LiveAccount; currency: str
   const missing = live.positions.length - reported.length;
   const total = sumDecimals(reported, 2);
   const lots = sumDecimals(live.positions.map((p) => p.volume), 8);
-  const snap = live.snapshot;
-  const sameMoment = snap?.observedAt === live.observedAt;
+  const snap = live.live ?? live.snapshot;
+  const positionsAt = live.live?.positionsAt ?? live.observedAt;
+  const sameMoment = snap?.observedAt === positionsAt;
   return (
     <>
       <Table className="live-table">
@@ -240,14 +245,16 @@ function Positions({ live, currency, price }: { live: LiveAccount; currency: str
         </tfoot>
       </Table>
       <p className="live-caption">
-        {`Positions as of ${syncSecond(live.observedAt)}. Floating P&L is MT5's position profit in ${currency}`}
+        {`Positions as of ${syncSecond(positionsAt)}. Floating P&L is MT5's position profit in ${currency}`}
         {missing > 0 ? `; ${missing} not reported, left out of the total.` : "."}
         {snap?.floatingPl != null && (!sameMoment || snap.floatingPl !== total) && (
           <span data-testid="account-floating-note">
             {" Account floating P&L "}
             <span className="whitespace-nowrap">{money(snap.floatingPl, currency, true)}</span>
             {` as of ${syncSecond(snap.observedAt)}`}
-            {sameMoment ? ", as MT5 reported it for the account." : ": reported in an earlier message, so prices may have moved since."}
+            {sameMoment
+              ? ", from the same MT5 message as these positions, as MT5 reported it for the account."
+              : snap.observedAt > (positionsAt ?? "") ? ", read in a later message than these positions." : ": reported in an earlier message, so prices may have moved since."}
           </span>
         )}
       </p>

@@ -194,5 +194,9 @@ and copies `TradeAxisConnectorSetup.exe` plus its `.sha256` to `public/connector
 
 Optional and off by default. Consent is given in the web (Account Details > Connection). Then **Screenshots…** > **Install** copies the
 capture-only EA into the selected terminal's `MQL5\Experts\TradeAxis`; the user attaches it to one chart. The Screenshots column shows
-Off, Not installed, Ready, Capturing, Uploading, Saved, Unavailable or Failed. Pause also stops capture. Each account has its own control
-file, queue (`%LOCALAPPDATA%\TradeAxis\captures`, 50 items, 7 days) and errors. Details: `automatic-screenshots.md`.
+Off, Not installed, Ready, Capturing, Uploading, Saved, Unavailable, Failed or Not permitted by the broker. Pause also stops capture. Each
+account has its own control file, queue (`%LOCALAPPDATA%\TradeAxis\captures`, 50 images + 2,000 records, 7 days) and errors.
+
+Install stays disabled until TradeAxis has switched capture on for the account. It is never enabled for an Alpha Capital Group Free Trial,
+which the server refuses, or where MT5 reports Expert Advisors disabled (`not_permitted`). A burst beyond the queues is recorded as
+`unavailable: queue_full`; nothing is dropped silently. Details: `automatic-screenshots.md`.

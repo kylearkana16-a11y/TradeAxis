@@ -1,6 +1,7 @@
 -- P2J-R1: automatic trade screenshots (consent-based), a genuine Paused connection state and broker symbol precision. Forward only and
 -- additive: two new tables, new columns with constant defaults or nulls on two tables, one widened event-kind check. No existing row is
--- rewritten or removed; every new switch starts OFF.
+-- rewritten or removed; every new switch starts OFF. P2J-R1 final corrections: the live MT5 figures of the newest connector message on
+-- account_connections (the throttled snapshot history is unchanged), burst and device-revocation reasons, and the not_permitted status.
 --
 -- The connector has no user session, and Storage writes only with the owner's own session (P2H-R). So the connector never writes to
 -- Storage and receives no Storage authorization of any kind: it sends validated bytes to this server against a single-use upload ticket;
@@ -12,7 +13,16 @@ ALTER TABLE "app"."account_connections" ADD COLUMN     "capture_consent_at" TIME
 ADD COLUMN     "capture_enabled" BOOLEAN NOT NULL DEFAULT false,
 ADD COLUMN     "capture_entry" BOOLEAN NOT NULL DEFAULT false,
 ADD COLUMN     "capture_exit" BOOLEAN NOT NULL DEFAULT false,
-ADD COLUMN     "capture_revoked_at" TIMESTAMPTZ(6);
+ADD COLUMN     "capture_revoked_at" TIMESTAMPTZ(6),
+ADD COLUMN     "live_balance" DECIMAL(20,2),
+ADD COLUMN     "live_credit" DECIMAL(20,2),
+ADD COLUMN     "live_equity" DECIMAL(20,2),
+ADD COLUMN     "live_floating_pl" DECIMAL(20,2),
+ADD COLUMN     "live_free_margin" DECIMAL(20,2),
+ADD COLUMN     "live_margin" DECIMAL(20,2),
+ADD COLUMN     "live_margin_level" DECIMAL(20,2),
+ADD COLUMN     "live_observed_at" TIMESTAMPTZ(6),
+ADD COLUMN     "live_positions_at" TIMESTAMPTZ(6);
 
 -- AlterTable
 ALTER TABLE "app"."connector_devices" ADD COLUMN     "capture_status" TEXT,
@@ -94,11 +104,13 @@ ALTER TABLE "app"."trade_captures" ADD CONSTRAINT "trade_captures_workspace_id_a
 ALTER TABLE "app"."account_connections"
     -- Capture can be on only after explicit consent; revoking clears every switch.
     ADD CONSTRAINT "account_connections_capture_consent_check" CHECK (
-        (NOT capture_enabled AND NOT capture_entry AND NOT capture_exit) OR capture_consent_at IS NOT NULL);
+        (NOT capture_enabled AND NOT capture_entry AND NOT capture_exit) OR capture_consent_at IS NOT NULL),
+    -- Live MT5 figures of the newest connector message: the balance and its time arrive together, never one without the other.
+    ADD CONSTRAINT "account_connections_live_check" CHECK ((live_balance IS NULL) = (live_observed_at IS NULL));
 
 ALTER TABLE "app"."connector_devices"
     ADD CONSTRAINT "connector_devices_capture_status_check" CHECK (
-        COALESCE(capture_status IN ('disabled', 'not_installed', 'ready', 'unavailable', 'failed'), true));
+        COALESCE(capture_status IN ('disabled', 'not_installed', 'ready', 'unavailable', 'failed', 'not_permitted'), true));
 
 ALTER TABLE "app"."trading_events"
     DROP CONSTRAINT "trading_events_kind_check",
@@ -130,7 +142,7 @@ ALTER TABLE "app"."trade_captures"
         AND COALESCE(upload_token_sha256 ~ '^[0-9a-f]{64}$', true) AND (status <> 'authorized' OR upload_expires_at IS NOT NULL)),
     ADD CONSTRAINT "trade_captures_published_check" CHECK (status <> 'published' OR file_id IS NOT NULL),
     ADD CONSTRAINT "trade_captures_failure_check" CHECK (COALESCE(failure_reason IN ('content', 'checksum', 'expired', 'consent', 'limit',
-        'publish', 'trade', 'chart_unavailable', 'capture_failed', 'timeout'), true)),
+        'publish', 'trade', 'chart_unavailable', 'capture_failed', 'timeout', 'queue_full', 'busy', 'device'), true)),
     ADD CONSTRAINT "trade_captures_attempts_check" CHECK (attempts BETWEEN 0 AND 100);
 
 -- The capture lifecycle, in the database so no code path can skip a step or rewrite what was authorized. SECURITY INVOKER: it reads only

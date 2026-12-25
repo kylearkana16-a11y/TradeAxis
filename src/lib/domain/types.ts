@@ -357,6 +357,8 @@ export interface CaptureNote {
   side: string;
   reason: string;
   capturedAt: string;
+  /** P2J-R1 owner-facing stage: pending_upload, pending_publication, unavailable or failed (published captures are images, not notes). */
+  stage?: string;
 }
 
 export interface JournalEntry {

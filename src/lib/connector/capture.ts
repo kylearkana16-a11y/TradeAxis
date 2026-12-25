@@ -25,10 +25,10 @@ export const CAPTURE = {
 export const CAPTURE_SIDES = ["entry", "exit"] as const;
 export type CaptureSide = (typeof CAPTURE_SIDES)[number];
 /** Why the connector could not capture: reported instead of attaching an unrelated or misleading image. */
-export const UNAVAILABLE_REASONS = ["chart_unavailable", "capture_failed", "timeout"] as const;
+export const UNAVAILABLE_REASONS = ["chart_unavailable", "capture_failed", "timeout", "queue_full", "busy"] as const;
 export type UnavailableReason = (typeof UNAVAILABLE_REASONS)[number];
 /** What the connector reports about its screenshot component. */
-export const CAPTURE_STATUSES = ["disabled", "not_installed", "ready", "unavailable", "failed"] as const;
+export const CAPTURE_STATUSES = ["disabled", "not_installed", "ready", "unavailable", "failed", "not_permitted"] as const;
 export type CaptureStatus = (typeof CAPTURE_STATUSES)[number];
 
 export const UPLOAD_TICKET_HEADER = "x-tradeaxis-upload-ticket";
@@ -37,10 +37,14 @@ export const UPLOAD_TICKET = /^taup_[A-Za-z0-9_-]{43}$/;
 /** Which deal entries a side may name: an entry is an opening deal; an exit closes all or part of a position (or reverses it). */
 export const SIDE_ENTRIES: Record<CaptureSide, readonly string[]> = { entry: ["in"], exit: ["out", "outby", "inout"] };
 
-export const UNAVAILABLE_LABEL: Record<UnavailableReason | "limit" | "failed" | "expired", string> = {
+export const UNAVAILABLE_LABEL: Record<UnavailableReason | "limit" | "failed" | "expired" | "withdrawn" | "rejected", string> = {
   chart_unavailable: "the symbol's chart could not be opened in MT5",
   capture_failed: "MT5 did not save the chart image",
   timeout: "MT5 did not finish the chart image in time",
+  queue_full: "too many executions arrived at once and the capture queue was full",
+  busy: "MT5 was still capturing earlier executions and could not capture this one within 60 seconds",
+  withdrawn: "screenshot authorization was revoked before it was saved",
+  rejected: "the image failed TradeAxis validation",
   limit: "the trade already had 8 screenshots",
   failed: "it could not be saved",
   expired: "it was not saved in time",
@@ -139,4 +143,76 @@ export interface CaptureSwitches {
 export function captureSwitches(c: { captureEnabled: boolean; captureEntry: boolean; captureExit: boolean; captureConsentAt: Date | string | null } | null): CaptureSwitches {
   const on = Boolean(c && c.captureEnabled && c.captureConsentAt);
   return { entry: on && Boolean(c?.captureEntry), exit: on && Boolean(c?.captureExit) };
+}
+
+/**
+ * The six states the owner sees for one capture. "Captured" exists only on the PC (the connector holds the image, no ticket yet); the server
+ * maps its own lifecycle onto the other five. A capture that was not made is Unavailable with its reason; nothing is ever made up.
+ */
+export const CAPTURE_STAGES = ["captured", "pending_upload", "pending_publication", "published", "unavailable", "failed"] as const;
+export type CaptureStage = (typeof CAPTURE_STAGES)[number];
+export const CAPTURE_STAGE_LABEL: Record<CaptureStage, string> = {
+  captured: "Captured",
+  pending_upload: "Pending upload",
+  pending_publication: "Pending publication",
+  published: "Published",
+  unavailable: "Unavailable",
+  failed: "Failed",
+};
+
+/** Server lifecycle status -> owner-facing stage. */
+export function captureStage(status: string): CaptureStage {
+  switch (status) {
+    case "authorized":
+      return "pending_upload";
+    case "received":
+    case "publishing":
+      return "pending_publication";
+    case "published":
+      return "published";
+    case "unavailable":
+      return "unavailable";
+    default:
+      // rejected, expired, withdrawn, limit, failed: no image was published, and the reason is kept on the row.
+      return "failed";
+  }
+}
+
+/**
+ * P2J-R1 broker compatibility. TradeAxis cannot read a broker's rules, so automatic capture (an MT5 Expert Advisor) is offered only where it
+ * is not known to be disallowed, and only after the owner confirms that the broker permits it on this account:
+ * - MT5 only (the capture component is an MQL5 Expert Advisor);
+ * - never on an Alpha Capital Group Free Trial: ACG states that EA access is not enabled on Free Trial accounts, and that every EA on an
+ *   eligible account must be pre-approved (help.alphacapitalgroup.uk article 6934236; alphacapitalgroup.uk "Can you use an EA on a prop firm");
+ * - never when MT5 itself reports that the broker disabled Expert Advisors for the account (ACCOUNT_TRADE_EXPERT = false), which the
+ *   connector reports as `not_permitted`.
+ * Synchronization, Live MT5 Data and manual screenshot upload never depend on this.
+ */
+export type CaptureEligibility = { ok: true } | { ok: false; code: "platform" | "acg_free_trial" | "broker_disabled"; reason: string };
+
+const ACG = /alpha\s*capital/i;
+
+export function captureEligibility(a: {
+  platform: string;
+  stage: string | null;
+  firm: string | null;
+  provider: string | null;
+  company: string | null;
+  componentStatus: string | null;
+}): CaptureEligibility {
+  if (a.platform !== "MT5") return { ok: false, code: "platform", reason: "Automatic screenshots need an MT5 account." };
+  const acg = [a.firm, a.provider, a.company].some((v) => v !== null && ACG.test(v));
+  if (acg && a.stage === "Free Trial") {
+    return {
+      ok: false, code: "acg_free_trial",
+      reason: "Not available on this account: Alpha Capital Group does not enable Expert Advisors on Free Trial accounts. Use manual screenshot upload in the journal.",
+    };
+  }
+  if (a.componentStatus === "not_permitted") {
+    return {
+      ok: false, code: "broker_disabled",
+      reason: "Not available on this account: MT5 reports that the broker has disabled Expert Advisors for it. Use manual screenshot upload in the journal.",
+    };
+  }
+  return { ok: true };
 }

@@ -11,7 +11,7 @@
 //| Algo Trading can stay OFF: this program never trades.            |
 //+------------------------------------------------------------------+
 #property copyright   "TradeAxis"
-#property version     "1.00"
+#property version     "1.10"
 #property description "TradeAxis Capture: one chart image after each entry/exit deal of this account, for TradeAxis Connector. Never trades."
 
 input ENUM_TIMEFRAMES InpTimeframe = PERIOD_M15; // Timeframe of a chart opened only for the capture
@@ -22,7 +22,9 @@ input int             InpHeight    = 720;        // Image height (pixels)
 #define CAPTURES   "TradeAxis\\captures\\"
 #define CONTROL    "TradeAxis\\control.txt"
 #define HEARTBEAT  "TradeAxis\\capture-heartbeat.txt"
-#define MAX_JOBS   32
+#define MAX_JOBS   64     // image captures queued at once (one at a time is captured, so MT5 stays responsive)
+#define MAX_LATE   4096   // executions beyond MAX_JOBS, kept only as tickets and recorded as "unavailable: queue_full"
+#define LAG_MS     60000  // an execution not captured within 60 s of its deal is recorded as "unavailable: busy", never captured late
 #define WAIT_MS    10000
 
 struct Job
@@ -44,6 +46,8 @@ struct Job
   };
 
 Job      g_jobs[];
+ulong    g_late[];        // burst overflow: deal tickets waiting only for their "unavailable" record
+long     g_lost = 0;      // executions beyond even MAX_LATE (reported in the heartbeat; never silently)
 string   g_lock = "";
 ulong    g_lastBeat = 0;
 
@@ -151,7 +155,19 @@ void OnTradeTransaction(const MqlTradeTransaction &trans, const MqlTradeRequest 
       return;
    int n = ArraySize(g_jobs);
    if(n >= MAX_JOBS)
-      return; // bounded: a burst beyond the queue is not captured (the journal then simply has no image)
+     {
+      // Bounded queue: a burst beyond it is not captured, but every such execution is still recorded as unavailable (queue_full),
+      // so the journal says why it has no image. Only the ticket is kept; the record is written from the timer.
+      int m = ArraySize(g_late);
+      if(m < MAX_LATE)
+        {
+         ArrayResize(g_late, m + 1);
+         g_late[m] = trans.deal;
+        }
+      else
+         g_lost++;
+      return;
+     }
    ArrayResize(g_jobs, n + 1);
    g_jobs[n].deal = trans.deal;
    g_jobs[n].order = trans.order;
@@ -179,7 +195,8 @@ void Beat()
       return;
    FileWriteString(h, "login=" + IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)) + "\r\n");
    FileWriteString(h, "time=" + IntegerToString((long)TimeGMT()) + "\r\n");
-   FileWriteString(h, "version=1.00\r\n");
+   FileWriteString(h, "version=1.10\r\n");
+   FileWriteString(h, "lost=" + IntegerToString(g_lost) + "\r\n");
    FileClose(h);
   }
 
@@ -189,6 +206,7 @@ void OnTimer()
    if(g_lock == "")
       return;
    Beat();
+   Late();
    if(ArraySize(g_jobs) == 0)
       return;
    Job job = g_jobs[0];
@@ -197,6 +215,42 @@ void OnTimer()
       ArrayRemove(g_jobs, 0, 1);
    else
       g_jobs[0] = job;
+  }
+
+//--- writes the "unavailable: queue_full" records of burst overflow, up to 50 per timer tick (no chart work, only small text files)
+void Late()
+  {
+   int done = 0;
+   while(ArraySize(g_late) > 0 && done < 50)
+     {
+      Job job;
+      job.deal = g_late[0];
+      ArrayRemove(g_late, 0, 1);
+      done++;
+      job.chart = 0;
+      job.temp = false;
+      job.capturedAt = 0;
+      job.timeframe = "";
+      if(!HistoryDealSelect(job.deal))
+        {
+         HistorySelect(TimeCurrent() - 86400, TimeCurrent() + 86400);
+         if(!HistoryDealSelect(job.deal))
+           {
+            g_lost++; // not resolvable: counted, never guessed
+            continue;
+           }
+        }
+      long type = HistoryDealGetInteger(job.deal, DEAL_TYPE);
+      if(type != DEAL_TYPE_BUY && type != DEAL_TYPE_SELL)
+         continue;
+      job.side = (HistoryDealGetInteger(job.deal, DEAL_ENTRY) == DEAL_ENTRY_IN) ? "entry" : "exit";
+      job.symbol = HistoryDealGetString(job.deal, DEAL_SYMBOL);
+      job.order = (ulong)HistoryDealGetInteger(job.deal, DEAL_ORDER);
+      job.position = (ulong)HistoryDealGetInteger(job.deal, DEAL_POSITION_ID);
+      if(!Allowed(job.side) || FileIsExist(Base(job) + ".txt"))
+         continue;
+      Finish(job, "unavailable", "queue_full");
+     }
   }
 
 void Step(Job &job)
@@ -228,6 +282,12 @@ void Step(Job &job)
       if(!Allowed(job.side) || FileIsExist(Base(job) + ".txt"))
         {
          job.stage = -1; // not consented for this login and side, or already captured
+         return;
+        }
+      if(now - job.started > LAG_MS)
+        {
+         // Waited too long behind earlier captures: a chart taken now would not show the moment of the execution.
+         Finish(job, "unavailable", "busy");
          return;
         }
       // The symbol's own chart: an open one as the owner arranged it, otherwise a temporary chart closed after the capture.

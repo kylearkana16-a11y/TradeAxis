@@ -36,7 +36,9 @@ log = logging.getLogger("tradeaxis")
 CONTROL_EVERY = 30  # seconds between control file refreshes
 CONTROL_VALID = 120  # the EA ignores a control file older than this
 HEARTBEAT_FRESH = 45  # the EA writes its heartbeat every 10 s
-MAX_QUEUE = 50  # waiting screenshots per account on this PC
+MAX_QUEUE = 50  # waiting screenshot IMAGES per account on this PC; beyond it a capture is kept as an "unavailable: queue_full" record
+MAX_REPORTS = 2000  # waiting records in all (images + unavailable reports, a few hundred bytes each) per account: the hard bound
+QUEUE_FULL_GIVE_UP = 86_400  # an image TradeAxis keeps refusing as queue_full for a day becomes an "unavailable: queue_full" record
 MAX_BYTES = 3 * 1024 * 1024
 KEEP_DAYS = 7  # a screenshot whose deal never synchronizes is discarded after this
 STRAY_DAYS = 1  # manifests of logins no authorized account here claims
@@ -44,7 +46,7 @@ EA_NAME = "TradeAxisCapture"
 PNG = b"\x89PNG\r\n\x1a\n"
 TICKET = re.compile(r"^[0-9]{1,20}$")
 SIDES = ("entry", "exit")
-REASONS = ("chart_unavailable", "capture_failed", "timeout")
+REASONS = ("chart_unavailable", "capture_failed", "timeout", "queue_full", "busy")
 
 
 def capture_dir(data_path: str) -> Path:
@@ -189,6 +191,9 @@ class CaptureQueue:
     def size(self) -> int:
         return len(list(self.dir.glob("*.json"))) if self.dir.exists() else 0
 
+    def images(self) -> int:
+        return len(list(self.dir.glob("*.png"))) if self.dir.exists() else 0
+
     def cleanup(self, now: float) -> None:
         """Interrupted writes and abandoned items: temporary files, images without metadata, items past KEEP_DAYS."""
         if not self.dir.exists():
@@ -308,11 +313,16 @@ class CaptureLink:
             if q.has(m.deal, m.side):
                 self._discard(txt, m.image, None)
                 continue
-            if q.size() >= MAX_QUEUE:
-                self._discard(txt, m.image, "queue full")
+            if q.size() >= MAX_REPORTS:
+                # The hard bound (MAX_REPORTS waiting records): only reachable if TradeAxis is unreachable for a very long burst. Logged.
+                self._discard(txt, m.image, f"{MAX_REPORTS} records already wait for TradeAxis")
                 continue
             item = Item(m.deal, m.side, m.order, m.position, m.symbol, m.timeframe, m.captured, m.reason, first_seen=now)
-            if m.image is not None:
+            if m.image is not None and q.images() >= MAX_QUEUE:
+                # A burst filled the image queue: the image is not kept, but the execution still gets its "unavailable" record.
+                log.info("screenshot %s-%s kept as unavailable: %d images already wait", m.deal, m.side, MAX_QUEUE)
+                item.reason = "queue_full"
+            elif m.image is not None:
                 data = self._read_image(m.image)
                 if data is None:
                     item.reason = "capture_failed"
@@ -383,6 +393,13 @@ class CaptureLink:
             q.drop(item)
             return ("disabled" if code == "consent" else "failed", error)
         item.attempts += 1
+        if code == "queue_full" and item.sha256 and now - item.first_seen > QUEUE_FULL_GIVE_UP:
+            # TradeAxis has held its maximum for a day (nobody opened it to publish): keep the record, not the image.
+            q.image(item).unlink(missing_ok=True)
+            item.sha256, item.size, item.reason, item.attempts = None, None, "queue_full", 0
+            item.next_try = now
+            q.save(item)
+            return ("uploading", "TradeAxis is full of waiting screenshots; this one is recorded as unavailable.")
         wait = 30 if code == "not_synced" else min(600, 15 * 2 ** min(item.attempts, 6))
         item.next_try = now + wait
         q.save(item)
@@ -398,7 +415,7 @@ class CaptureLink:
 def describe(status: str) -> str:
     return {
         "disabled": "Off", "not_installed": "Not installed", "ready": "Ready", "capturing": "Capturing", "uploading": "Uploading",
-        "saved": "Saved", "unavailable": "Unavailable", "failed": "Failed",
+        "saved": "Saved", "unavailable": "Unavailable", "failed": "Failed", "not_permitted": "Not permitted by the broker",
     }.get(status, status)
 
 
