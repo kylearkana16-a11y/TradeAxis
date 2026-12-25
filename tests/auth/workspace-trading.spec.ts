@@ -106,7 +106,7 @@ test("no manual trade creation: an empty journal says how trades arrive; histori
   await open(page, "/journal");
   await page.getByLabel("Date range").selectOption("all");
   await expect(page.getByText(NO_TRADES)).toBeVisible();
-  await expect(page.getByText("Automatic synchronization is not available yet.", { exact: false })).toBeVisible();
+  await expect(page.getByText("No account is synchronized yet.", { exact: false })).toBeVisible();
   await expect(page.getByRole("button", { name: /add (manual )?trade/i })).toHaveCount(0);
   // No connection action is offered before synchronization exists, and nothing claims to be connected.
   await expect(page.getByRole("button", { name: /^connect/i })).toHaveCount(0);

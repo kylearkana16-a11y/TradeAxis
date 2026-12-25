@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
-import { Fragment, useCallback, useEffect, useState, type ComponentProps, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Pagination, usePaging } from "@/components/common/pagination";
 import { SideBadge } from "@/components/common/side-badge";
 import { LiveValue, useFadeOn } from "@/components/ui/motion";
@@ -51,20 +51,19 @@ export interface LiveView { sync: AccountSync | undefined; live: LiveAccount | n
 
 /** The newest picture of one account. Another account starts empty: figures of the previous one are never shown under its name. */
 export function useLiveView(account: Account): LiveView {
-  const [saved, setSaved] = useState<{ id: string; data: LiveAccount | null; error: string } | null>(null);
+  const [saved, setSaved] = useState<{ id: string; run: number; data: LiveAccount | null; error: string } | null>(null);
+  const runs = useRef(0);
   const sync = useSync(account);
   const picture = useLive(account.id)?.picture;
   const captures = useCaptureVersion();
   const synced = account.connection?.sync?.lastSuccessAt;
   useEffect(() => {
-    let cancelled = false;
-    void liveAccountAction(account.id).then((result) => {
-      if (cancelled) return;
-      setSaved(result.ok ? { id: account.id, data: result.data, error: "" } : { id: account.id, data: null, error: result.error });
+    // The first answer is shown even when a newer request already runs (the stream opening starts one); an older answer never replaces a newer.
+    const id = account.id;
+    const run = ++runs.current;
+    void liveAccountAction(id).then((result) => {
+      setSaved((now) => (now && now.run > run ? now : { id, run, data: result.ok ? result.data : null, error: result.ok ? "" : result.error }));
     });
-    return () => {
-      cancelled = true;
-    };
   }, [account.id, synced, captures]);
   const own = saved?.id === account.id ? saved : null;
   return { sync, live: own?.data ? withPicture(own.data, picture) : null, picture, error: own?.error ?? "" };

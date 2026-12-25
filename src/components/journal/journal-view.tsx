@@ -64,8 +64,8 @@ export function JournalView() {
 const NO_TRADES = "No trades available. Connect your trading platform to synchronize your trading history.";
 
 /**
- * Where trades come from (P2F-R): broker synchronization or supported CSV imports, never manual entry. Until MT5 synchronization (P2J)
- * exists no account is connected, and no connection action is offered. Connected is shown only after a successful synchronization.
+ * Where trades come from (P2F-R): broker synchronization or supported CSV imports, never manual entry. Connected is shown only after a
+ * successful synchronization.
  */
 function SyncStatus({ accounts }: { accounts: readonly Account[] }) {
   const synced = accounts.some((a) => connectionLabel(a).synced);
@@ -75,7 +75,7 @@ function SyncStatus({ accounts }: { accounts: readonly Account[] }) {
       <p>
         {synced
           ? "Trades are synchronized read-only from your trading platform."
-          : "Automatic synchronization is not available yet. Trades will come from MT5 synchronization or supported MT5 CSV imports."}
+          : "No account is synchronized yet. Trades come from TradeAxis Connector (Accounts, Connect MT5) or supported MT5 CSV imports."}
       </p>
       {accounts.length ? (
         accounts.map((a) => {
