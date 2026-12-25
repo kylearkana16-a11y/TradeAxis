@@ -61,7 +61,7 @@ export function Pagination({ paging: { from, to, total, page, pages, size, setPa
             p === null ? (
               <span key={`gap-${i}`} className="pager-gap" aria-hidden="true">…</span>
             ) : (
-              <Button key={p} size="small" className="pager-page" aria-label={`Page ${p + 1}`} aria-current={p === page ? "page" : undefined} onClick={() => setPage(p)}>
+              <Button key={p} size="small" variant={p === page ? "primary" : "default"} className="pager-page" aria-label={`Page ${p + 1}`} aria-current={p === page ? "page" : undefined} onClick={() => setPage(p)}>
                 {p + 1}
               </Button>
             ),

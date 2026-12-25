@@ -1080,7 +1080,7 @@ body[data-scroll-locked] .auto-scrollbar:not([data-in-dialog=true]) {
 }
 .connect-list {
   display: grid;
-  max-height: 340px;
+  max-height: min(48vh, 420px);
   overflow-y: auto;
   border: 1px solid var(--line);
   border-radius: 8px;

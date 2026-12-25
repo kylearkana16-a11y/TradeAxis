@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Badge, Notice } from "@/components/common/primitives";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/input";
 import { SuccessCheck } from "@/components/ui/motion";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CAPTURE_STAGES, CAPTURE_STAGE_LABEL, type CaptureEligibility, type CaptureStage } from "@/lib/connector/capture";
@@ -171,7 +172,7 @@ export function CaptureSettings({ account }: { account: Account }) {
       </div>
           {needsConsent && (
             <label className="strategy-check">
-              <input type="checkbox" checked={agreed} disabled={busy} onChange={(e) => setAgreed(e.currentTarget.checked)} />
+              <Checkbox className="mt-0.5" checked={agreed} disabled={busy} onChange={(e) => setAgreed(e.currentTarget.checked)} />
               <span>
                 <strong>
                   I allow automatic chart screenshots for this account as described, and I confirm that my broker permits the TradeAxisCapture
