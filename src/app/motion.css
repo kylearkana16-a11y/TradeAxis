@@ -1,5 +1,6 @@
 /* P2J-R2: one motion system for the whole app. Durations live here; every rule below is off for readers who prefer reduced motion.
-   Only opacity, transform and colours move, so no animation ever changes the layout or delays an operation. */
+   Only opacity, transform and colours move, so no animation shifts the page or delays an operation. The two exceptions are asked for by
+   the reader: opening an accordion and collapsing the sidebar. */
 :root {
   --t-press: 100ms;
   --t-hover: 150ms;
@@ -22,8 +23,23 @@
   background: var(--redBg);
 }
 .side-badge {
-  min-width: 34px;
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
+  gap: 4px;
+  min-width: 34px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.side-badge svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
 }
 
 /* Progress: a ring while something runs, a bar with a real share or an indeterminate one, and a check once it is confirmed. */
@@ -324,11 +340,13 @@
 @keyframes modal-in {
   from { opacity: 0; scale: .98; }
 }
+/* The drawer is uncovered from its outer edge: its box never leaves the screen, so its buttons are where they stay. */
 @keyframes drawer-in {
-  from { opacity: 0; translate: 24px 0; }
+  from { opacity: 0; clip-path: inset(0 0 0 48px); }
+  to { opacity: 1; clip-path: inset(0); }
 }
 @keyframes drawer-out {
-  to { opacity: 0; translate: 24px 0; }
+  to { opacity: 0; clip-path: inset(0 0 0 48px); }
 }
 @keyframes toast-in {
   from { opacity: 0; translate: 0 8px; }

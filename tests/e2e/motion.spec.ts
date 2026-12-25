@@ -27,13 +27,13 @@ async function moving(page: Page, action: () => Promise<unknown>) {
   });
 }
 
-test("changing the month, a filter and the page of a table animates without moving the layout", async ({ page }) => {
+test("changing the month and a table filter animates without moving the layout", async ({ page }) => {
   await open(page, "/calendar");
   const month = await moving(page, () => page.getByRole("button", { name: "Previous month" }).click());
   expect(month).toContain("opacity");
   await open(page, "/journal");
   await page.getByLabel("Date range", { exact: true }).selectOption("all");
-  const pages = await moving(page, () => page.getByRole("button", { name: "Next trades" }).click());
+  const pages = await moving(page, () => page.getByLabel("Trade side").selectOption("Sell"));
   expect(pages).toContain("opacity");
   for (const property of [...month, ...pages]) expect(ALLOWED.has(property) || /^(border|outline|background|text|caret|column|fill|stroke|webkit)/i.test(property), property).toBe(true);
 });
@@ -48,7 +48,7 @@ test("reduced motion: the same actions work and nothing is animated", async ({ b
   await expect(title).not.toHaveText(before!);
   await open(page, "/");
   expect(await moving(page, () => page.locator("#sidebar").getByRole("link", { name: "Journal", exact: true }).click())).not.toContain("transform");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Journal/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Trade journal");
   await context.close();
 });
 
@@ -79,7 +79,7 @@ test("BUY is green and SELL is red in both themes, whatever the result, and each
 
 test("switching the theme eases once and leaves no trace", async ({ page }) => {
   await open(page, "/");
-  await page.getByRole("button", { name: /light/i }).first().click();
+  await page.getByRole("radio", { name: /light/i }).click();
   await expect(page.locator("html")).toHaveClass(/theme-fade/);
   await expect(page.locator("html")).not.toHaveClass(/theme-fade/);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");

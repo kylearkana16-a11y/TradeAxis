@@ -208,6 +208,18 @@ upload stays. Owner decision needed before a capture upload endpoint is designed
 the backfill start are complete only if their opening deals are still in MT5's history. Risk is N/A for opening orders without SL, and for
 old deals in another profit currency. Rate limits are in-memory (one local server process).
 
+### P2J-R2: connection codes, one terminal for several accounts, Overview (2026-12-26)
+
+- `POST /api/connector/v1/connect` `{ v, code }` → `{ accounts: [{ id, label, environment, login, server, currency, token }], refused }`, or
+  `410` for any code that does not work. The browser approval (`desktop/claim`) and the Expert Advisor pairing stay available.
+- **One terminal, several accounts:** MT5 is signed in to one account at a time. The connector notices the owner's own switch, synchronizes
+  only the account that is open, and reports the others as Waiting for MT5. It never switches, and never sends one account's data under
+  another's token: login, server and currency are compared before and after every read.
+- **Several terminals:** one worker process per terminal, as before.
+- **Inactive accounts** keep their last data with its time and are shown as Offline, Paused or Stale, never as live.
+- **Overview** shows one account at a time from the existing live store, below the trading calendar. The choice follows the page's Real/Demo and account
+  filters. No second poll and no extra database write; totals count every position, not the visible page.
+
 ### P2J-R1-R: near-real-time live figures (2026-12-25)
 
 **Confirmed cause of "frozen" prices.** Two delays added up; MT5 and the connector's own reading were not among them (a read takes milliseconds).
