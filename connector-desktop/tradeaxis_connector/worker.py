@@ -547,6 +547,7 @@ class TerminalWorker:
             log.warning("account %s: TradeAxis answered %s %s", mask(state.login), answer.status, answer.body.get("code", ""))
         if answer.ok:
             run.failures, run.last_sent, run.last_success = 0, now, now
+            state.extra["lastSuccess"] = int(now)  # written with the next saved sequence number; shown after a restart
             if answer.body.get("syncRequested"):
                 run.full = True
             switches = answer.body.get("capture")
@@ -618,7 +619,7 @@ class TerminalWorker:
             cs.status = stable
             cs.detail = {
                 "disabled": "Automatic screenshots are off for this account in TradeAxis.",
-                "not_installed": "Install the capture component: Screenshots… in this window.",
+                "not_installed": "Install the screenshot component: More > Install the screenshot component in this window.",
                 "unavailable": "TradeAxis Capture is not running in MT5. Attach it to any chart.",
                 "ready": "Ready: entry and exit charts are captured after each deal.",
                 "failed": cs.detail,
