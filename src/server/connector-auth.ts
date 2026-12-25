@@ -52,6 +52,8 @@ export const RATE = {
   pair: { limit: 10, windowMs: 10 * 60_000 },
   /** Messages per device token: the connector needs about 2 a minute, plus history pages during a backfill. */
   sync: { limit: 120, windowMs: 60_000 },
+  /** P2J-R1-R live pictures per device token: at most one a second, plus one for each position or order change. Never stored. */
+  live: { limit: 150, windowMs: 60_000 },
   /** Desktop claims per client address: the connector asks every 3 seconds, for all its terminals in one message, for 10 minutes at most. */
   claim: { limit: 300, windowMs: 10 * 60_000 },
   /** P2J-R1: capture authorizations, uploads and state reports per device token (a few per trade; retries back off). */

@@ -32,6 +32,7 @@ import { formatPercent, formatRatio, formatUsd, toneOf } from "@/lib/format";
 import { useUi } from "@/state/ui-store";
 import { useOpen } from "@/state/use-open";
 import { oneOf, useQueryState } from "@/state/use-query-state";
+import { useLiveAccount, useSync } from "@/state/live-store";
 import { useWorkspace } from "@/state/workspace-store";
 import { AccountPerformance } from "./account-performance";
 import { AccountStrategies } from "./account-strategies";
@@ -50,7 +51,7 @@ const TAB_IDS = TABS.map(([id]) => id);
 
 export function AccountDetailView({ accountId }: { accountId: string }) {
   const { period } = useUi("period");
-  const { accounts, trades, cash, hydrated, accountsStatus, book, reportingCurrency } = useWorkspace();
+  const { accounts, trades, cash, hydrated, accountsStatus } = useWorkspace();
   const [params, update] = useQueryState();
   const account = accounts.find((a) => a.id === accountId);
 
@@ -73,9 +74,6 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
   const connectOpen = PERSONAL && tab === "connection" && params.get("connect") === "1";
   const setConnectOpen = (open: boolean) => update({ tab: "connection", connect: open ? "1" : null });
   const actions = <FinancialActions account={account} onShowFinances={() => setTab("cash")} />;
-  // P2I-R2: an imported MT5 report is a dated broker snapshot, never a live value.
-  const current = (value: number | null | undefined, signed = false) => currentValueText(value, account, book, reportingCurrency, signed);
-  const snapshotContext = account.observedAt ? `Snapshot ${account.observedAt.slice(0, 16).replace("T", " ")} UTC` : "No broker snapshot";
 
   return (
     <>
@@ -100,25 +98,7 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
         <PageFilters trades={data.trades} withAccount={false} fileName={PERSONAL ? `tradeaxis-${account.id}-trades.csv` : `axis-${account.id}-sample-trades.csv`} />
       </div>
       {PERSONAL ? (
-        // A saved account: its real connection state. Nothing here comes from the broker until a synchronization succeeds.
-        <Notice>
-          <b>{connectionLabel(account).label}</b>{" "}
-          {connectionLabel(account).synced
-            ? connectionLabel(account).current === false
-              ? `Last synchronized ${syncTime(connectionLabel(account).at ?? null)}. These figures are not current until the connector reports again.`
-              : "Balance and equity come from the broker's latest snapshot."
-            : account.observedAt
-              ? "Balance, equity and margin come from the latest imported MT5 report, not a live connection."
-              : "Nothing is synchronized from the broker. Balance and equity stay unavailable until a real synchronization or a report import."}
-          {canConnect(account) && tab !== "connection" && (
-            <>
-              {" "}
-              <Button size="small" variant="primary" onClick={() => setConnectOpen(true)}>
-                Connect MT5
-              </Button>
-            </>
-          )}
-        </Notice>
+        <ConnectionNotice account={account} onConnect={tab === "connection" ? undefined : () => setConnectOpen(true)} />
       ) : (
         <Notice>
           <b>Read-only preview</b> Sample account data.{" "}
@@ -126,23 +106,7 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
         </Notice>
       )}
       {tab !== "cash" && actions}
-      <MetricGrid className="account-summary">
-        <Metric label="Balance" value={current(account.balance)} hint="Latest account balance" context={snapshotContext} />
-        <Metric
-          label="Equity"
-          value={current(account.equity)}
-          hint="Latest account equity"
-          context={account.margin != null ? `Margin ${current(account.margin)}` : snapshotContext}
-        />
-        <Metric
-          label="Floating P&L"
-          value={current(data.floating, true)}
-          hint="Open positions' profit as the broker reported it"
-          context={data.floating === null ? "Not reported by the broker" : PERSONAL && account.observedAt ? `Reported ${syncSecond(account.observedAt)}` : "Reported by the broker"}
-          tone={toneOf(data.floating)}
-        />
-        <Metric label="Realized net P&L" value={formatUsd(data.stats.net, true)} hint="Selected period · net costs" context="Selected period, after costs" tone={toneOf(data.stats.net)} />
-      </MetricGrid>
+      <AccountSummary account={account} data={data} />
       <Tabs label="Account sections" variant="underline" items={TABS} value={tab} onChange={setTab} />
       {tab === "overview" && <OverviewTab data={data} onShowHistory={() => setTab("history")} />}
       {tab === "history" && (
@@ -159,6 +123,62 @@ export function AccountDetailView({ accountId }: { accountId: string }) {
       {tab === "connection" && <ConnectionTab account={account} connectOpen={connectOpen} onConnectOpen={setConnectOpen} />}
       <PageFooter>TradeAxis · All account data is synthetic. No live integration.</PageFooter>
     </>
+  );
+}
+
+/** The saved account's real connection state. Nothing here comes from the broker until a synchronization succeeds. */
+function ConnectionNotice({ account: saved, onConnect }: { account: Account; onConnect?: () => void }) {
+  const sync = useSync(saved);
+  const account = sync ? { ...saved, connection: { ...saved.connection!, sync } } : saved;
+  return (
+    <Notice>
+      <b>{connectionLabel(account).label}</b>{" "}
+      {connectionLabel(account).synced
+        ? connectionLabel(account).current === false
+          ? `Last synchronized ${syncTime(connectionLabel(account).at ?? null)}. These figures are not current until the connector reports again.`
+          : "Balance and equity come from the broker's latest snapshot."
+        : account.observedAt
+          ? "Balance, equity and margin come from the latest imported MT5 report, not a live connection."
+          : "Nothing is synchronized from the broker. Balance and equity stay unavailable until a real synchronization or a report import."}
+      {canConnect(account) && onConnect && (
+        <>
+          {" "}
+          <Button size="small" variant="primary" onClick={onConnect}>
+            Connect MT5
+          </Button>
+        </>
+      )}
+    </Notice>
+  );
+}
+
+/** P2J-R1-R: balance, equity and floating P&L of the newest live message (else the saved snapshot). Only these cards re-render with it. */
+function AccountSummary({ account: saved, data }: { account: Account; data: AccountData }) {
+  const { book, reportingCurrency } = useWorkspace();
+  const account = useLiveAccount(saved);
+  const floating = account === saved ? data.floating : (account.floating ?? null);
+  // P2I-R2: an imported MT5 report is a dated broker snapshot, never a live value.
+  const current = (value: number | null | undefined, signed = false) => currentValueText(value, account, book, reportingCurrency, signed);
+  const snapshotContext = !account.observedAt ? "No broker snapshot"
+    : account === saved ? `Snapshot ${account.observedAt.slice(0, 16).replace("T", " ")} UTC` : `Received ${syncSecond(account.observedAt)}`;
+  return (
+    <MetricGrid className="account-summary">
+      <Metric label="Balance" value={current(account.balance)} hint="Latest account balance" context={snapshotContext} />
+      <Metric
+        label="Equity"
+        value={current(account.equity)}
+        hint="Latest account equity"
+        context={account.margin != null ? `Margin ${current(account.margin)}` : snapshotContext}
+      />
+      <Metric
+        label="Floating P&L"
+        value={current(floating, true)}
+        hint="Open positions' profit as the broker reported it"
+        context={floating === null ? "Not reported by the broker" : PERSONAL && account.observedAt ? `Reported ${syncSecond(account.observedAt)}` : "Reported by the broker"}
+        tone={toneOf(floating)}
+      />
+      <Metric label="Realized net P&L" value={formatUsd(data.stats.net, true)} hint="Selected period · net costs" context="Selected period, after costs" tone={toneOf(data.stats.net)} />
+    </MetricGrid>
   );
 }
 

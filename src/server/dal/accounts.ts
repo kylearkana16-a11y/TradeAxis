@@ -4,6 +4,7 @@ import type { InitialEntry } from "@/lib/accounts/initial-records";
 import { initials } from "@/lib/accounts/manual-account";
 import type { Prisma } from "@/generated/prisma/client";
 import type { VerifiedClaims } from "@/server/db";
+import { forgetDevices } from "@/server/live-hub";
 import { ACCOUNT, accountRecords, audit, dateColumn, type Db, inWorkspace, isUniqueViolation, RecordError, toRecord } from "./core";
 import { stageParentFiles } from "./files";
 import { createInitialEntries } from "./ledger";
@@ -51,6 +52,9 @@ async function accountRow(db: Db, workspaceId: string, id: string) {
   if (!row) throw new RecordError("missing", MISSING_ACCOUNT);
   return row;
 }
+
+/** P2J-R1-R: an edited, archived or deleted account may no longer match its connector, so live messages are checked again after the commit. */
+const checkDevicesAfter = <T>(work: Promise<T>): Promise<T> => work.finally(forgetDevices);
 
 /**
  * Saves a manually entered account with its manual connection and, when the owner entered them, its initial fee and deposit. All of it is
@@ -101,7 +105,7 @@ export async function createAccount(viewer: VerifiedClaims, values: AccountValue
 /** Corrects an account's details. Its id stays, so every record that refers to it is unchanged. Prop and live never switch. */
 export async function updateAccount(viewer: VerifiedClaims, id: string, values: AccountValues, firmKey: string) {
   try {
-    return await inWorkspace(viewer, async (db, workspaceId) => {
+    return await checkDevicesAfter(inWorkspace(viewer, async (db, workspaceId) => {
       const before = await accountRow(db, workspaceId, id);
       const prop = before.type !== "Personal Live";
       if (prop !== (values.type !== "Personal Live")) throw new RecordError("invalid", "A prop account cannot become a live account, or the reverse.");
@@ -138,7 +142,7 @@ export async function updateAccount(viewer: VerifiedClaims, id: string, values: 
       if (firm?.created) await audit(db, viewer, workspaceId, "prop_firm.created", "prop_firm", firm.id, { fields: ["name", "code"] });
       await audit(db, viewer, workspaceId, "account.updated", "account", row.id, { fields });
       return { account: after, firms: firm?.created ? [firmOf(firm)] : [] };
-    });
+    }));
   } catch (error) {
     if (isUniqueViolation(error)) throw new RecordError("duplicate", DUPLICATE_ACCOUNT);
     throw error;
@@ -147,12 +151,12 @@ export async function updateAccount(viewer: VerifiedClaims, id: string, values: 
 
 /** Archive and restore. Only the date changes; the account, its relationships and its history stay. */
 export function setAccountArchived(viewer: VerifiedClaims, id: string, archived: boolean) {
-  return inWorkspace(viewer, async (db, workspaceId) => {
+  return checkDevicesAfter(inWorkspace(viewer, async (db, workspaceId) => {
     const before = await accountRow(db, workspaceId, id);
     const row = await db.account.update({ where: { id: before.id }, data: { archivedAt: archived ? new Date() : null }, select: ACCOUNT });
     await audit(db, viewer, workspaceId, archived ? "account.archived" : "account.restored", "account", row.id, {});
     return toRecord(row);
-  });
+  }));
 }
 
 /** Saved records that a permanent deletion of the account removes, or only unlinks for general expenses. */
@@ -185,7 +189,7 @@ const sameCounts = (a: AccountLinkCounts, b: AccountLinkCounts) =>
  * records go with it through the database's cascade. Strategies, prop firms and other accounts stay.
  */
 export function deleteAccount(viewer: VerifiedClaims, id: string, phrase: string, confirmed: AccountLinkCounts) {
-  return inWorkspace(viewer, async (db, workspaceId) => {
+  return checkDevicesAfter(inWorkspace(viewer, async (db, workspaceId) => {
     const locked = await db.$queryRaw<{ id: string; label: string }[]>`
       SELECT id, label FROM app.accounts WHERE id = ${id}::uuid AND workspace_id = ${workspaceId}::uuid FOR UPDATE`;
     if (!locked.length) throw new RecordError("missing", "This account no longer exists. Nothing was deleted.");
@@ -202,7 +206,7 @@ export function deleteAccount(viewer: VerifiedClaims, id: string, phrase: string
     await db.account.delete({ where: { id } });
     await audit(db, viewer, workspaceId, "account.deleted", "account", id, { counts });
     return { id };
-  });
+  }));
 }
 
 export async function createFirm(viewer: VerifiedClaims, values: FirmValues): Promise<{ firm: FirmRecord; accounts: AccountRecord[] }> {

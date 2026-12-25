@@ -10,11 +10,18 @@ import { tradeStats } from "@/lib/finance/trading";
 import { formatUsd, toneOf } from "@/lib/format";
 import { useUi } from "@/state/ui-store";
 import { useOpen } from "@/state/use-open";
+import { useLiveAccount } from "@/state/live-store";
 import { useWorkspace } from "@/state/workspace-store";
 import { connectionLabel } from "@/lib/accounts/environment";
 import { AccountActions } from "./account-actions";
 import { DemoBadge } from "./demo-badge";
+import type { RateBook } from "@/lib/finance/fx";
 import { currentValueText } from "@/lib/finance/current-value";
+
+/** P2J-R1-R: each account's own newest equity; only this cell re-renders with it. */
+function LiveEquity({ account, book, to }: { account: Account; book: RateBook; to: string }) {
+  return <>{currentValueText(useLiveAccount(account).equity, account, book, to)}</>;
+}
 
 /** Account rows with their realized P&L for the selected period. */
 export function AccountList({ accounts }: { accounts: readonly Account[] }) {
@@ -51,7 +58,7 @@ export function AccountList({ accounts }: { accounts: readonly Account[] }) {
       ),
     },
     { header: "Platform / login", cell: (a) => <>{a.platform}<span className="subcell">{`#${a.login}`}</span></> },
-    { header: "Equity*", numeric: true, cell: (a) => currentValueText(a.equity, a, book, reportingCurrency) },
+    { header: "Equity*", numeric: true, cell: (a) => <LiveEquity account={a} book={book} to={reportingCurrency} /> },
     { header: "Period net P&L", numeric: true, tone: (a) => toneOf(net(a)), cell: (a) => formatUsd(net(a), true) },
     { header: "Actions", numeric: true, cell: (a) => <AccountActions account={a} /> },
   ];

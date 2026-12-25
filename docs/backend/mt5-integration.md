@@ -208,6 +208,51 @@ upload stays. Owner decision needed before a capture upload endpoint is designed
 the backfill start are complete only if their opening deals are still in MT5's history. Risk is N/A for opening orders without SL, and for
 old deals in another profit currency. Rate limits are in-memory (one local server process).
 
+### P2J-R1-R: near-real-time live figures (2026-12-25)
+
+**Confirmed cause of "frozen" prices.** Two delays added up; MT5 and the connector's own reading were not among them (a read takes milliseconds).
+
+1. The page asked for new data every 15 s, through several database reads.
+2. One `/sync` message took 5.8 s (median, 8 open positions) to store. The database is 234 ms away per round trip, and each changed position
+   cost one. The connector waited for that answer before it read MT5 again. The earlier "p50 63 ms" was measured with a local database.
+
+**Three separate mechanisms**
+
+| What | Where | How often |
+|---|---|---|
+| Live picture: figures, positions and orders of one message | `POST /api/connector/v1/live`, server memory (`src/server/live-hub.ts`), pushed by `GET /api/live` | every 1 s while something is open and a page is visible; 2 s flat or low-resource; 5 s with no page open; an unchanged account is confirmed every 5 s (10 s flat) |
+| Saved picture and account snapshots | `/sync`, database | moving prices every 31 s; a new, changed or closed position, order or deal at once; at most one floating-only snapshot per 30 s, as before |
+| Deals and trades | `/sync`, database, insert-only | when MT5 lists a new deal (looked for every 2 s, and at once when a position changes) |
+
+- No tick is written to the database. TP and SL hits are recorded only from the broker deal's own reason, never from a price or a missing position.
+- The live endpoint checks the same device token and account identity as `/sync`. An accepted device is checked in the database again every
+  30 s, and at the next message after a revoke, disconnect, archive, delete or edit. The stream belongs to the signed-in owner's workspace,
+  ends after 5 minutes to check the session again, and is closed while the tab is hidden.
+- Live figures continue while a slow `/sync` is under way: the request waits on a helper thread, and MT5 is read only from the worker's own thread.
+- When the server announces new deals, open pages load accounts and trades once. Without a stream they refresh every 15 s, as before.
+- **States.** Live: a message within 20 s from a terminal connected to its broker. Stale: none for 20 s, or MT5 has no broker connection.
+  Offline: none for 3 minutes. Paused: as reported by the connector. If prices have not changed for a minute the page says since when.
+- An older connector keeps working: its state reads Connected, at its former cadence. A newer connector on an older TradeAxis gets 404 and
+  uses the former cadence.
+
+**Measured** on the owner's PC with the production build, the real connector worker, a synthetic MT5 whose prices move about twice a second, 8 open
+positions, a local database behind a 234 ms round trip and a signed-in browser, 55-60 s each:
+
+| | Before | After, 1 account | After, 4 accounts |
+|---|---|---|---|
+| MT5 change to screen, median / p95 | 13.2 s / 14.4 s | 0.31 s / 0.58 s | 0.35 s / 0.59 s |
+| How far the screen lags MT5, median / p95 | 19.1 s / 30.0 s | 0.30 s / 0.90 s | 0.33 s / 0.85 s |
+| Closed position leaves the list | 23.9 s | 0.1 s | 1.1 s |
+| Closed trade in the trade list | 19.6 s | 13.9 s | 15.2 s |
+| Database writes per minute (all accounts) | 165 | 79 | 245 |
+| Connector CPU of one core / memory, per terminal | 0.2 % / 24 MB | 0.5 % / 20 MB | 0.4-0.6 % / 21 MB |
+
+The simulation also changes a stop level about every 10 s, which is saved at once; an account whose prices only move saves about twice a minute.
+
+**Limits.** A closed trade still needs about 14 s to appear in Journal, nearly all of it database distance (about 30 round trips for the save, then
+the reload). Live pictures live in one server process: public hosting with several processes needs a shared transport (P2K); until then such
+pages fall back to the 15 s refresh.
+
 ### P2J-R1: automatic screenshots, Paused, broker precision (2026-12-25)
 
 Optional capture-only EA for entry/exit chart images, a genuine Paused state and `symbol_info().digits` for price display. See

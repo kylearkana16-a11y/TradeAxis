@@ -81,7 +81,9 @@ every token of this connector and clears them locally. Tray icon: Open, status, 
 ## Settings
 
 TradeAxis address (default `http://localhost:3000`; plain `http` only for this PC, `https` for any other host), positions interval (2–10 s, default 3),
-account interval (5–30 s, default 10), low-resource mode (10 s / 30 s), automatic reconnect, start with Windows (writes or removes the
+account interval (5–30 s, default 10), low-resource mode (10 s / 30 s; live figures every 2 s). These
+intervals apply only while TradeAxis does not accept live figures: otherwise prices move every second and are saved every 31 s (mt5-integration.md,
+"P2J-R1-R"), automatic reconnect, start with Windows (writes or removes the
 `HKCU\...\Run` entry only when you change it), chart screenshots (shown, **always off**: see Limitations). Saved in
 `%LOCALAPPDATA%\TradeAxis Connector\settings.json`.
 

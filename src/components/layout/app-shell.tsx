@@ -9,6 +9,7 @@ import { NavigationProvider, usePendingHref, usePreparedRoutes } from "@/state/n
 import { hydrateWorkspace, type AccountStart } from "@/state/workspace-store";
 import { AccountsUnavailable } from "./accounts-unavailable";
 import { ConversionNotice } from "./conversion-notice";
+import { LiveStream } from "./live-stream";
 import { PageSkeleton } from "./page-skeleton";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
@@ -69,6 +70,7 @@ export function AppShell({ personal, children }: { personal?: PersonalStart; chi
   }, [personal]);
   return (
     <NavigationProvider>
+      {personal && <LiveStream />}
       <Sidebar />
       <div className="shell">
         <Topbar />
