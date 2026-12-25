@@ -212,12 +212,9 @@
     transition: border-color var(--t-hover), box-shadow var(--t-hover);
   }
 
-  /* Menus and tooltips. Radix keeps a closing element until its animation ends. */
+  /* Menus and tooltips. A menu closes at once: Radix keeps a closing one mounted, and it would swallow a quick next click. */
   [data-slot=dropdown-menu-content][data-state=open] {
     animation: pop-in var(--t-drop) var(--ease);
-  }
-  [data-slot=dropdown-menu-content][data-state=closed] {
-    animation: fade-out 150ms ease-in;
   }
   [data-slot=tooltip-content] {
     animation: fade-in 130ms ease-out;
