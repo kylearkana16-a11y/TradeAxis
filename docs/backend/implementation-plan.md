@@ -1186,7 +1186,7 @@ Upper bounds from the measured rates, every user connected with one account and 
 | 100 | 1,340 | 11.5 million | 10 GB |
 | 500 | 6,700 | 58 million | 50 GB |
 
-- **Requests are the main cost risk.** One account sends up to 115,000 a day, each one a function call on Vercel. Decide this with P2K.7, before P2L.
+- **Requests are the main cost risk.** One account sends up to 115,000 a day, each one a function call on Vercel. Estimate and the open choice: "P2K.7".
 - **Storage:** Supabase Free holds 1 GB of files for the whole project, so about 10 full workspaces.
 
 ### Known limitations
@@ -1198,7 +1198,7 @@ Upper bounds from the measured rates, every user connected with one account and 
 - Cleanup of unfinished uploads runs on use; there is no scheduled worker. Unfinished uploads count until then.
 - Replacing a file needs room for both files until the old one is removed.
 - Past the page limit (180 full page loads a minute) a page says its records were not loaded.
-- Live figures are still held in one server process (P2K.7).
+- Live figures were still held in one server process. Solved by P2K.7, once its migration is applied.
 
 ## P2K.5: public registration, authentication and onboarding (2026-12-26)
 
@@ -1234,10 +1234,76 @@ synchronization are unchanged. Rules: `security.md`, "Browser and hosting protec
 - **Local launcher:** `operations.md`, "Local server".
 - **Not built, for the owner to decide:** two-factor sign-in; an idle limit on the server; approved legal texts.
 
+## P2K.7: scalable real-time MT5 synchronization (2026-12-26)
+
+Built on `feat/p2k7-realtime-sync`. **The migration is not applied; it awaits owner approval, and the app needs it.** No new dependency, purchase
+or deployment. Formulas, trade records, duplicate rules and the read-only MT5 access are unchanged. Design and the reasons against Supabase
+Realtime: `mt5-integration.md`, "P2K.7". Rules: `security.md`, "Shared live figures".
+
+- **Live figures on several servers:** the newest picture of each account is one overwritten row in PostgreSQL. No price movement becomes history.
+- **Accounts:** each keeps its own row, order, pause and connection. One that goes offline does not touch another.
+- **Pages:** hidden pages close their stream, reconnects back off with jitter, and a live message carries only what moved.
+- **Connector:** jitter on its live retry, in the source only. The published installer 1.3.0 is unchanged and works with this version.
+- **Migration** `20261229000000_shared_live_pictures` (sha256 `d24eab771177ad8daa1c852bbc21c291ed6903769510418ab400500644038231`): additive, rehearsed on two restored
+  backups with every existing row identical, no drift and a verified rollback. See `operations.md`.
+
+### Measured (simulated, 2026-12-26)
+
+Synthetic connectors, 8 positions each, a local database and all processes on the owner's PC. This is not production capacity, and no real MT5
+terminal, Supabase or Vercel was involved. Each message goes to a random one of four server processes, as a host would do.
+
+| | Before | After |
+|---|---|---|
+| 50 users watching, message to page, median / p95 | - | 546 / 866 ms |
+| 100 users watching, pages without the newest figures at the end | 85 of 100 | 0 of 100 |
+| 100 users watching, message to page, median / p95 | 32 % of the messages arrived | 266 / 1,012 ms |
+| 200 users, 10 % watching, pages without the newest figures | 17 of 20 | 0 of 20 |
+| 500 users, 10 % watching | - | 0 pages behind, 216 / 977 ms |
+| One process, 50 users, message to page, median / p95 | 6 / 46 ms | 6 / 13-15 ms |
+| One live message to the browser | about 2,265 bytes | about 530-630 bytes |
+
+- **Errors:** no message reached another user, arrived out of order or was repeated in these runs.
+- **Database at 500 users:** 8,294 live row writes a minute, 0.8 MB of write-ahead log a minute, about 1 MB of table. With one process, about
+  1,286 extra writes a minute for 50 users, which is the price of being ready for a second one.
+- **Statements:** storing 8 positions takes 1.2 ms (median), 100 positions 4.3 ms, 500 positions 13 ms. Asking for 100 workspaces takes 8.7 ms.
+- **Overload:** in one run 200 connectors all sent every second from a cold start. The PC could not keep up: database calls timed out and 38 % of the
+  messages were delivered. An earlier run of the same size was fine. The real limit has to be measured on the host in P2L.
+
+### Estimated monthly infrastructure
+
+Calculated, not billed. Prices as published on 2026-12-26. Per user: one account, connector on for 24 hours on 22 market days, a page open 2 hours a
+day, 8 positions moving. Supabase compute sizes are a judgement, not a measurement.
+
+| Users | Connector requests | Data to browsers (before) | Database reads for other processes | Vercel Pro | Supabase Pro with compute | Together |
+|---|---|---|---|---|---|---|
+| 10 | 5.7 million | 0.9 GB (3.6) | 4 GB | $20 | $25 (Micro) | about $45 |
+| 50 | 28 million | 4.5 GB (18) | 18 GB | $34 | $25 (Micro) | about $60 |
+| 100 | 57 million | 9 GB (36) | 36 GB | $57 | $30 (Small) | about $90 |
+| 500 | 284 million | 45 GB (180) | 180 GB | $239 | $75 (Medium) | about $315 |
+| 1,000 | 568 million | 90 GB (360) | 360 GB | $475 | $135 (Large, with egress) | about $610 |
+
+- **Not included:** saved history and page loads, files, email, tax, and the longer function time when the database is far from the server.
+- **Requests lead the cost.** Most come from connectors nobody is watching, one every 5 s. One every 15 s would bring 1,000 users from 568 to 336 million, but
+  the first live figure after opening a page could take 15 s, and it needs a connector release. Not changed; owner decision.
+- **Free plans:** the 10-user figure is already above the 1 million function calls of Vercel Hobby.
+- **Supabase Realtime for comparison:** its messages alone would add about $28, $68, $385 and $780 for 50, 100, 500 and 1,000 users, because each is counted for
+  the sender and for every receiver. The connector requests above would remain.
+
+### Known limitations
+
+- Another process shows a change up to about 1 second later. The first change after a page opens there can take up to 4.5 s.
+- A revoked connection disappears from pages on every process within about 4.5 s, and at once from the process that handled it.
+- A database crash empties the live rows. They fill again with the next messages; saved records are not affected.
+- While the database does not answer, each process shows only what it receives itself.
+- Not tested: a real MT5 terminal, a moving market, a real hosting provider.
+
 ## Exact next task
 
+**P2K.7:** the owner decides on migration `20261229000000_shared_live_pictures`. After approval: fresh backup, apply, verify (`operations.md`), merge,
+then owner verification with a real MT5 account while the market is open. P2K.8 is not started.
+
 **P2K.6:** owner verification: start with the launcher, sign in, check the charts, a private image and a PDF in both themes, and preview one MT5
-report. Decide on Cloudflare Turnstile. P2K.7 is not started.
+report. Decide on Cloudflare Turnstile.
 
 **P2K.5:** owner verification: sign in, open Settings (profile, Security, Privacy and data), save a profile field and reload. Registration stays closed:
 `deployment.md`, "Launch gates".

@@ -1,5 +1,6 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { healthOf, liveSync, type LiveEvent, type LiveHealth, type LivePicture, type LiveVersions } from "@/lib/connector/live";
+import { expand, type WireEvent } from "@/lib/connector/live-wire";
 import type { AccountSync } from "@/lib/connector/state";
 import type { Account } from "@/lib/domain/types";
 
@@ -24,7 +25,9 @@ function put(picture: LivePicture, ageMs: number) {
 }
 
 /** Applies one stream message. Returns the versions it carried, if any. */
-export function receive(event: LiveEvent): LiveVersions | null {
+export function receive(message: WireEvent): LiveVersions | null {
+  const event: LiveEvent | null = expand(message, (id) => entries.get(id)?.picture);
+  if (!event) return null;
   if (event.type === "live") put(event.account, event.ageMs);
   else if (event.type === "gone") entries.delete(event.accountId);
   else {

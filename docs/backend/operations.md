@@ -106,6 +106,12 @@ grants to `tradeaxis_app`, 0 browser grants; every existing row unchanged, and `
 before and after it; the P2K.5 app needs it. Recovery: return the app to P2K.4, take a backup, then `TradeAxis-backups/rollback-p2k5.sql`
 (rehearsed; restores the exact earlier schema, and removes names, consents, session list and deletion records saved since).
 
+After the P2K.7 migration (**not applied; owner approval required**): checksum of `20261229000000_shared_live_pictures` is
+`d24eab771177ad8daa1c852bbc21c291ed6903769510418ab400500644038231`; afterwards 38 tables with RLS, 113 policies, 72 table grants and 222 column UPDATE
+grants to `tradeaxis_app`, 0 browser grants; every existing row unchanged. Order: fresh backup, migration, then the P2K.7 app. The released P2K.6 app
+works before and after it; the P2K.7 app needs it. Recovery: return the app to P2K.6, then `TradeAxis-backups/rollback-p2k7.sql` (rehearsed;
+restores the exact earlier schema and removes only live pictures, which the next messages would replace anyway).
+
 Change a workspace's limits (database owner only; the default row has no workspace):
 
 ```sql

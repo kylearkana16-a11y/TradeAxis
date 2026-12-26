@@ -5,7 +5,7 @@ import { accountSync, type DeviceState } from "@/lib/connector/state";
 import { Prisma } from "@/generated/prisma/client";
 import { DESKTOP } from "@/lib/connector/protocol";
 import { type VerifiedClaims, withUser } from "@/server/db";
-import { forgetDevices } from "@/server/live-hub";
+import { forgetDevices } from "@/server/live-shared";
 
 export type Db = Prisma.TransactionClient;
 
@@ -169,7 +169,7 @@ export async function inWorkspaceThenRecheck<T>(viewer: VerifiedClaims, work: (d
   try {
     return await inWorkspace(viewer, (db, workspaceId) => work(db, (changed = workspaceId)));
   } finally {
-    if (changed) forgetDevices(changed);
+    if (changed) await forgetDevices(changed);
   }
 }
 

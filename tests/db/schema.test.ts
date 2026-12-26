@@ -10,12 +10,12 @@ const list = async (sql: string) => (await db.query({ text: sql, rowMode: "array
 
 const TABLES = [
   "account_connections", "account_deletions", "account_snapshots", "account_symbols", "accounts", "audit_events", "certificates", "connector_devices", "exchange_rates", "files", "goals",
-  "import_batches", "import_rows", "journal_entries", "journal_images", "ledger_entries", "open_positions", "payout_settlements", "pending_orders",
+  "import_batches", "import_rows", "journal_entries", "journal_images", "ledger_entries", "live_pictures", "live_rooms", "live_watchers", "open_positions", "payout_settlements", "pending_orders",
   "prop_firms", "rate_limits", "strategies", "strategy_accounts", "strategy_images", "sync_runs", "trade_captures", "trade_deals", "trades", "trading_events",
   "usage_limits", "usage_slots", "user_consents", "user_profiles", "user_sessions", "workspaces",
 ];
-/** P2K.4: no policy and no grant at all; only the functions behind rate-limit.ts reach them. */
-const UNREACHABLE = ["account_deletions", "rate_limits", "usage_slots"];
+/** P2K.4: no policy and no grant at all; only the functions behind rate-limit.ts and live-shared.ts (P2K.7) reach them. */
+const UNREACHABLE = ["account_deletions", "live_pictures", "live_rooms", "live_watchers", "rate_limits", "usage_slots"];
 
 test("holds exactly the approved tables and one migration history", async () => {
   const names = await list("SELECT tablename FROM pg_tables WHERE schemaname = 'app' AND tablename <> '_prisma_migrations'");

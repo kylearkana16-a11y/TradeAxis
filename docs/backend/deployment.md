@@ -119,5 +119,6 @@ Vercel's figures as read for P2K.1 and P2K.4 on 2026-12-26; verify on the real h
 | --- | --- |
 | Request body 4.5 MB | Files 3 MB, connector messages 1 MB, screenshots 3 MB, reports packed (above), forms 1 MB |
 | Function time 300 s | Routes that wait for a slow sender declare 300 s. The live stream ends after 285 s and the page reconnects |
-| Several server processes | Limits, quotas and sessions are shared in PostgreSQL. Live figures are not yet: P2K.7 |
+| Several server processes | Limits, quotas and sessions are shared in PostgreSQL; live figures too, once the P2K.7 migration is applied |
+| Function calls | Connectors cause most of them. Monthly estimate for 10 to 1,000 users: `implementation-plan.md`, "P2K.7". Measure on the real host in P2L |
 | Caching between users | Personal pages and API answers are `no-store`; only files without user data are cached |

@@ -101,7 +101,8 @@ Design, blockers and owner decisions: `docs/backend/implementation-plan.md`.
 | P2K.4 | Limits shared by every server process, storage quota, connected-account limit, Usage in Workspace settings | **Released 2026-12-26** (PR #52), PostgreSQL only. Migration `20261227000000_usage_controls` owner-approved and applied. Owner acceptance pending. Details: `docs/backend/implementation-plan.md`, "P2K.4" |
 | P2K.5 | Public registration, email verification, password recovery, onboarding, profile, consent records, sessions, data export and account deletion. Registration stays closed on the official project until P2L | **Released 2026-12-26** (PR #53). Migration `20261228000000_public_onboarding` owner-approved and applied, every existing row unchanged. Registration stays closed. **Ready for owner verification.** Details: `docs/backend/implementation-plan.md`, "P2K.5" |
 | P2K.6 | Browser protections, request origins, compact report transfer, bot check (built, off), hosted settings, local launcher | **Built 2026-12-26** (PR #54), no migration, no new dependency, no formula change. **Ready for owner verification.** Details: `docs/backend/implementation-plan.md`, "P2K.6" |
-| P2K.7 and later | Remaining public-readiness steps. P2K.7: shared live transport, Supabase Realtime preferred, after security and performance tests | Not started; each needs separate owner approval |
+| P2K.7 | Live MT5 figures shared by every server process: one overwritten picture per account in PostgreSQL behind the existing private stream. Supabase Realtime was evaluated first and not chosen | **Built 2026-12-26** on `feat/p2k7-realtime-sync`. Migration `20261229000000_shared_live_pictures` rehearsed, **not applied: awaits owner approval**, and the app needs it. Real-terminal acceptance pending. Details: `docs/backend/implementation-plan.md`, "P2K.7" |
+| P2K.8 and later | Remaining public-readiness steps | Not started; each needs separate owner approval |
 | P2L | Public deployment on Vercel (owner authorization required): rotate exposed credentials before public access; production environment variables; Supabase production authentication URLs; Vercel deployment; public email registration with no per-user owner approval; approved SMTP rate limits; verify real email delivery, registration, login, password recovery, MT5 sync and workspace isolation; production acceptance tests | Not started |
 
 ## Temporary public repository
@@ -116,6 +117,12 @@ Permanent owner decision, 2026-12-24. TradeAxis launches as a public multi-user 
 beta, invitation-only registration or email allowlist, and public registration never needs the owner to approve each user. Until P2L, keep
 the personal authentication settings, the official Supabase project and the Gmail SMTP credentials, and do not deploy. Details:
 `docs/backend/deployment.md`.
+
+## Future brand (owner decision, 2026-12-26)
+
+**TraderBuddies** is the approved future brand and **gotraderbuddies.com** the proposed domain. This is a direction only: the product, code, emails,
+installer and documents stay TradeAxis until the owner approves a rebranding phase. Nothing is configured for the domain. Phase 3
+stays on hold.
 
 ## Public testing access and future pricing
 

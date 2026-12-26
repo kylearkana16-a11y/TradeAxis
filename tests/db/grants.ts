@@ -63,8 +63,8 @@ export const CLOSED = ["account_snapshots", "audit_events", "goals", "journal_im
 
 /** Tables the app only reads (P2K.4): the database owner alone changes limits. usage.test.ts covers its isolation. */
 export const READ_ONLY = ["usage_limits"];
-/** Tables only database functions reach (P2K.4, P2K.5). */
-export const UNREACHABLE = ["account_deletions", "rate_limits", "usage_slots"];
+/** Tables only database functions reach (P2K.4, P2K.5, P2K.7). */
+export const UNREACHABLE = ["account_deletions", "live_pictures", "live_rooms", "live_watchers", "rate_limits", "usage_slots"];
 /** Records of a user, not of a workspace (P2K.5). Read only to the app role; public-accounts.test.ts covers their isolation. */
 export const PERSONAL_RECORDS = ["user_consents", "user_sessions"];
 

@@ -3,7 +3,7 @@ import { CONSENT_DOCUMENTS, CONSENTS, type ConsentDocument, type ConsentRecord, 
 import { Prisma } from "@/generated/prisma/client";
 import { type VerifiedClaims, withUser } from "@/server/db";
 import { readServerEnv } from "@/server/env";
-import { forgetDevices } from "@/server/live-hub";
+import { forgetDevices } from "@/server/live-shared";
 import { audit, type Db, inWorkspace, RecordError, sqlState } from "./core";
 import { purgeDeleting, reconcileFiles } from "./files";
 
@@ -131,7 +131,7 @@ export async function deleteAccount(viewer: VerifiedClaims): Promise<void> {
     await audit(db, viewer, id, "account.deletion_started", "user_profile", viewer.sub, {});
     return id;
   });
-  forgetDevices(workspaceId);
+  await forgetDevices(workspaceId);
   // Batches until nothing is left or nothing moves any more.
   await reconcileFiles(viewer);
   for (let purge = await purgeDeleting(viewer); purge.cleaned > 0; purge = await purgeDeleting(viewer));
