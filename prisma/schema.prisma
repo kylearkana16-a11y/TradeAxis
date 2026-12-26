@@ -320,6 +320,8 @@ model TradeDeal {
 
   @@unique([accountId, dealTicket])
   @@index([workspaceId])
+  @@index([accountId, positionTicket])
+  @@index([accountId, type, executedAt(sort: Desc)])
   @@index([tradeId])
   @@map("trade_deals")
   @@schema("app")

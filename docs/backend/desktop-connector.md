@@ -118,6 +118,8 @@ intervals apply only while TradeAxis does not accept live figures: otherwise pri
 
 ## Architecture
 
+- **Excluded module (P2K.3):** Pillow's `ImageMath` has an open advisory with no fixed version. The connector never uses it, so the build leaves
+  it out. This and the P2K.2 redirect fix ship with the next tested installer; the published 1.3.0 is unchanged.
 - **App:** Python 3.12 packaged with PyInstaller (one folder, all dependencies inside) and an Inno Setup 6 installer. UI in tkinter, tray
   via pystray, MT5 data via the official `MetaTrader5` Python package (5.0.6231), which talks to a running terminal over its local IPC.
 - **One process per terminal** (`multiprocessing`, spawn). The MT5 package keeps one terminal connection per process, so separate

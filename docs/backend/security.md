@@ -79,30 +79,47 @@ The Supabase secret key also bypasses RLS. It is limited to file cleanup jobs, i
 
 ## RLS policies
 
-Every table in `app` has RLS enabled, no rights for `anon`, and no Data API exposure. Policies use two functions in our own migrations:
+Every table in `app` has RLS enabled, no rights for `anon`, and no Data API exposure. Policies use one function in our own migrations:
 
 ```sql
 -- Reads the verified claims. Does not depend on Supabase's auth schema, so it also works in a shadow database.
 app.current_user_id() returns uuid
--- SECURITY DEFINER, empty search_path. True when the current user owns the workspace.
-app.can_access_workspace(workspace_id uuid) returns boolean
+```
+
+"Access" below is one expression, looked up once per statement (P2K.3; before it, a function ran for every row):
+
+```sql
+workspace_id = ANY (ARRAY(SELECT w.id FROM app.workspaces w WHERE w.owner_id = (SELECT app.current_user_id())))
 ```
 
 | Tables | Select | Insert | Update | Delete |
 | --- | --- | --- | --- | --- |
 | `user_profiles` | own id | own id | own id | none |
 | `workspaces` | owner | owner | owner, same owner after | none |
-| All other workspace tables | access | access | access before and after | access |
-| `trade_deals`, `import_rows` | access | access | link columns only | access (account deletion) |
+| All other workspace tables | access | access | access before and after; listed columns only | access, and only where granted |
+| `trade_deals`, `import_rows` | access | access | link columns only | none; goes with its account |
 | `exchange_rates` (P2G-R) | access | access | `superseded_at` only (column grant), once (guard trigger) | none (no grant) |
-| `audit_events` | access | access, actor = current user | none | through the deletion function only |
+| `audit_events` | access | access, actor = current user; `system` only for the connector's own actions | none | none |
 
 Exchange-rate rules (P2G-R): rates, corrections and the reporting currency change only through signed-in server actions in personal mode
 (`src/server/actions/currency.ts`); the workspace comes from the verified user, never from the form. A rate correction, a repriced record and a
 reporting-currency change each write an audit line (`exchange_rate.corrected`, `ledger_entry.repriced`, `workspace.reporting_currency_changed`).
 The guard function `app.exchange_rate_guard` has no execute grant; the trigger runs it. No external rate service is called.
 
-"Access" is `(select app.can_access_workspace(workspace_id))`. Composite foreign keys also stop a row from pointing at another workspace's parent.
+Composite foreign keys also stop a row from pointing at another workspace's parent.
+
+## Database permissions (P2K.3)
+
+Rules for new migrations:
+
+- **UPDATE is granted per column**, only for values the app edits. Never an id, workspace, parent, source, broker key or `created_at`.
+- **DELETE is granted only where the app deletes rows itself** (11 tables). Everything else goes with its parent: a foreign key's cascade needs no
+  grant.
+- **Broker values:** the trigger `trades_source_guard` refuses any change to what an import or synchronization reported. An empty stop, target or
+  original risk is filled once. Corrections stay beside the source value (`corrected_net`), and a historical manual trade can still be corrected.
+- **Functions** have `search_path = pg_catalog, pg_temp`, name every table with its schema, and are not executable by `PUBLIC`.
+- The exact list is `tests/db/grants.ts`. `tests/db/permissions.test.ts` and `isolation.test.ts` compare it with the database, so a new table, column
+  or function that is not reviewed fails CI.
 
 ## Isolation tests
 

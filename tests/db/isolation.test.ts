@@ -1,5 +1,6 @@
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, inject, test, vi } from "vitest";
+import { CLOSED, DELETABLE, EDITABLE } from "./grants";
 import { as, insert, seedWorkspace } from "./seed";
 
 const admin = new Client(inject("adminUrl"));
@@ -17,13 +18,15 @@ afterAll(() => Promise.all([admin.end(), app.end()]));
 
 const DENIED = { code: "42501" };
 const FOREIGN_KEY = { code: "23503" };
-const OWNED = [
-  "prop_firms", "accounts", "account_connections", "account_snapshots", "sync_runs", "trades", "trade_deals", "strategies", "strategy_accounts",
-  "strategy_images", "journal_entries", "journal_images", "ledger_entries", "payout_settlements", "goals", "certificates", "files",
-  "import_batches", "import_rows", "audit_events",
-];
-const LINKS_ONLY = ["trade_deals", "import_rows"];
+/** Every table that belongs to a workspace. The next test compares this list with the database, so a new table cannot be forgotten. */
+const OWNED = [...Object.keys(EDITABLE), ...CLOSED].filter((t) => t !== "user_profiles" && t !== "workspaces");
 const asA = (sql: string, values: unknown[] = []) => as(app, a.user, () => app.query(sql, values));
+
+test("every table of the database is covered here and has row level security", async () => {
+  const { rows } = await admin.query("SELECT tablename, rowsecurity FROM pg_tables WHERE schemaname = 'app' AND tablename <> '_prisma_migrations' ORDER BY 1");
+  expect(rows.map((r) => r.tablename)).toEqual([...OWNED, "user_profiles", "workspaces"].sort());
+  expect(rows.every((r) => r.rowsecurity)).toBe(true);
+});
 
 describe.each(OWNED)("%s", (table) => {
   const count = async () => (await admin.query(`SELECT count(*)::int AS n FROM app.${table} WHERE workspace_id = $1`, [b.workspace])).rows[0].n;
@@ -44,16 +47,16 @@ describe.each(OWNED)("%s", (table) => {
     const before = await count();
     expect(before).toBeGreaterThan(0);
     const remove = () => asA(`DELETE FROM app.${table} WHERE workspace_id = $1`, [b.workspace]);
-    if (table === "audit_events") {
-      await expect(remove()).rejects.toMatchObject(DENIED);
-      await expect(asA(`UPDATE app.${table} SET action = 'x' WHERE workspace_id = $1`, [a.workspace])).rejects.toMatchObject(DENIED);
-    } else {
-      expect((await remove()).rowCount).toBe(0);
-      // A payout receipt changes only by its date or its reversal (P2E.1).
-      const column = LINKS_ONLY.includes(table) ? "trade_id" : table === "payout_settlements" ? "received_date" : "created_at";
-      const touch = (workspace: string) => asA(`UPDATE app.${table} SET ${column} = ${column} WHERE workspace_id = $1`, [workspace]);
+    // P2K.3: most rows cannot be deleted by the app at all, and no table lets it change a creation time.
+    if (DELETABLE.includes(table)) expect((await remove()).rowCount).toBe(0);
+    else await expect(remove()).rejects.toMatchObject(DENIED);
+    await expect(asA(`UPDATE app.${table} SET created_at = created_at WHERE workspace_id = $1`, [a.workspace])).rejects.toMatchObject(DENIED);
+    // A rate is only ever marked superseded, which the user's own row would refuse to repeat; another user's row is simply not found.
+    const column = EDITABLE[table]?.[0];
+    if (column) {
+      const touch = (workspace: string) => asA(`UPDATE app.${table} SET "${column}" = "${column}" WHERE workspace_id = $1`, [workspace]);
       expect((await touch(b.workspace)).rowCount).toBe(0);
-      expect((await touch(a.workspace)).rowCount).toBeGreaterThan(0);
+      if (table !== "exchange_rates") expect((await touch(a.workspace)).rowCount).toBeGreaterThan(0);
     }
     await expect(asA(`UPDATE app.${table} SET workspace_id = $1 WHERE workspace_id = $2`, [b.workspace, a.workspace])).rejects.toMatchObject(DENIED);
     expect(await count()).toBe(before);
@@ -89,9 +92,21 @@ test.each([
   ["strategy_accounts", "account_id", "account"], ["goals", "account_id", "account"], ["certificates", "file_id", "profilePhoto"],
   ["payout_settlements", "receipt_entry_id", "receipt"], ["trade_deals", "trade_id", "trade"], ["import_rows", "ledger_entry_id", "receipt"],
 ] as const)("%s.%s cannot link to another user's record", async (table, column, target) => {
-  const link = asA(`UPDATE app.${table} SET ${column} = $1 WHERE ${column} IS NOT NULL`, [b[target]]);
-  // A payout receipt's link cannot be changed at all; a new cross-workspace link is refused in tests/db/ledger.test.ts.
-  await expect(link).rejects.toMatchObject(table === "payout_settlements" ? DENIED : FOREIGN_KEY);
+  const sql = `UPDATE app.${table} SET ${column} = $1 WHERE ${column} IS NOT NULL AND workspace_id = $2`;
+  const values = [b[target], a.workspace];
+  if (EDITABLE[table]?.includes(column)) {
+    // A broker trade never changes its account (P2K.3), so the key is tried on a historical manual trade.
+    const manual = table === "trades" && column === "account_id" ? " AND external_key IS NULL" : "";
+    if (manual) await insert(admin, "trades", { workspace_id: a.workspace, account_id: a.account, trading_day: "2026-12-01", symbol: "X", direction: "Buy", recorded_net: "1" });
+    await expect(asA(sql + manual, values)).rejects.toMatchObject(FOREIGN_KEY);
+    return;
+  }
+  // The app cannot change this link at all. The key still refuses it for everyone, and refuses a new record made with it.
+  await expect(asA(sql, values)).rejects.toMatchObject(DENIED);
+  if (table === "trades") {
+    const row = { workspace_id: a.workspace, account_id: a.account, external_key: "LINK", trading_day: "2026-12-01", symbol: "X", direction: "Buy", recorded_net: "1", [column]: b[target] };
+    await expect(as(app, a.user, () => insert(app, "trades", row))).rejects.toMatchObject(FOREIGN_KEY);
+  } else if (table !== "payout_settlements") await expect(admin.query(sql, values)).rejects.toMatchObject(FOREIGN_KEY); // a receipt's own guard: ledger.test.ts
 });
 
 test("an audit event names the user who wrote it", async () => {
