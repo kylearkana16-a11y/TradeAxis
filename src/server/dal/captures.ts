@@ -11,6 +11,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { sha256 } from "@/server/connector-auth";
 import { type ConnectorOwner, type VerifiedClaims, withConnector } from "@/server/db";
 import { audit, type Db, EXPIRED, idleTooLong, inWorkspace, RecordError } from "./core";
+import { recordConsent } from "./identity";
 import { purgeDeleting, reserveCaptureFile, storeFile } from "./files";
 import { lockUsage, quotaRefusal } from "./usage";
 
@@ -452,6 +453,7 @@ export function setCaptureSettings(viewer: VerifiedClaims, accountId: string, se
       data: { captureEnabled: settings.enabled && on, captureEntry: settings.entry, captureExit: settings.exit, captureConsentAt: consentAt },
     });
     const given = Boolean(consentAt && !connection.captureConsentAt);
+    if (given) await recordConsent(db, viewer.sub, "screenshots", true);
     await audit(db, viewer, workspaceId, given ? "capture.consent_given" : "capture.settings_changed", "account_connection", connection.id, {
       enabled: updated.captureEnabled, entry: updated.captureEntry, exit: updated.captureExit,
       // The consent text includes the owner's confirmation that the broker permits the capture component on this account.
@@ -472,6 +474,8 @@ export function revokeCaptureConsent(viewer: VerifiedClaims, accountId: string) 
     });
     await db.$executeRaw`UPDATE app.trade_captures SET status = 'withdrawn', failure_reason = 'consent', content = NULL, upload_token_sha256 = NULL, updated_at = now()
       WHERE workspace_id = ${workspaceId}::uuid AND account_id = ${accountId}::uuid AND status IN ('authorized', 'received', 'publishing')`;
+    // The record is of the user: it stays accepted while another account still has consent.
+    if (!(await db.accountConnection.count({ where: { workspaceId, captureConsentAt: { not: null } } }))) await recordConsent(db, viewer.sub, "screenshots", false);
     // A publication in flight finds its capture withdrawn when its Storage write returns and removes the file (publishOne).
     await audit(db, viewer, workspaceId, "capture.consent_revoked", "account_connection", connection.id, {});
     return captureState(updated);

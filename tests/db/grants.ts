@@ -3,7 +3,7 @@
  * until its own migration opens it, and this list with it. The first column of each table is the one the isolation test touches.
  */
 export const EDITABLE: Record<string, string[]> = {
-  user_profiles: ["name", "display_name", "bio", "country", "style", "timezone", "photo_file_id", "updated_at"],
+  user_profiles: ["name", "display_name", "bio", "country", "style", "timezone", "photo_file_id", "updated_at", "first_name", "last_name", "username", "heard_from", "onboarding", "guide_hidden", "guide_done"],
   workspaces: ["name", "base_currency", "reporting_timezone", "revision", "updated_at"],
   prop_firms: ["name", "name_key", "code", "updated_at"],
   accounts: [
@@ -63,8 +63,10 @@ export const CLOSED = ["account_snapshots", "audit_events", "goals", "journal_im
 
 /** Tables the app only reads (P2K.4): the database owner alone changes limits. usage.test.ts covers its isolation. */
 export const READ_ONLY = ["usage_limits"];
-/** Tables only database functions reach (P2K.4). */
-export const UNREACHABLE = ["rate_limits", "usage_slots"];
+/** Tables only database functions reach (P2K.4, P2K.5). */
+export const UNREACHABLE = ["account_deletions", "rate_limits", "usage_slots"];
+/** Records of a user, not of a workspace (P2K.5). Read only to the app role; public-accounts.test.ts covers their isolation. */
+export const PERSONAL_RECORDS = ["user_consents", "user_sessions"];
 
 /** Tables whose rows the app deletes itself. Everything else goes only with its parent, through the foreign keys. */
 export const DELETABLE = [

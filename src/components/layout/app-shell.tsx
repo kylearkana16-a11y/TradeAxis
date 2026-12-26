@@ -2,10 +2,13 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
+import { WelcomeWindow } from "@/components/onboarding/welcome-window";
 import type { TraderProfile } from "@/lib/domain/types";
+import type { Me } from "@/lib/onboarding";
 import { reconcileFilesAction } from "@/server/actions/files";
 import { hydratePreferences, isDemoSignedOut, setUi, startClock } from "@/state/ui-store";
 import { NavigationProvider, usePendingHref, usePreparedRoutes } from "@/state/navigation";
+import { hydrateMe } from "@/state/me-store";
 import { hydrateWorkspace, type AccountStart } from "@/state/workspace-store";
 import { AccountsUnavailable } from "./accounts-unavailable";
 import { ConversionNotice } from "./conversion-notice";
@@ -42,6 +45,7 @@ export interface PersonalStart {
   profile: Partial<TraderProfile>;
   /** Saved accounts and prop firms, or why they could not be read. */
   accounts: AccountStart;
+  me: Me;
 }
 
 export function AppShell({ personal, children }: { personal?: PersonalStart; children: ReactNode }) {
@@ -54,6 +58,7 @@ export function AppShell({ personal, children }: { personal?: PersonalStart; chi
   useEffect(() => {
     hydratePreferences();
     hydrateWorkspace(personal?.profile, personal?.accounts);
+    if (personal) hydrateMe(personal.me);
     if (personal) document.documentElement.dataset.workspace = "true";
     // Once per browser session, after the page settles: expire abandoned upload reservations and retry queued file removals.
     const tidy = personal && !sessionStorage.getItem("tradeaxis-files-tidied")
@@ -81,6 +86,7 @@ export function AppShell({ personal, children }: { personal?: PersonalStart; chi
         <Main>{children}</Main>
       </div>
       <Toaster />
+      {personal && <WelcomeWindow />}
     </NavigationProvider>
   );
 }

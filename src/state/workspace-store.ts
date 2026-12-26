@@ -257,6 +257,10 @@ export function putSavedCertificate(certificate: Certificate) {
 
 export const dropSavedCertificate = (id: string) => store.set({ certificates: store.get().certificates.filter((c) => c.id !== id) });
 
+/** Personal: the saved profile. An empty value shows its placeholder again. */
+export const DEFAULT_PROFILE = fixtureProfile;
+export const putProfile = (saved: Partial<TraderProfile>) =>
+  store.set({ profile: { ...store.get().profile, ...Object.fromEntries(Object.entries(saved).map(([k, v]) => [k, v || fixtureProfile[k as keyof TraderProfile]])) } });
 export const putProfilePhoto = (photoFileId: string | undefined) => store.set({ profile: { ...store.get().profile, photo: "", photoFileId } });
 
 /** Personal mode: every exchange rate after one was saved or corrected, and records whose locked rate a correction replaced. */

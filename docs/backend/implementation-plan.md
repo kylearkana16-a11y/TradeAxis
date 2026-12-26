@@ -1201,9 +1201,29 @@ Upper bounds from the measured rates, every user connected with one account and 
 - Past the page limit (180 full page loads a minute) a page says its records were not loaded.
 - Live figures are still held in one server process (P2K.7).
 
+## P2K.5: public registration, authentication and onboarding (2026-12-26)
+
+Built on `feat/p2k5-registration-onboarding`. Registration stays closed on the official project until P2L; nothing changes for the owner's
+sign-in. No new dependency or paid service, no change to formulas or to the read-only MT5 synchronization. Rules: `security.md`, "Public accounts".
+
+- **Registration:** `/register` (address only), `/auth/confirm` (button behind every emailed link, first password), sending again, one private
+  workspace per user on the first visit.
+- **First visit:** required consents on their own screen, then a welcome window where every field is optional, then the getting-started guide on
+  the Overview. The guide ticks what is really saved; Workspace preferences shows it again. Video tutorials are a line of text for now.
+- **Settings:** the profile is saved on the server. New tabs Security (password, sessions, connected devices) and Privacy and data (consents,
+  export, account deletion).
+- **Testing access:** every user gets every function. There is no plan, price, payment or lock in the code or the database; the P2K.4 limits hold.
+- **Personal installation (registration closed):** no consent screen, welcome window or account deletion; the owner's profile is marked as onboarded.
+- **Migration** `20261228000000_public_onboarding` (sha256 `d217b4188ad36169f19d4429dc1eb8f7c2a0b9ff1866e5941a7b2d18968790a0`): additive, rehearsed,
+  **not applied**. See `operations.md`.
+- **Tests:** `tests/unit/public-accounts.test.ts`, `tests/db/public-accounts.test.ts`, `tests/auth-public` (two new users in a real browser against
+  Supabase's own Auth and Storage in CI, inside the "Sign-in tests" check).
+- **Open:** legal review of the texts and of how long backups may keep deleted data; two-factor enrolment; a transactional email provider; the real
+  delivery test to outside addresses (P2L).
+
 ## Exact next task
 
-**P2K.5** (public registration, authentication and onboarding), authorized 2026-12-26. Any migration needs its own owner approval. P2K.6 is not started.
+**P2K.5:** owner approval of migration `20261228000000_public_onboarding`, then apply it, merge the pull request and verify. P2K.6 is not started.
 
 Owner verification of P2K.4 (sign in, open Workspace settings and check the Usage card).
 

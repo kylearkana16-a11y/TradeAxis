@@ -1,5 +1,6 @@
 import "server-only";
 import { RecordError, sqlState } from "@/server/dal/core";
+import { SessionEnded } from "@/server/db";
 import { StorageFault } from "@/server/storage";
 
 export type FailureCode = "invalid" | "duplicate" | "missing" | "changed" | "dependent" | "denied" | "unavailable" | "limited";
@@ -13,6 +14,7 @@ export function describeFailure<T>(action: string, error: unknown): Result<T> {
   if (error instanceof RecordError) {
     return { ok: false, code: error.code, error: error.message, ...(error.retryAfter !== undefined && { retryAfter: error.retryAfter }) };
   }
+  if (error instanceof SessionEnded) return { ok: false, code: "denied", error: "This session was ended. Nothing was changed. Sign in again." };
   // P2H: Storage already logged the operation and status (never an address).
   if (error instanceof StorageFault) {
     if (error.status === 413) return { ok: false, code: "invalid", error: "Storage refused the file: it is too large or the storage space is full. Nothing was saved." };

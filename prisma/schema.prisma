@@ -21,10 +21,20 @@ model UserProfile {
   style       String      @default("") @db.Text
   timezone    String      @default("Asia/Manila") @db.Text
   photoFileId String?     @map("photo_file_id") @db.Uuid
+  /// P2K.5. `username` is lower case and unique. `heardFrom` is the optional answer to how the user found TradeAxis.
+  firstName   String      @default("") @map("first_name") @db.Text
+  lastName    String      @default("") @map("last_name") @db.Text
+  username    String?     @unique @db.Text
+  heardFrom   String?     @map("heard_from") @db.Text
+  onboarding  String      @default("pending") @db.Text
+  guideHidden Boolean     @default(false) @map("guide_hidden") @db.Boolean
+  guideDone   String[]    @default([]) @map("guide_done") @db.Text
   createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   photoFile   File?       @relation(fields: [photoFileId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   workspaces  Workspace[]
+  consents    UserConsent[]
+  sessions    UserSession[]
 
   @@unique([photoFileId])
   @@map("user_profiles")
@@ -920,5 +930,46 @@ model UsageSlot {
   @@id([key, slot])
   @@index([expiresAt])
   @@map("usage_slots")
+  @@schema("app")
+}
+
+/// P2K.5: one answer to one document. Rows are only added, and the database writes the time; the newest row of a document counts.
+model UserConsent {
+  id         String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String      @map("user_id") @db.Uuid
+  document   String      @db.Text
+  version    String      @db.Text
+  granted    Boolean     @db.Boolean
+  recordedAt DateTime    @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  user       UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([userId, document, recordedAt])
+  @@map("user_consents")
+  @@schema("app")
+}
+
+/// P2K.5: signed-in browsers. `id` is Supabase's session id. Written only by app.touch_session and app.end_sessions.
+model UserSession {
+  id         String      @id @db.Uuid
+  userId     String      @map("user_id") @db.Uuid
+  device     String      @default("") @db.Text
+  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastSeenAt DateTime    @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  endedAt    DateTime?   @map("ended_at") @db.Timestamptz(6)
+  user       UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([userId])
+  @@map("user_sessions")
+  @@schema("app")
+}
+
+/// P2K.5: that an account was deleted, without who it was. Written only by app.delete_account; the app cannot read it.
+model AccountDeletion {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  subject     String   @unique @db.Text
+  counts      Json     @db.JsonB
+  completedAt DateTime @default(now()) @map("completed_at") @db.Timestamptz(6)
+
+  @@map("account_deletions")
   @@schema("app")
 }

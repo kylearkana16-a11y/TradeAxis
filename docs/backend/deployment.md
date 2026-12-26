@@ -28,12 +28,12 @@ TradeAxis launches as a **public multi-user application on Vercel**.
 
 | Item | Done when |
 | --- | --- |
-| Public registration | Users can register by email in the app. The server no longer accepts only `TRADEAXIS_OWNER_ID`; any verified user reaches only their own workspace |
-| Email verification | Users can't open a workspace until their address is confirmed. Responses never reveal whether an address has an account |
-| Password recovery | The existing flow works for every user. Before a public address, a confirmation button sits between the emailed link and its use, so mail scanners can't consume the link (`security.md`, Email) |
-| Email limits | Hourly project limit and per-address resend cooldown can be configured (Supabase rate limits plus an app-side cooldown that tells the user when to retry). Values are set in P2L |
-| Automatic workspace | First verified visit creates the profile and workspace in one transaction that can safely repeat, tested with concurrent first visits |
-| Abuse protection | Registration abuse protection: rate limits per IP and per address on sign-up, sign-in, resend and recovery, a bot check, no enumeration of addresses. Use only free options unless the owner approves a purchase |
+| Public registration (built in P2K.5, closed) | Users can register by email in the app. The server no longer accepts only `TRADEAXIS_OWNER_ID`; any verified user reaches only their own workspace |
+| Email verification (built in P2K.5) | Users can't open a workspace until their address is confirmed. Responses never reveal whether an address has an account |
+| Password recovery (built in P2K.5) | The existing flow works for every user. Before a public address, a confirmation button sits between the emailed link and its use, so mail scanners can't consume the link (`security.md`, Email) |
+| Email limits (built in P2K.5) | Hourly project limit and per-address resend cooldown can be configured (Supabase rate limits plus an app-side cooldown that tells the user when to retry). Values are set in P2L |
+| Automatic workspace (built in P2K.5) | First verified visit creates the profile and workspace in one transaction that can safely repeat, tested with concurrent first visits |
+| Abuse protection (P2K.5: limits and a hidden field; no CAPTCHA) | Registration abuse protection: rate limits per IP and per address on sign-up, sign-in, resend and recovery, a bot check, no enumeration of addresses. Use only free options unless the owner approves a purchase |
 | Multi-user isolation | A/B tests across every module (accounts, prop firms, connections, ledger, settlements, trades, journal, strategies, analytics, reports, currency, files, imports, sync) at the database and server layers, plus a browser test with two users |
 | Grant review | Done in P2K.3 (every table, `security.md` "Database permissions"; migration applied 2026-12-26) |
 | Private files: mandatory public-launch items (owner, P2H-R.1, 2026-12-24) | All eight are required before public access: (1) per-user storage quotas (P2K.4, applied 2026-12-26); (2) file upload rate limiting (same); (3) public-user abuse prevention for uploads (same); (4) a scheduled cleanup worker; (5) malware scanning and a file-serving security review; (6) Storage consumption monitoring; (7) workspace isolation regression for files; (8) production hosting request-size verification |
@@ -54,7 +54,10 @@ TradeAxis launches as a **public multi-user application on Vercel**.
    keys stay server-only, and `.env.local` never leaves this computer.
 4. Point the Supabase authentication URLs (site URL and redirect allow list) at the production domain instead of `localhost`.
 5. Configure the Vercel deployment: project, production branch, build command and the app mode for a multi-user build.
-6. Turn on public email registration in Supabase (`enable_signup`, email confirmation required). Anonymous sign-in stays off.
+6. Open registration (P2K.5). First, in this order: legal texts approved by the owner after qualified review, their full text published and
+   `approved` set in `src/lib/consent.ts` with a new version; the new email templates pushed (`supabase config push`: confirmation, sign-in and
+   recovery links lead to `/auth/confirm`); then `enable_signup` in Supabase with email confirmation required, and
+   `TRADEAXIS_REGISTRATION=open` in Vercel. Anonymous sign-in stays off. `TRADEAXIS_OWNER_ID` is then no longer needed.
 7. Set the SMTP rate limits the owner approves, plus the resend cooldown.
 8. Verify real email delivery to an address outside the Supabase organization.
 9. Verify registration, email confirmation, sign-in, sign-out and password recovery on the production URL.

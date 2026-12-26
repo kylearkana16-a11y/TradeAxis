@@ -15,6 +15,7 @@ import { challengeOf, connectCodeHash, desktopClaimHash, newConnectCode, newDevi
 import { type ConnectorOwner, livePairings, type VerifiedClaims, withConnector } from "@/server/db";
 import { effectiveSwitches, expireCaptures, withdrawRevokedDevices } from "./captures";
 import { audit, type Db, EXPIRED, idleTooLong, inWorkspace, inWorkspaceThenRecheck, RecordError } from "./core";
+import { requireSyncConsent } from "./identity";
 import { accountPlaces, accountsFull } from "./usage";
 
 /**
@@ -125,6 +126,7 @@ export const listConnectorData = (viewer: VerifiedClaims) => inWorkspace(viewer,
 /** A new one-time pairing code. Only its hash is stored; the code is returned once and never again. */
 export function createPairing(viewer: VerifiedClaims) {
   return inWorkspace(viewer, async (db, workspaceId) => {
+    await requireSyncConsent(db, viewer);
     await db.connectorDevice.deleteMany({ where: { workspaceId, status: "pairing", pairingExpiresAt: { lte: now() } } });
     const open = await db.connectorDevice.count({ where: { workspaceId, status: "pairing", accountId: null } });
     if (open >= MAX_PENDING_CODES) throw new RecordError("invalid", `At most ${MAX_PENDING_CODES} pairing codes can wait at once. Use or cancel one first.`);
@@ -207,6 +209,22 @@ export function disconnectAccount(viewer: VerifiedClaims, accountId: string) {
     await audit(db, viewer, workspaceId, "connector.disconnected", "account", accountId, { revoked: count });
     return connectorDataOf(db, workspaceId);
   }).then((data) => (dropEnded(ended), data));
+}
+
+/** Every connector of the workspace, for a withdrawn consent. Records stay. */
+export function disconnectAll(viewer: VerifiedClaims) {
+  const ended: Ended = [];
+  return inWorkspaceThenRecheck(viewer, async (db, workspaceId) => {
+    const live = await db.connectorDevice.findMany({ where: { workspaceId, status: { not: "revoked" } }, select: { accountId: true } });
+    if (!live.length) return;
+    await db.connectorDevice.updateMany({ where: { workspaceId, status: { not: "revoked" } }, data: { status: "revoked", tokenHash: null, pairingCodeHash: null, revokedAt: now() } });
+    for (const accountId of new Set(live.flatMap((d) => d.accountId ?? []))) {
+      await markDisconnected(db, workspaceId, accountId);
+      ended.push({ workspaceId, accountId });
+    }
+    await withdrawRevokedDevices(db, workspaceId);
+    await audit(db, viewer, workspaceId, "connector.disconnected", "workspace", workspaceId, { revoked: live.length });
+  }).then(() => dropEnded(ended));
 }
 
 /** Asks the account's connector for a full resend at its next message (within about a minute). */
@@ -995,6 +1013,7 @@ export interface DesktopPick { key: string; accountId: string; zone: string }
  */
 export function authorizeDesktop(viewer: VerifiedClaims, challenge: string, detected: readonly DetectedAccount[], picks: readonly DesktopPick[]) {
   return inWorkspace(viewer, async (db, workspaceId) => {
+    await requireSyncConsent(db, viewer);
     if (!CHALLENGE.test(challenge)) throw new RecordError("invalid", "This authorization link is damaged. Start again in TradeAxis Connector.");
     if (!picks.length) throw new RecordError("invalid", "Choose at least one account to connect.");
     if (new Set(picks.map((p) => p.key)).size !== picks.length) throw new RecordError("invalid", "An account is chosen twice.");
@@ -1124,6 +1143,7 @@ const unredeemed = (workspaceId: string) => ({ workspaceId, status: "pairing", a
  */
 export function createConnectCode(viewer: VerifiedClaims, picks: readonly ConnectPick[]) {
   return inWorkspace(viewer, async (db, workspaceId) => {
+    await requireSyncConsent(db, viewer);
     if (!picks.length) throw new RecordError("invalid", "Select at least one account.");
     if (picks.length > CONNECT_CODE.maxAccounts) throw new RecordError("invalid", `Select at most ${CONNECT_CODE.maxAccounts} accounts for one code.`);
     if (new Set(picks.map((p) => p.accountId)).size !== picks.length) throw new RecordError("invalid", "An account is selected twice.");

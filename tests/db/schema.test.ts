@@ -9,13 +9,13 @@ afterAll(() => db.end());
 const list = async (sql: string) => (await db.query({ text: sql, rowMode: "array" })).rows.map((r: unknown[]) => r.join(" "));
 
 const TABLES = [
-  "account_connections", "account_snapshots", "account_symbols", "accounts", "audit_events", "certificates", "connector_devices", "exchange_rates", "files", "goals",
+  "account_connections", "account_deletions", "account_snapshots", "account_symbols", "accounts", "audit_events", "certificates", "connector_devices", "exchange_rates", "files", "goals",
   "import_batches", "import_rows", "journal_entries", "journal_images", "ledger_entries", "open_positions", "payout_settlements", "pending_orders",
   "prop_firms", "rate_limits", "strategies", "strategy_accounts", "strategy_images", "sync_runs", "trade_captures", "trade_deals", "trades", "trading_events",
-  "usage_limits", "usage_slots", "user_profiles", "workspaces",
+  "usage_limits", "usage_slots", "user_consents", "user_profiles", "user_sessions", "workspaces",
 ];
 /** P2K.4: no policy and no grant at all; only the functions behind rate-limit.ts reach them. */
-const UNREACHABLE = ["rate_limits", "usage_slots"];
+const UNREACHABLE = ["account_deletions", "rate_limits", "usage_slots"];
 
 test("holds exactly the approved tables and one migration history", async () => {
   const names = await list("SELECT tablename FROM pg_tables WHERE schemaname = 'app' AND tablename <> '_prisma_migrations'");
@@ -38,7 +38,7 @@ test("every table has row level security and the expected policies", async () =>
   expect(await list("SELECT relname FROM pg_class WHERE relnamespace = 'app'::regnamespace AND relkind = 'r' AND NOT relrowsecurity"))
     .toEqual(["_prisma_migrations"]);
   const policies = await list("SELECT tablename, string_agg(cmd, ',' ORDER BY cmd) FROM pg_policies WHERE schemaname = 'app' GROUP BY 1");
-  const special: Record<string, string> = { audit_events: "INSERT,SELECT", trading_events: "INSERT,SELECT", usage_limits: "SELECT", exchange_rates: "INSERT,SELECT,UPDATE", user_profiles: "INSERT,SELECT,UPDATE", workspaces: "INSERT,SELECT,UPDATE" };
+  const special: Record<string, string> = { audit_events: "INSERT,SELECT", trading_events: "INSERT,SELECT", usage_limits: "SELECT", user_consents: "INSERT,SELECT", user_sessions: "SELECT", exchange_rates: "INSERT,SELECT,UPDATE", user_profiles: "INSERT,SELECT,UPDATE", workspaces: "INSERT,SELECT,UPDATE" };
   expect(policies.sort()).toEqual(TABLES.filter((t) => !UNREACHABLE.includes(t)).map((t) => `${t} ${special[t] ?? "DELETE,INSERT,SELECT,UPDATE"}`).sort());
   expect(await list("SELECT DISTINCT roles::text FROM pg_policies WHERE schemaname = 'app'")).toEqual(["{tradeaxis_app}"]);
 });

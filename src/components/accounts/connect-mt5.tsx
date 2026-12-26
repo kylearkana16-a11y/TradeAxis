@@ -4,6 +4,7 @@ import { Check, CircleAlert, Copy, Download, ExternalLink, RefreshCw } from "luc
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FirmIcon } from "@/components/common/firm-icon";
 import { Badge, Notice } from "@/components/common/primitives";
+import { SyncConsent } from "@/components/onboarding/sync-consent";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ModalDialog } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/input";
@@ -17,6 +18,7 @@ import { cn } from "@/lib/utils";
 import type { ConnectorData } from "@/server/dal/connector";
 import type { InstallerInfo } from "@/server/installer";
 import { cancelConnectCodeAction, createConnectCodeAction, installerInfoAction, loadConnectorsAction } from "@/server/actions/connector";
+import { markGuide } from "@/state/me-store";
 import { toast } from "@/state/toasts";
 import { useWorkspace } from "@/state/workspace-store";
 import { ConnectMore, INSTALLED_KEY, INSTALLER_URL, maskedLogin, OPEN_URL, PendingDevice, refreshFromServer, syncTone, ZONES } from "./mt5-connect";
@@ -152,12 +154,13 @@ export function Mt5ConnectDialog({ onClose, account }: { onClose: () => void; ac
   const pending = data?.devices.filter((d) => d.status === "pending") ?? [];
   const link = (primary: boolean) => buttonVariants({ variant: primary ? "primary" : "default", size: "small" });
   const download = (
-    <a key="download" className={link(!installed)} href={INSTALLER_URL} download onClick={() => setTried("download")}><Download aria-hidden="true" /> Download Connector</a>
+    <a key="download" className={link(!installed)} href={INSTALLER_URL} download onClick={() => (setTried("download"), markGuide("download"))}><Download aria-hidden="true" /> Download Connector</a>
   );
   const openApp = <a key="open" className={link(installed)} href={OPEN_URL} onClick={() => setTried("open")}><ExternalLink aria-hidden="true" /> Open Connector</a>;
 
   return (
     <ModalDialog title="Connect MetaTrader 5" description="Read-only sync of trades, balance and open positions. Your MT5 password is never needed." onClose={onClose} testId="mt5-connect-panel" className="connect-panel">
+      <SyncConsent>
       <div className="mt5-connect" data-stage={stage}>
         {account && (
           <p className="mt5-target" data-testid="connect-target">
@@ -260,6 +263,7 @@ export function Mt5ConnectDialog({ onClose, account }: { onClose: () => void; ac
         ))}
         <ConnectMore data={data} installer={installer} help={help} onHelp={setHelp} onData={setData} onMessage={setMessage} />
       </div>
+      </SyncConsent>
     </ModalDialog>
   );
 }

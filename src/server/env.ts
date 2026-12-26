@@ -1,4 +1,5 @@
 import "server-only";
+import { CONSENTS, LAUNCH_CONSENTS } from "@/lib/consent";
 import { SUPABASE_CA } from "./supabase-ca";
 
 type Env = Record<string, string | undefined>;
@@ -41,7 +42,15 @@ export function readServerEnv(env: Env = process.env) {
   const app = urlOf({ APP_URL: env.APP_URL || "http://localhost:3000" }, "APP_URL");
   if (app.protocol !== "https:" && !LOOPBACK.includes(app.hostname)) throw new Error("APP_URL must use https.");
   const ownerId = env.TRADEAXIS_OWNER_ID ?? "";
-  if (!UUID.test(ownerId)) throw new Error("TRADEAXIS_OWNER_ID is missing. Run `npm run owner:create`.");
+  const registration = env.TRADEAXIS_REGISTRATION === "open";
+  if (!registration && !UUID.test(ownerId)) throw new Error("TRADEAXIS_OWNER_ID is missing. Run `npm run owner:create`.");
+  // P2K.5: registration opens on a disposable local stack, or on a public address that is ready for it (P2L). Never on the official project
+  // from this computer, and never while a legal text is a draft or every visitor would share one limit.
+  if (registration && !local) {
+    if (LOOPBACK.includes(app.hostname)) throw new Error("TRADEAXIS_REGISTRATION=open needs a public APP_URL. Registration stays closed on the official project until P2L.");
+    if (env.VERCEL !== "1" && env.TRADEAXIS_TRUSTED_PROXY !== "1") throw new Error("TRADEAXIS_REGISTRATION=open needs visitors' addresses from a trusted proxy.");
+    if (LAUNCH_CONSENTS.some((d) => !CONSENTS[d].approved)) throw new Error("TRADEAXIS_REGISTRATION=open needs approved legal texts (src/lib/consent.ts).");
+  }
   return {
     supabaseUrl: supabase.origin,
     supabasePublishableKey: key,
@@ -50,7 +59,9 @@ export function readServerEnv(env: Env = process.env) {
     databaseTls: local ? undefined : { ca: SUPABASE_CA, rejectUnauthorized: true },
     /** Address used in emailed links. Never taken from a request, whose host a visitor can choose. */
     appUrl: app.origin,
-    /** The one account that may sign in. */
+    /** The one account that may sign in while registration is closed. */
     ownerId,
+    /** P2K.5: anyone with a confirmed address may sign in, each to a workspace of their own. Supabase must allow it as well. */
+    registration,
   };
 }

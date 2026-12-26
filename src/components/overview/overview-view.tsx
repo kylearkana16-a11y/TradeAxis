@@ -20,6 +20,7 @@ import { isDemo } from "@/lib/accounts/environment";
 import { TRADING_MONTHLY } from "@/lib/analytics/monthly";
 import { isActive } from "@/lib/domain/types";
 import { PERSONAL } from "@/lib/mode";
+import { GettingStarted } from "@/components/onboarding/getting-started";
 import { LiveOverview } from "./live-overview";
 import { overviewData, type FinanceType, type OverviewData } from "@/lib/finance/overview";
 import { setFinanceType, setUi, useUi } from "@/state/ui-store";
@@ -91,6 +92,7 @@ export function OverviewView() {
           </div>
         }
       />
+      {PERSONAL && <GettingStarted />}
       {!demo && (
         <>
       <div className="mb-3 flex items-center justify-between gap-3">

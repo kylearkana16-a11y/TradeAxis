@@ -299,15 +299,17 @@ Flows and reasons: docs/backend/security.md. These rules are permanent.
 
 1. Personal use only until P2L (see Public Deployment Policy): one owner account on the one official project. Registration and anonymous sign-in stay off in Supabase itself
    (`supabase/config.toml`), and the server accepts only `TRADEAXIS_OWNER_ID`. Never use `shouldCreateUser: true`.
+   P2K.5 built public registration behind `TRADEAXIS_REGISTRATION=open`. Never set it, or `enable_signup`, for the official project before P2L, and
+   never mark a legal text approved (`src/lib/consent.ts`) without the owner. Rules: security.md, "Public accounts".
 2. Email goes out through the owner's Gmail (custom SMTP set by the owner in the dashboard 2026-12-23, 10 messages an hour), with the
    branded templates in `supabase/config.toml`. Never ask for, print or store the app password; never add `[auth.email.smtp]` to the
    config. Do not send test messages without need.
-3. Google OAuth, Resend and onboarding are deferred. Public registration is built in P2K and opened in P2L. No purchase or subscription without the owner.
+3. Google OAuth and Resend are deferred. Public registration and onboarding are built (P2K.5) and opened in P2L. No purchase or subscription without the owner.
 4. `NEXT_PUBLIC_APP_MODE=personal` is fixed at build time. Anything else is the demo. Run the browser suite on a demo build.
 5. The app connects only as `tradeaxis_app` with `sslmode=verify-full`. `DIRECT_URL` is for authorized migrations and `npm run db:app-role`.
 6. Every page, action and data function takes the user from `requireUser()` or `verifiedViewer()`, never from input and never from
    `getSession()`. RLS stays the second check.
-7. A new password needs a recent emailed link or code. Answers never reveal whether an address has an account.
+7. A new password needs a recent emailed link or code, or the current password (Settings, Security). Answers never reveal whether an address has an account.
 8. A personal workspace starts empty. No synthetic record, no fixture and no private record in browser storage.
    Saved records come only from the server (`src/server/dal/`); a failed or unfinished read is shown as such, never as an empty workspace,
    and never falls back to sample records. A form never claims to save what has no table yet.
@@ -317,7 +319,7 @@ Flows and reasons: docs/backend/security.md. These rules are permanent.
 10. Leave `appendPkceFlowIdToRedirects` off: Supabase checks a link against the account's latest request, even a refused one, so the shared
     verifier is the right one and a verifier per link fails (tested in CI).
     Never say that a message was sent or delivered: Supabase's answer proves neither. The real cause goes to the server log only.
-11. Sign-in tests (`npm run test:auth`) use a disposable local stack only, never the official project.
+11. Sign-in and registration tests (`npm run test:auth`, `npm run test:auth:public`) use a disposable local stack only, never the official project.
 
 ## Public Deployment Policy (permanent owner decision, 2026-12-24)
 

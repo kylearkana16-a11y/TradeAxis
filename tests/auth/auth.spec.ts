@@ -140,7 +140,9 @@ test("the first recovery link confirms the address and sets the password", async
   // Changing the password ended the recovery session, and the link is used up.
   await page.goto("/reset-password");
   await expect(page).toHaveURL("/login");
-  await page.goto(link(mail));
+  // P2K.5: opening a link only shows a button, so a mail scanner uses nothing up; the button does the rest.
+  await open(page, link(mail));
+  await page.getByRole("button", { name: "Continue" }).click();
   await expect(page).toHaveURL(/\/forgot-password\?notice=link/);
   await expect(page.getByText("already used")).toBeVisible();
 
@@ -180,15 +182,18 @@ test("the owner signs in to an empty workspace on the current day", async () => 
 test("the session lasts across reloads and tabs, and nothing private is kept in the browser", async () => {
   await open(page, "/settings");
   await expect(page.getByLabel("Email address")).toHaveValue(EMAIL);
-  await page.getByLabel("Full name").fill("Ana Cruz");
+  // P2K.5: the profile is saved on the server, never in the browser.
+  await page.getByLabel("First name").fill("Ana");
+  await page.getByLabel("Last name").fill("Cruz");
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "this session only" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Profile saved." })).toBeVisible();
   const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
   expect(stored).not.toMatch(/Ana Cruz|owner@example|preview\./);
 
   const tab = await context.newPage();
   await open(tab, "/");
   await overview(tab);
+  await expect(tab.locator("#sidebar")).toContainText("Ana Cruz");
   await tab.close();
 });
 
@@ -261,7 +266,8 @@ test("a new password ends every other session", async ({ browser }) => {
   const mail = await mailAfter(askForLink);
   const third = await browser.newContext();
   const mailbox = await third.newPage();
-  await mailbox.goto(link(mail));
+  await open(mailbox, link(mail));
+  await mailbox.getByRole("button", { name: "Continue" }).click();
   await expect(mailbox).toHaveURL("/reset-password");
   await choose(SECOND, SECOND, mailbox);
   await expect(mailbox).toHaveURL("/login?notice=password");

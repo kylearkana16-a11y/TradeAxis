@@ -12,6 +12,7 @@ import { IMAGE_ACCEPT } from "@/lib/files";
 import { PERSONAL } from "@/lib/mode";
 import { cleanProfile, MAX_BIO, MAX_PHOTO_MB, readProfilePhoto } from "@/lib/profile";
 import { removeFileAction } from "@/server/actions/files";
+import { PersonalProfile } from "./personal-profile";
 import { callServer } from "@/state/saved-records";
 import { putProfilePhoto, saveProfile, useWorkspace } from "@/state/workspace-store";
 
@@ -77,7 +78,7 @@ export function ProfileSettings() {
       <Notice>
         <b>Trader profile</b>{" "}
         {PERSONAL
-          ? "Your profile photo is saved privately. Text edits last until this page is closed; saving them comes with a later phase. Your sign-in address does not change here."
+          ? "Your profile is saved in your private workspace. The photo is saved at once, the other details when you choose Save changes."
           : "Edits are stored in this browser preview only; no authenticated account or email address is changed on Supabase."}
       </Notice>
       <div className="profile-layout">
@@ -110,6 +111,7 @@ export function ProfileSettings() {
             Remove photo
           </Button>
         </Card>
+        {PERSONAL ? <PersonalProfile /> : (
         <Card className="panel profile-form">
           <h2>Personal information</h2>
           <p className="form-sub">Update the identity shown inside your private trading workspace.</p>
@@ -164,6 +166,7 @@ export function ProfileSettings() {
             </div>
           </form>
         </Card>
+        )}
       </div>
     </>
   );
