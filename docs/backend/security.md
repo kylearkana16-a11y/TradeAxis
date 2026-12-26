@@ -550,8 +550,8 @@ expired or foreign tokens are refused, and so is everything while Cloudflare doe
 On the Supabase project it stays off while registration is closed, and registration cannot open there without it. A visitor's browser
 contacts Cloudflare once this is on, which the Privacy Policy must say.
 
-**Hosted settings** are checked at the first request: `https` only, production deployment only (a preview never reaches the project), and no
-`SUPABASE_SERVICE_ROLE_KEY` or `DIRECT_URL` next to the running app. The project's publishable key is in no browser file either; CI checks both.
+**Hosted settings:** a hosted build fails without `https`, or with `SUPABASE_SERVICE_ROLE_KEY` or `DIRECT_URL` set. The running app accepts the project only
+in the production deployment, so a preview never reaches it. The project's publishable key is in no browser file either; CI checks both.
 
 Tested in `tests/unit/browser-security.test.ts`, `turnstile.test.ts`, `import-transfer.test.ts`, `tests/auth/auth.spec.ts` and
 `tests/auth-public/bot-check.spec.ts`. Every browser suite also fails when a page breaks the policy (`tests/e2e/hydrated.ts`).

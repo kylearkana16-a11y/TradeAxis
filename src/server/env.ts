@@ -66,11 +66,8 @@ export function readServerEnv(env: Env = process.env) {
     if (env.VERCEL !== "1" && env.TRADEAXIS_TRUSTED_PROXY !== "1") throw new Error("TRADEAXIS_REGISTRATION=open needs visitors' addresses from a trusted proxy.");
     if (LAUNCH_CONSENTS.some((d) => !CONSENTS[d].approved)) throw new Error("TRADEAXIS_REGISTRATION=open needs approved legal texts (src/lib/consent.ts).");
   }
-  if (!local && env.VERCEL === "1") {
-    // P2K.6: a preview of a branch must not reach real accounts, and nothing that bypasses row level security belongs next to the running app.
-    if (env.VERCEL_ENV !== "production") throw new Error("Only the production deployment may use the Supabase project.");
-    for (const name of ["SUPABASE_SERVICE_ROLE_KEY", "DIRECT_URL"]) if (env[name]) throw new Error(`${name} must not be set in the hosted app.`);
-  }
+  // P2K.6: a preview of a branch must not reach real accounts. `next.config.ts` refuses credentials that do not belong in the hosted app.
+  if (!local && env.VERCEL === "1" && env.VERCEL_ENV !== "production") throw new Error("Only the production deployment may use the Supabase project.");
   const turnstile = turnstileOf(env, local);
   if (registration && !local && !turnstile) throw new Error("TRADEAXIS_REGISTRATION=open needs the bot check (TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY).");
   return {

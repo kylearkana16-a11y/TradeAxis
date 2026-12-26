@@ -5,7 +5,11 @@ const PERSONAL = process.env.NEXT_PUBLIC_APP_MODE === "personal";
 const APP = new URL(process.env.APP_URL || "http://localhost:3000");
 const HTTPS = APP.protocol === "https:";
 // Emailed links, session cookies and HSTS all follow this address, and it is fixed when the app is built.
-if (PERSONAL && process.env.VERCEL === "1" && !HTTPS) throw new Error("A hosted personal build needs APP_URL with the public https address.");
+if (PERSONAL && process.env.VERCEL === "1") {
+  if (!HTTPS) throw new Error("A hosted personal build needs APP_URL with the public https address.");
+  // Both bypass row level security. The running app needs neither, and a build with them never goes live.
+  for (const name of ["SUPABASE_SERVICE_ROLE_KEY", "DIRECT_URL"]) if (process.env[name]) throw new Error(`${name} must not be set at the hosting provider.`);
+}
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,

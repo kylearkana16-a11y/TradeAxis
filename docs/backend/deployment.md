@@ -67,7 +67,7 @@ Every line must be verified before public registration is enabled. State on 2026
 3. Set the production environment variables in Vercel. Only the Supabase URL and publishable key may be public. Database URLs and secret
    keys stay server-only, and `.env.local` never leaves this computer. Exactly these, for the Production environment only: `NEXT_PUBLIC_APP_MODE=personal`,
    `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `APP_URL` (https), `DATABASE_URL`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` and
-   `TRADEAXIS_REGISTRATION`. The app refuses to run with `DIRECT_URL` or `SUPABASE_SERVICE_ROLE_KEY` there, or in a preview deployment.
+   `TRADEAXIS_REGISTRATION`. The build fails with `DIRECT_URL` or `SUPABASE_SERVICE_ROLE_KEY` there, and a preview deployment refuses to run.
 4. Point the Supabase authentication URLs (site URL and redirect allow list) at the production domain instead of `localhost`.
 5. Configure the Vercel deployment: project, production branch and the app mode for a multi-user build. `vercel.json` sets the region next to the
    database (Dublin) and keeps pushes from deploying (`deploymentEnabled: false`), so P2L deploys deliberately. Set Vercel's own firewall and spend limit too.

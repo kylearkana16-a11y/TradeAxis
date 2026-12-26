@@ -139,10 +139,19 @@ describe("session cookies", () => {
 
 describe("hosted settings", () => {
   const hosted = { ...BASE, ...REMOTE, APP_URL: "https://tradeaxis.example", VERCEL: "1", VERCEL_ENV: "production" };
-  test("the production deployment works without any privileged credential, and refuses to run with one", () => {
+  test("a hosted build needs https and refuses privileged credentials without showing them", async () => {
+    const build = async (values: Record<string, string>) => {
+      vi.resetModules();
+      stub({ ...hosted, SUPABASE_SERVICE_ROLE_KEY: "", DIRECT_URL: "", ...values });
+      return (await import("../../next.config")).default;
+    };
+    const headers = (await (await build({})).headers!())[0].headers.map((h) => h.key);
+    expect(headers).toContain("Strict-Transport-Security");
+    await expect(build({ APP_URL: "http://localhost:3000" })).rejects.toThrow(/public https address/);
+    for (const name of ["SUPABASE_SERVICE_ROLE_KEY", "DIRECT_URL"]) await expect(build({ [name]: "pw-1" })).rejects.toThrow(new RegExp(`^(?!.*pw-1)${name} must not be set`));
+  });
+  test("only the production deployment reaches the project", () => {
     expect(readServerEnv(hosted).appUrl).toBe("https://tradeaxis.example");
-    expect(() => readServerEnv({ ...hosted, SUPABASE_SERVICE_ROLE_KEY: "pw-1" })).toThrow(/SUPABASE_SERVICE_ROLE_KEY must not be set/);
-    expect(() => readServerEnv({ ...hosted, DIRECT_URL: "pw-1" })).toThrow(/^(?!.*pw-1).*DIRECT_URL must not be set/);
     for (const kind of ["preview", "development", undefined]) expect(() => readServerEnv({ ...hosted, VERCEL_ENV: kind })).toThrow(/Only the production deployment/);
   });
   test("the bot check needs both keys, never a test key, and stays off on the project while registration is closed", () => {
