@@ -49,6 +49,8 @@ describe("the app role", () => {
       FROM pg_proc p WHERE p.pronamespace IN ('app'::regnamespace, 'app_storage'::regnamespace) ORDER BY 1`);
     expect(rows.filter((r) => r.app).map((r) => r.name)).toEqual([
       "connector_device", "connector_pairing", "current_user_id", "delete_account", "end_sessions",
+      // P2K.7: the newest live picture, on tables the app cannot reach.
+      "live_bump", "live_connections", "live_pause", "live_poll", "live_put", "live_unwatch",
       // P2K.4: shared limits (security definer, on tables the app cannot reach) and quota figures (as the user, under row level security).
       "lock_usage", "refund_rate", "release_slot", "session_ended", "storage_usage", "take_rate", "take_slot", "touch_session", "usage_limits_of",
     ]);

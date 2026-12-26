@@ -5,14 +5,15 @@ import {
 } from "@/lib/connector/protocol";
 import type { LiveOrder, LivePicture } from "@/lib/connector/live";
 import {
-  announce, changeCount, changedSince, dropPicture, forgetDevices, ordersOf, publishPicture, setPicturePaused, trustedDevices, watched, type LiveDevice,
+  changeCount, changedSince, content, dropPicture, ordersOf, publishPicture, trustedDevices, watched, type LiveDevice, type TrustedDevice,
 } from "@/server/live-hub";
+import { announce, forgetDevices, pause, put, PUT_MS } from "@/server/live-shared";
 import { accountSync, OFFLINE_AFTER_MS, type AccountSync, type DeviceState } from "@/lib/connector/state";
 import { isSupportedZone, parseDecimal, reviewDeals, type ExistingRecords, type PositionItem, type TradeDealRow } from "@/lib/mt5-import";
 import { detectAccount } from "@/lib/mt5-report";
 import { Prisma } from "@/generated/prisma/client";
 import { challengeOf, connectCodeHash, desktopClaimHash, newConnectCode, newDeviceToken, newPairingCode, sha256 } from "@/server/connector-auth";
-import { type ConnectorOwner, livePairings, type VerifiedClaims, withConnector } from "@/server/db";
+import { type ConnectorOwner, livePairings, liveStore, type VerifiedClaims, withConnector } from "@/server/db";
 import { effectiveSwitches, expireCaptures, withdrawRevokedDevices } from "./captures";
 import { audit, type Db, EXPIRED, idleTooLong, inWorkspace, inWorkspaceThenRecheck, RecordError } from "./core";
 import { requireSyncConsent } from "./identity";
@@ -553,7 +554,7 @@ const sameDeal = (stored: Prisma.TradeDealGetPayload<object>, d: SyncDeal) =>
  * on the device (so the page can show Sync failed); it stores no broker data.
  */
 export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error: string }): Promise<ConnectorAnswer> {
-  let after = () => {}; // what open pages are told, only once the transaction is committed
+  let after = async () => {}; // what open pages are told, only once the transaction is committed
   const result = await withConnector("device", tokenHash, async (db, owner) => {
     const [device] = await db.$queryRaw<{ id: string }[]>`SELECT id FROM app.connector_devices WHERE id = ${owner.deviceId}::uuid FOR UPDATE`;
     if (!device) return refuse(401, "revoked", "This connector was revoked. Pair it again in TradeAxis.");
@@ -568,6 +569,8 @@ export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error:
     const fail = async (status: 409 | 422, code: string, error: string) => {
       await db.connectorDevice.update({ where: { id: d.id }, data: { lastError: error, lastSeenAt: at } });
       if (d.accountId) await failRun(db, owner, d.accountId, code, at);
+      // Open pages show Sync failed once, not at every retry.
+      if (d.status === "active" && d.lastError !== error) after = () => announce(owner.workspaceId, "records");
       return refuse(status, code, error);
     };
     if ("error" in batch) return fail(422, "invalid", batch.error);
@@ -802,12 +805,15 @@ export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error:
     // P2J-R1 durable cleanup: held screenshot bytes past their deadline are dropped on every accepted message too, not only when the
     // owner opens TradeAxis (two indexed updates; usually nothing matches).
     await expireCaptures(db, owner.workspaceId);
-    after = () => {
+    after = async () => {
       if ("error" in batch) return;
       const picture = pictureOf(accountId, zone, batch, at.getTime(), false, ordersOf(owner.workspaceId, accountId));
-      if (picture) publishPicture(owner.workspaceId, picture, Date.parse(batch.sentAt));
-      else setPicturePaused(owner.workspaceId, accountId, false);
-      if (counts.newDeals > 0) announce(owner.workspaceId, "records");
+      if (picture) {
+        publishPicture(owner.workspaceId, picture, Date.parse(batch.sentAt));
+        await put(tokenHash, null, picture, owner.workspaceId, Date.parse(batch.sentAt));
+      } else await pause(tokenHash, owner.workspaceId, accountId, false);
+      // New deals, and a synchronization that works again after a failure: the page still shows Sync failed.
+      if (counts.newDeals > 0 || d.lastError !== null) await announce(owner.workspaceId, "records");
     };
     return {
       status: 200,
@@ -818,11 +824,11 @@ export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error:
       },
     } as ConnectorAnswer;
   });
-  if (result?.status === 200) after();
+  if (result) await after();
   return result ?? refuse(401, "revoked", "This connector is not paired or was revoked. Pair it again in TradeAxis.");
 }
 
-/* ---------------- P2J-R1-R: live pictures (memory only) ---------------- */
+/* ---------------- P2J-R1-R: live pictures (never history) ---------------- */
 
 /** The live picture of a message, or null when it does not carry the account figures and positions together. */
 function pictureOf(accountId: string, zone: string, batch: SyncBatch, received: number, streaming: boolean, unchanged: LiveOrder[] | null = null): Omit<LivePicture, "changedAt"> | null {
@@ -859,14 +865,15 @@ function pictureOf(accountId: string, zone: string, batch: SyncBatch, received: 
 
 /**
  * A live message comes every second; its device is not looked up every second. A checked device is checked again after `checkMs` (the
- * current message does not wait for it) and never trusted beyond `trustMs`. Whatever ends or changes a connection in this process calls
- * `forgetDevices` after its commit, so a revoked connector's next live message is refused.
+ * current message does not wait for it) and never trusted beyond `trustMs`. Whatever ends or changes a connection calls `forgetDevices`
+ * after its commit: this process checks at the next live message, every other one at its next shared write, at most `PUT_MS` later (P2K.7).
  */
 const LIVE_TRUST = { checkMs: 30_000, trustMs: 60_000 } as const;
 
 async function checkLiveDevice(tokenHash: string): Promise<LiveDevice | ConnectorAnswer> {
   const before = changeCount();
   const found = await withConnector("device", tokenHash, async (db, owner): Promise<LiveDevice | ConnectorAnswer | null> => {
+    const connections = await liveStore.connections(db, owner.workspaceId);
     const d = await db.connectorDevice.findUniqueOrThrow({ where: { id: owner.deviceId } });
     // Revoked between finding its token and reading its row.
     if (d.status === "revoked") return null;
@@ -880,32 +887,31 @@ async function checkLiveDevice(tokenHash: string): Promise<LiveDevice | Connecto
       || account.login.trim() !== d.mt5Login || serverKeyOf(account.server) !== d.mt5ServerKey || account.currency !== d.mt5Currency) {
       return refuse(409, "account", "This connector's account is not ready for live figures.");
     }
-    return { workspaceId: owner.workspaceId, accountId: d.accountId, login: d.mt5Login, serverKey: d.mt5ServerKey, currency: d.mt5Currency, zone };
+    return { connections, workspaceId: owner.workspaceId, accountId: d.accountId, login: d.mt5Login, serverKey: d.mt5ServerKey, currency: d.mt5Currency, zone };
   });
   // A connection of this workspace changed meanwhile: what was read may be from before it.
   if (found && "workspaceId" in found && changedSince(found.workspaceId, before)) return checkLiveDevice(tokenHash);
   const result = found ?? refuse(401, "revoked", "This connector is not paired or was revoked. Pair it again in TradeAxis.");
   if ("body" in result) trustedDevices().delete(tokenHash);
-  else trustedDevices().set(tokenHash, { device: result, at: Date.now(), checking: false });
+  else trustedDevices().set(tokenHash, { device: result, at: Date.now(), checking: false, put: trustedDevices().get(tokenHash)?.put });
   return result;
 }
 
-/** One live message: authorized and identity-checked like a synchronization, shown on open pages, never stored. */
-export async function receiveLive(tokenHash: string, batch: SyncBatch): Promise<ConnectorAnswer> {
-  const received = Date.now();
+async function trustedLive(tokenHash: string, received: number): Promise<LiveDevice | ConnectorAnswer> {
   const entry = trustedDevices().get(tokenHash);
-  let device: LiveDevice;
-  if (entry && received - entry.at < LIVE_TRUST.trustMs) {
-    device = entry.device;
-    if (received - entry.at > LIVE_TRUST.checkMs && !entry.checking) {
-      entry.checking = true;
-      void checkLiveDevice(tokenHash).catch(() => { entry.checking = false; });
-    }
-  } else {
-    const checked = await checkLiveDevice(tokenHash);
-    if ("body" in checked) return checked;
-    device = checked;
+  if (!entry || received - entry.at >= LIVE_TRUST.trustMs) return checkLiveDevice(tokenHash);
+  if (received - entry.at > LIVE_TRUST.checkMs && !entry.checking) {
+    entry.checking = true;
+    void checkLiveDevice(tokenHash).catch(() => { entry.checking = false; });
   }
+  return entry.device;
+}
+
+/** One live message: authorized and identity-checked like a synchronization, shown on open pages, never kept as history. */
+export async function receiveLive(tokenHash: string, batch: SyncBatch, again = false): Promise<ConnectorAnswer> {
+  const received = Date.now();
+  const device = await trustedLive(tokenHash, received);
+  if ("body" in device) return device;
   if (batch.identity.login !== device.login || serverKeyOf(batch.identity.server) !== device.serverKey || batch.identity.currency !== device.currency) {
     return refuse(409, "identity", "MT5 is signed in to another account than the paired one. Nothing was shown.");
   }
@@ -914,7 +920,27 @@ export async function receiveLive(tokenHash: string, batch: SyncBatch): Promise<
   const picture = pictureOf(device.accountId, device.zone, batch, received, true);
   if (!picture) return refuse(422, "invalid", "A live message needs the account figures, positions and orders.");
   const shown = publishPicture(device.workspaceId, picture, sentAt);
-  return { status: 200, body: { ok: true, shown, watched: watched(device.workspaceId) } };
+
+  // P2K.7: the pages open on other server processes. Written when something changed and one of them has such a page, else now and then.
+  const entry: TrustedDevice | undefined = trustedDevices().get(tokenHash);
+  const now = content(picture);
+  const last = entry?.put;
+  if (!last || received - last.at >= PUT_MS || (last.elsewhere && last.content !== now)) {
+    const answer = await put(tokenHash, device.connections, picture, device.workspaceId, sentAt);
+    if (answer.outcome === "recheck" || answer.outcome === "revoked") {
+      trustedDevices().delete(tokenHash);
+      // The full check says why, or finds that this account's connection is still good. Never more than once per message.
+      const checked = await checkLiveDevice(tokenHash);
+      if ("body" in checked || again) {
+        dropPicture(device.workspaceId, device.accountId);
+        return "body" in checked ? checked : refuse(409, "account", "This connector's account is changing. It tries again.");
+      }
+      return receiveLive(tokenHash, { ...batch }, true);
+    }
+    if (entry) entry.put = { at: received, content: now, elsewhere: answer.elsewhere, watched: answer.watched };
+    return { status: 200, body: { ok: true, shown: shown || again, watched: answer.watched || watched(device.workspaceId) } };
+  }
+  return { status: 200, body: { ok: true, shown, watched: watched(device.workspaceId) || last.watched } };
 }
 
 /** The signed-in owner's workspace, for the live stream. */
@@ -1122,7 +1148,7 @@ export async function claimDesktop(request: DesktopClaim): Promise<DesktopClaimR
       await systemAudit(db, owner, "connector.desktop_claimed", "connector_device", d.id, { accountId: account.id, replaced: others.count });
       return { ...base, status: "active", token, account: { id: account.id, label: account.label, environment: account.environment } };
     });
-    if (outcome?.status === "active") forgetDevices(workspaceId); // a claim replaces the account's earlier connector
+    if (outcome?.status === "active") await forgetDevices(workspaceId); // a claim replaces the account's earlier connector
     results.push(outcome ?? { ...base, status: "waiting" });
   }
   return results;
@@ -1257,8 +1283,8 @@ export async function redeemConnectCode(code: string): Promise<Redeemed | null> 
   });
   if (result && owner) {
     const { workspaceId } = owner as ConnectorOwner;
-    forgetDevices(workspaceId); // the accounts' earlier connectors are replaced
-    announce(workspaceId, "records");
+    await forgetDevices(workspaceId); // the accounts' earlier connectors are replaced
+    await announce(workspaceId, "records");
   }
   return result;
 }
@@ -1291,7 +1317,7 @@ export async function revokeSelf(tokenHash: string): Promise<boolean> {
     return true;
   });
   if (done) {
-    forgetDevices(workspaceId);
+    await forgetDevices(workspaceId);
     dropEnded(ended);
   }
   return done === true;

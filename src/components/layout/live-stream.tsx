@@ -1,15 +1,20 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import type { LiveEvent } from "@/lib/connector/live";
+import type { WireEvent } from "@/lib/connector/live-wire";
 import { loadSyncedRecordsAction } from "@/server/actions/live";
 import { age, allStreaming, receive } from "@/state/live-store";
 import { putSaved, putSavedTrades, useWorkspace } from "@/state/workspace-store";
 
-/** Without a stream, saved records are asked for this often; with one, only as a safety net. Never while the tab is hidden. */
+/**
+ * Without a stream, saved records are asked for this often; with one, which announces every change of them, only as a safety net (P2K.7),
+ * unless an account is still loading its history. Never while the tab is hidden.
+ */
 const REFRESH_MS = 15_000;
 const SAFETY_MS = 60_000;
+/** Exponential, and spread out: after a server restart the open pages do not all come back in the same moment. */
 const RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
+const spread = (ms: number) => ms * (0.75 + Math.random() / 2);
 
 /**
  * P2J-R1-R: one live connection per visible tab, for every synchronized account and every page. Live pictures go to the live store. When
@@ -21,7 +26,10 @@ export function LiveStream() {
   const ids = accounts.filter((a) => a.connection?.sync && !["not_connected", "disconnected"].includes(a.connection.sync.state)).map((a) => a.id).sort().join(",");
 
   const shown = useRef("");
+  /** An account that is connecting or loading its history: its progress is saved without an announcement. */
+  const loading = useRef(false);
   useEffect(() => {
+    loading.current = accounts.some((a) => ids.split(",").includes(a.id) && ["connecting", "synchronizing"].includes(a.connection?.sync?.state ?? ""));
     shown.current = JSON.stringify(accounts.filter((a) => ids.split(",").includes(a.id)).map((a) => [a.id, a.balance]));
   }, [accounts, ids]);
 
@@ -29,6 +37,7 @@ export function LiveStream() {
     if (!ids) return;
     const list = ids.split(",");
     let source: EventSource | null = null;
+    let up = false;
     let retry: number | undefined;
     let failures = 0;
     let records: string | null = null;
@@ -71,8 +80,9 @@ export function LiveStream() {
       const stream = (source = new EventSource("/api/live"));
       let first = true;
       stream.onmessage = (message: MessageEvent<string>) => {
-        const versions = receive(JSON.parse(message.data) as LiveEvent);
+        const versions = receive(JSON.parse(message.data) as WireEvent);
         failures = 0;
+        up = true;
         if (!versions) return;
         // The page's own load is the baseline of the first stream; after a gap (hidden tab, restart) the version says what was missed.
         const missed = records === null ? !first : versions.records !== records;
@@ -82,15 +92,19 @@ export function LiveStream() {
       };
       stream.onerror = () => {
         stream.close();
-        if (source === stream) source = null;
+        if (source === stream) {
+          source = null;
+          up = false;
+        }
         window.clearTimeout(retry);
-        if (!ended) retry = window.setTimeout(open, RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)]);
+        if (!ended) retry = window.setTimeout(open, spread(RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)]));
       };
     }
     function shut() {
       window.clearTimeout(retry);
       source?.close();
       source = null;
+      up = false;
     }
     const visibility = () => {
       if (document.visibilityState !== "visible") return shut();
@@ -103,7 +117,7 @@ export function LiveStream() {
     const clock = window.setInterval(() => {
       if (document.visibilityState !== "visible") return;
       age();
-      if (Date.now() - loadedAt >= (source && allStreaming(list) ? SAFETY_MS : REFRESH_MS)) void load(records === null && source !== null);
+      if (Date.now() - loadedAt >= (up && (allStreaming(list) || !loading.current) ? SAFETY_MS : REFRESH_MS)) void load(records === null && source !== null);
     }, 1_000);
     return () => {
       ended = true;

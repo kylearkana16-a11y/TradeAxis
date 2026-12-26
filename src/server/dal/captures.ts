@@ -1,5 +1,5 @@
 import "server-only";
-import { announce, setPicturePaused } from "@/server/live-hub";
+import { announce, pause } from "@/server/live-shared";
 import { createHash, randomBytes } from "node:crypto";
 import { inspectFile } from "@/lib/attachments";
 import {
@@ -189,7 +189,7 @@ export const captureProbe: { beforeHold?: (captureId: string) => Promise<void> }
 
 export async function receiveCapture(tokenHash: string, captureId: string, ticket: string, bytes: Uint8Array): Promise<CaptureAnswer> {
   const ticketHash = sha256(ticket);
-  let after = () => {};
+  let after = async () => {};
   const result = await withConnector("device", tokenHash, async (db, owner) => {
     const row = await db.tradeCapture.findFirst({ where: { id: captureId, workspaceId: owner.workspaceId } });
     // Another device's or account's capture is indistinguishable from none.
@@ -221,16 +221,16 @@ export async function receiveCapture(tokenHash: string, captureId: string, ticke
       WHERE id = ${row.id}::uuid AND status = 'authorized' AND upload_token_sha256 = ${ticketHash} AND upload_expires_at >= now()`;
     if (!held) return refuse(409, "used", "This upload ticket was already used. Nothing was changed.");
     await systemAudit(db, owner, "capture.received", row.id, { side: row.side, byteSize: bytes.length, sha256: row.sha256 });
-    after = () => announce(owner.workspaceId, "captures"); // an open Account Details page then publishes it in the owner's session
+    after = async () => announce(owner.workspaceId, "captures"); // an open Account Details page then publishes it in the owner's session
     return { status: 200, body: { ok: true, status: "received" } } as CaptureAnswer;
   });
-  after();
+  await after();
   return result ?? refuse(401, "revoked", "This connector is not authorized or was revoked. Authorize it again in TradeAxis.");
 }
 
 /** Pause/resume and the screenshot component's status, as the owner set them in TradeAxis Connector. */
 export async function reportState(tokenHash: string, report: StateReport): Promise<CaptureAnswer> {
-  let after = () => {};
+  let after = async () => {};
   const result = await withConnector("device", tokenHash, async (db, owner) => {
     const [device] = await db.$queryRaw<{ id: string }[]>`SELECT id FROM app.connector_devices WHERE id = ${owner.deviceId}::uuid FOR UPDATE`;
     if (!device) return refuse(401, "revoked", "This connector was revoked. Authorize it again in TradeAxis.");
@@ -256,13 +256,13 @@ export async function reportState(tokenHash: string, report: StateReport): Promi
     const connection = await db.accountConnection.findUnique({ where: { workspaceId_accountId: { workspaceId: owner.workspaceId, accountId: d.accountId } } });
     const capture = await effectiveSwitches(db, owner.workspaceId, d.accountId, connection);
     const accountId = d.accountId;
-    if (report.paused !== null) after = () => {
-      setPicturePaused(owner.workspaceId, accountId, report.paused === true);
-      if (report.paused !== (d.pausedAt !== null)) announce(owner.workspaceId, "records");
+    if (report.paused !== null) after = async () => {
+      await pause(tokenHash, owner.workspaceId, accountId, report.paused === true);
+      if (report.paused !== (d.pausedAt !== null)) await announce(owner.workspaceId, "records");
     };
     return { status: 200, body: { ok: true, paused: report.paused ?? d.pausedAt !== null, capture } } as CaptureAnswer;
   });
-  if (result?.status === 200) after();
+  if (result?.status === 200) await after();
   return result ?? refuse(401, "revoked", "This connector is not authorized or was revoked. Authorize it again in TradeAxis.");
 }
 

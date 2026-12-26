@@ -292,6 +292,9 @@ docs/backend/mt5-connector-guide.md). Contract: docs/backend/mt5-integration.md 
    opacity, transform and colours only, everything off under reduced motion, never delay or fake a result. Trading direction is always
    `SideBadge` (BUY green, SELL red, word and arrow, independent of P&L). Live figures come from `state/live-store.ts` alone: no second
    poll. Overview's Live MT5 Data stays directly below the Trading Calendar and never adds Real and Demo.
+12. Live figures on several servers (P2K.7; `docs/backend/mt5-integration.md`): one overwritten, unlogged row per account, reached only through
+   `app.live_*` and `src/server/live-shared.ts`. Never store a price movement as history, never keep live state in one process only, and never
+   give the browser a Supabase key or channel for it.
 
 ## Personal Authentication Rules
 
@@ -360,6 +363,11 @@ Full plan: `docs/backend/deployment.md`.
    repository secrets. CI uses only the disposable database on the runner. Never expose production credentials to a pull request workflow.
    Secret scanning and push protection are on. Dependabot alerts and security updates are on (2026-12-24).
 4. Phase 3 remains on hold. Local-first MT5 synchronization remains approved.
+
+## Future Brand (owner decision, 2026-12-26)
+
+TraderBuddies is the approved future brand, gotraderbuddies.com the proposed domain. Do not rename anything until the owner approves a
+rebranding phase (`docs/ROADMAP.md`, "Future brand").
 5. This change authorizes no production deployment, database change, migration, registration change, paid service or new phase.
 
 ## Git and Release Rules

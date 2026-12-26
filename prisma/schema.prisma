@@ -82,6 +82,8 @@ model Workspace {
   accountSymbols     AccountSymbol[]
   tradeCaptures      TradeCapture[]
   usageLimit         UsageLimit?
+  liveRoom           LiveRoom?
+  liveWatchers       LiveWatcher[]
 
   @@index([ownerId])
   @@map("workspaces")
@@ -149,6 +151,7 @@ model Account {
   tradingEvents  TradingEvent[]
   symbols        AccountSymbol[]
   captures       TradeCapture[]
+  livePicture    LivePicture?
 
   @@unique([workspaceId, id])
   @@unique([workspaceId, serverKey, login])
@@ -930,6 +933,47 @@ model UsageSlot {
   @@id([key, slot])
   @@index([expiresAt])
   @@map("usage_slots")
+  @@schema("app")
+}
+
+/// P2K.7 newest live picture per account (unlogged, overwritten, never history). No grant: reached only through the app.live_* functions.
+model LivePicture {
+  accountId   String   @id @map("account_id") @db.Uuid
+  workspaceId String   @map("workspace_id") @db.Uuid
+  picture     Json?
+  digits      Json     @default("{}")
+  sentAt      DateTime @map("sent_at") @db.Timestamptz(6)
+  receivedAt  DateTime @map("received_at") @db.Timestamptz(6)
+  version     BigInt
+  account     Account  @relation(fields: [workspaceId, accountId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([workspaceId, accountId])
+  @@map("live_pictures")
+  @@schema("app")
+}
+
+/// P2K.7 change counters of a workspace (unlogged). No grant: reached only through the app.live_* functions.
+model LiveRoom {
+  workspaceId String    @id @map("workspace_id") @db.Uuid
+  records     BigInt    @default(0)
+  captures    BigInt    @default(0)
+  connections BigInt    @default(0)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@map("live_rooms")
+  @@schema("app")
+}
+
+/// P2K.7 server processes with an open page of a workspace (unlogged). No grant: reached only through the app.live_* functions.
+model LiveWatcher {
+  workspaceId String    @map("workspace_id") @db.Uuid
+  instance    String    @db.Uuid
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(6)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([workspaceId, instance])
+  @@index([expiresAt])
+  @@map("live_watchers")
   @@schema("app")
 }
 

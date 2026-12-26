@@ -262,8 +262,39 @@ positions, a local database behind a 234 ms round trip and a signed-in browser, 
 The simulation also changes a stop level about every 10 s, which is saved at once; an account whose prices only move saves about twice a minute.
 
 **Limits.** A closed trade still needs about 14 s to appear in Journal, nearly all of it database distance (about 30 round trips for the save, then
-the reload). Live pictures live in one server process: public hosting with several processes needs a shared transport (P2K); until then such
-pages fall back to the 15 s refresh.
+the reload). Live pictures lived in one server process; P2K.7 below shares them.
+
+### P2K.7: live figures on several server processes (2026-12-26)
+
+Built; the migration awaits owner approval. The three mechanisms of P2J-R1-R stay. Only the place of the live picture changes: beside the memory
+of one process there is one row per account in PostgreSQL (`app.live_pictures`), which every process can read.
+
+1. A connector message reaches any server process. That process checks the device and shows the picture to its own pages at once.
+2. It writes the picture to the shared row when something changed and another process has a page of that workspace open; otherwise every 4.5 s.
+3. A process with open pages asks once for all of them: every second while another process feeds one of them, otherwise every 5 s. Without pages it does not ask.
+4. The page gets the change over the existing private stream (`GET /api/live`): only the prices and figures that moved, or the whole picture when
+   positions or orders changed (`src/lib/connector/live-wire.ts`).
+
+- **Never history.** The row is overwritten and unlogged. `/sync` alone saves snapshots, deals and trades, unchanged.
+- **Order.** Each picture has the connector's own time. An older or repeated one is ignored in memory and in the database. If a computer's clock was set back, its
+  messages are accepted again after 60 s of silence.
+- **Accounts** are independent: own row, order, pause, resume and disconnect.
+- **States.** Connected, Synchronizing, Paused, Stale, Offline and Sync failed come from the same rules on every process, with the time of the last message.
+- **Failures.** If the database does not answer, a process continues with what it receives itself and asks again after a growing, slightly random
+  pause of up to about 30 s. Pages and connectors reconnect the same way. After a restart the pictures come back from the shared row.
+- **Safety refresh.** With a stream, saved records are read again every 60 s at most without an announcement; without one every 15 s, as before.
+
+**Why not Supabase Realtime.** It was evaluated first, from Supabase's documentation of 2026-12-26; it was not load-tested.
+
+| Requirement | Supabase Realtime | Shared row and our own stream |
+|---|---|---|
+| No price movement stored | A message sent from the database is kept in `realtime.messages` for 3 days | One overwritten row |
+| Revoked access ends quickly | Access is decided when the page joins and kept until the token is renewed | Checked again at every question, at most 5 s apart |
+| No key or token in browser code | The page needs the project key and the session token | Same-origin session cookie, unreadable to scripts |
+| Connector without privileged key | It has no Supabase session; only a database insert or the service role could send | Existing device token |
+| Cost | $2.50 per million messages, sender and receivers counted; connection limits per plan | No extra service |
+
+It can be reconsidered if polling the database becomes the limit; only `src/server/live-shared.ts` would change.
 
 ### P2J-R1: automatic screenshots, Paused, broker precision (2026-12-25)
 

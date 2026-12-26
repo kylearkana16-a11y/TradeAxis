@@ -108,3 +108,43 @@ export const rateStore = {
     await client().$queryRaw`SELECT 1 FROM (SELECT app.release_slot(${key}, ${token}::uuid)) AS r`;
   },
 };
+
+/**
+ * P2K.7 live pictures shared by all server processes (src/server/live-shared.ts). Each call is one short statement of its own. The app role
+ * cannot read or change the tables: the functions find the account from the device token, and check ownership and the session of every
+ * page at every poll. Counters are bigints and travel as text.
+ */
+export const liveStore = {
+  async put(tokenHash: string, expected: string | null, server: string, message: object, sentAt: Date) {
+    const [row] = await client().$queryRaw<{ outcome: "stored" | "older" | "recheck" | "revoked"; saved: string | null; known_digits: Record<string, number> | null; watched: boolean; elsewhere: boolean }[]>`
+      SELECT outcome, saved::text, known_digits, watched, elsewhere
+      FROM app.live_put(${tokenHash}, ${expected}::text::bigint, ${server}::uuid, ${JSON.stringify(message)}::text::jsonb, ${sentAt.toISOString()}::text::timestamptz)`;
+    return row;
+  },
+  async pause(tokenHash: string, paused: boolean) {
+    await client().$queryRaw`SELECT 1 FROM (SELECT app.live_pause(${tokenHash}, ${paused})) AS r`;
+  },
+  async bump(workspaceId: string, what: "records" | "captures" | "connections") {
+    const [row] = await client().$queryRaw<{ n: string }[]>`SELECT app.live_bump(${workspaceId}::uuid, ${what})::text AS n`;
+    return row.n;
+  },
+  /** Read inside the transaction that checks a device, before its rows. */
+  async connections(db: Prisma.TransactionClient, workspaceId: string) {
+    const [row] = await db.$queryRaw<{ n: string }[]>`SELECT app.live_connections(${workspaceId}::uuid)::text AS n`;
+    return row.n;
+  },
+  async poll(server: string, pages: readonly { workspaceId: string; sub: string; sessionId?: string }[], known: Record<string, string>) {
+    const [row] = await client().$queryRaw<{ answer: LiveAnswer }[]>`
+      SELECT app.live_poll(${server}::uuid, ${pages.map((p) => p.workspaceId)}::text[]::uuid[], ${pages.map((p) => p.sub)}::text[]::uuid[],
+        ${pages.map((p) => p.sessionId ?? null)}::text[]::uuid[], ${JSON.stringify(known)}::text::jsonb) AS answer`;
+    return row.answer;
+  },
+  async unwatch(server: string, workspaceId: string) {
+    await client().$queryRaw`SELECT 1 FROM (SELECT app.live_unwatch(${server}::uuid, ${workspaceId}::uuid)) AS r`;
+  },
+};
+export interface LiveAnswer {
+  /** Pages (counted from 1) whose session ended or that never owned the workspace. */
+  ended: number[];
+  rooms: Record<string, { records: number; captures: number; connections: number; pictures: { a: string; v: number; s: number; age: number; d: Record<string, number>; p: object | null }[] }>;
+}

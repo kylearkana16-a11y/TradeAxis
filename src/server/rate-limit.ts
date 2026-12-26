@@ -198,24 +198,28 @@ export async function noteDenied(client: string): Promise<Verdict> {
 }
 
 /**
- * Runs `work` in one of `places` that all processes share, or returns null when they are taken. A process that stops in the middle
- * loses its place after `seconds`. Without the store only the caller's own per-process limit applies.
+ * Takes one of `places` that all processes share, or returns null when they are taken. A process that stops in the middle loses its place
+ * after `seconds`. Without the store only the caller's own per-process limit applies.
  */
-export async function withSlot<T>(kind: "upload" | "import", subject: string, places: number, seconds: number, work: () => Promise<T>): Promise<{ done: T } | null> {
-  let held: { key: string; token: string } | null = null;
-  if (state().downUntil <= Date.now()) {
-    try {
-      const key = rateKey(kind, subject);
-      const token = await withTimeout(rateStore.takeSlot(key, places, seconds));
-      if (!token) return null;
-      held = { key, token };
-    } catch (error) {
-      failed(error);
-    }
+export async function takePlace(kind: "upload" | "import" | "stream", subject: string, places: number, seconds: number): Promise<(() => Promise<void>) | null> {
+  if (state().downUntil > Date.now()) return async () => {};
+  try {
+    const key = rateKey(kind, subject);
+    const token = await withTimeout(rateStore.takeSlot(key, places, seconds));
+    return token ? () => withTimeout(rateStore.releaseSlot(key, token)).catch(failed) : null;
+  } catch (error) {
+    failed(error);
+    return async () => {};
   }
+}
+
+/** Runs `work` in one of the places, or returns null when they are taken. */
+export async function withSlot<T>(kind: "upload" | "import", subject: string, places: number, seconds: number, work: () => Promise<T>): Promise<{ done: T } | null> {
+  const release = await takePlace(kind, subject, places, seconds);
+  if (!release) return null;
   try {
     return { done: await work() };
   } finally {
-    if (held) await withTimeout(rateStore.releaseSlot(held.key, held.token)).catch(failed);
+    await release();
   }
 }

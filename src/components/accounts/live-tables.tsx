@@ -60,10 +60,22 @@ export function useLiveView(account: Account): LiveView {
   useEffect(() => {
     // The first answer is shown even when a newer request already runs (the stream opening starts one); an older answer never replaces a newer.
     const id = account.id;
-    const run = ++runs.current;
-    void liveAccountAction(id).then((result) => {
-      setSaved((now) => (now && now.run > run ? now : { id, run, data: result.ok ? result.data : null, error: result.ok ? "" : result.error }));
-    });
+    let timer: number | undefined;
+    let ended = false;
+    function load(failures: number) {
+      const run = ++runs.current;
+      liveAccountAction(id).then((result) => {
+        setSaved((now) => (now && now.run > run ? now : { id, run, data: result.ok ? result.data : null, error: result.ok ? "" : result.error }));
+      }, () => {
+        // The server did not answer at all (restart, network). What is shown stays, and the question is asked again, less and less often.
+        if (!ended) timer = window.setTimeout(() => load(failures + 1), Math.min(30_000, 1_000 * 2 ** failures) * (0.75 + Math.random() / 2));
+      });
+    }
+    load(0);
+    return () => {
+      ended = true;
+      window.clearTimeout(timer);
+    };
   }, [account.id, synced, captures]);
   const own = saved?.id === account.id ? saved : null;
   return { sync, live: own?.data ? withPicture(own.data, picture) : null, picture, error: own?.error ?? "" };

@@ -171,7 +171,9 @@ test("consents and sessions of another user are never visible", async () => {
 describe("export", () => {
   test("covers every table of a workspace", async () => {
     const { rows } = await admin.query("SELECT table_name AS t FROM information_schema.columns WHERE table_schema = 'app' AND column_name = 'workspace_id' ORDER BY 1");
-    expect(Object.keys(identity.EXPORT_TABLES).sort()).toEqual(rows.map((r) => r.t).filter((t) => t !== "usage_limits"));
+    // Not records of the user: limits, and the passing live figures (P2K.7), whose saved copy is exported with the account.
+    const left = ["usage_limits", "live_pictures", "live_rooms", "live_watchers"];
+    expect(Object.keys(identity.EXPORT_TABLES).sort()).toEqual(rows.map((r) => r.t).filter((t) => !left.includes(t)));
   });
 
   test("holds the user's own records exactly, no secret and nobody else's", async () => {

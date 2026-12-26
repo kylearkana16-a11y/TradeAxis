@@ -1,3 +1,4 @@
+import { type ChildProcess, spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
@@ -381,6 +382,74 @@ test("P2J-R2: Overview shows compact live data under the calendar: scope, pages 
   await live.getByRole("button", { name: /^Show details of/ }).first().click();
   await expect(live.locator(".row-details")).toContainText("Stop loss");
   await page.setViewportSize({ width: 1440, height: 900 });
+});
+
+/*
+ * P2K.7: a second, separate server process of the same build. The connector talks to the first (port 3000) and the browser to the second,
+ * which share only the database. The session cookie belongs to localhost, whatever the port.
+ */
+const OTHER = "http://localhost:3001";
+async function startOther(): Promise<ChildProcess> {
+  const child = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", "3001"], { env: { ...process.env, APP_URL: OTHER }, stdio: "ignore" });
+  await expect.poll(() => fetch(`${OTHER}/login`).then((r) => r.status, () => 0), { timeout: 60_000 }).toBe(200);
+  return child;
+}
+async function stopOther(child: ChildProcess) {
+  const ended = new Promise((done) => child.once("exit", done));
+  child.kill("SIGKILL");
+  await ended;
+}
+
+test("P2K.7: a page on another server process follows both accounts and survives that server's restart", async () => {
+  const live = page.getByTestId("live-overview");
+  const total = live.getByTestId("positions-total");
+  const show = async (n: number, value: string) => {
+    const positions = Array.from({ length: n }, (_, i) => position(i, { profit: value }));
+    expect((await send("live", REAL.login, batch(realIdentity, positions, { history: undefined, seq: 1 }))).status()).toBe(200);
+  };
+  let other = await startOther();
+  try {
+    await open(page, `${OTHER}/`);
+    await show(4, "2.50");
+    await expect(total).toHaveText("+$10.00", { timeout: 10_000 });
+    await expect(live.getByTestId("live-overview-state")).toHaveText("Live");
+    // The connector's own process learns of a page elsewhere at its next shared write, a few seconds at most; a connector keeps sending.
+    await expect(async () => {
+      await show(4, "2.75");
+      await expect(total).toHaveText("+$11.00", { timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
+    // From now on every message is there at the next question, about a second later.
+    for (const [value, sum] of [["3.00", "+$12.00"], ["1.25", "+$5.00"], ["4.75", "+$19.00"]]) {
+      await show(4, value);
+      await expect(total).toHaveText(sum, { timeout: 3_000 });
+    }
+    // The demo account goes on by itself.
+    await page.getByLabel("Overview environment").selectOption("demo");
+    expect((await send("live", LOGIN, batch(identity, [position(0, { profit: "7.00" })], { history: undefined, seq: 1 }))).status()).toBe(200);
+    await expect(total).toHaveText("+$7.00", { timeout: 10_000 });
+    await page.getByLabel("Overview environment").selectOption("real");
+
+    // Its server stops and starts again: the page comes back by itself, with the newest figures and nothing doubled.
+    await stopOther(other);
+    await show(5, "1.00");
+    other = await startOther();
+    await show(5, "2.00");
+    await expect(total).toHaveText("+$10.00", { timeout: 45_000 });
+    await expect(live.locator("tbody tr")).toHaveCount(5);
+    await live.screenshot({ path: `${R2}/7-other-process.png` });
+
+    // A hidden tab keeps no stream open, on any process.
+    const watching = () => count("SELECT count(*) AS n FROM app.live_watchers WHERE expires_at > now()");
+    await expect.poll(watching).toBeGreaterThan(0);
+    await page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect.poll(watching, { timeout: 35_000 }).toBe(0);
+    expect(await count("SELECT count(*) AS n FROM app.live_pictures")).toBe(2); // one row per account, however many messages
+  } finally {
+    await stopOther(other);
+  }
 });
 
 test("P2J-R2: automatic screenshots are off by default and need consent; the free trial restriction stays", async () => {

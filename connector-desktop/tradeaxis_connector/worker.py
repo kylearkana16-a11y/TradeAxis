@@ -436,7 +436,7 @@ class TerminalWorker:
         # Refused or unreachable: synchronization goes on at its own cadence, and only it decides about the connection and its status.
         run.live_ok, run.live_fp = False, ""
         run.live_failures = min(run.live_failures + 1, 5)
-        run.live_next = now + (600 if answer.status in (404, 405) else 2 ** run.live_failures)
+        run.live_next = now + (600 if answer.status in (404, 405) else 2 ** run.live_failures * random.uniform(0.75, 1.25))  # not all connectors in step
 
     def serve(self, run: AccountRun, info: Any, now: float) -> None:
         state = run.state

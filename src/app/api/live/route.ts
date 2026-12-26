@@ -1,14 +1,17 @@
 import type { NextRequest } from "next/server";
 import type { LiveEvent } from "@/lib/connector/live";
+import { compactor } from "@/lib/connector/live-wire";
 import { PERSONAL } from "@/lib/mode";
 import { workspaceIdOf } from "@/server/dal/connector";
-import { follow } from "@/server/live-hub";
-import { takeRate } from "@/server/rate-limit";
+import { follow, MAX_STREAMS } from "@/server/live-hub";
+import { openPage } from "@/server/live-shared";
+import { takePlace, takeRate } from "@/server/rate-limit";
 import { currentViewer } from "@/server/session";
 
 /**
  * P2J-R1-R: pushes the signed-in owner's live pictures to an open page (server-sent events, one direction, same origin). Nothing is read
- * from the database after the start. The stream ends after about five minutes so that the page reconnects through a fresh session check.
+ * per page after the start: one short question a second at most covers every page of this process (P2K.7, `live-shared.ts`), and it ends the
+ * stream of a session that is over. The stream ends after about five minutes so that the page reconnects through a fresh session check.
  */
 export const dynamic = "force-dynamic";
 /** The host ends a function after `maxDuration` seconds; the stream closes itself before that. */
@@ -30,7 +33,24 @@ export async function GET(request: NextRequest) {
   } catch {
     return refused(503);
   }
+  const release = await takePlace("stream", workspaceId, MAX_STREAMS, maxDuration);
+  if (!release) return refused(429, 30);
   let close = () => {};
+  // Waits for the first shared pictures, so the page starts with the newest figures of every process.
+  let over = false;
+  const leave = await openPage(workspaceId, viewer, () => {
+    over = true;
+    close();
+  });
+  const gone = () => {
+    leave();
+    void release();
+  };
+  if (over || request.signal.aborted) {
+    gone();
+    return refused(over ? 401 : 503);
+  }
+  const compact = compactor();
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -39,7 +59,7 @@ export async function GET(request: NextRequest) {
         if ((controller.desiredSize ?? 0) < -1_000) return close();
         controller.enqueue(encoder.encode(text));
       };
-      const send = (event: LiveEvent) => write(`data: ${JSON.stringify(event)}\n\n`);
+      const send = (event: LiveEvent) => write(`data: ${JSON.stringify(compact(event))}\n\n`);
       const followed = follow(workspaceId, send);
       const ping = setInterval(() => write(": ping\n\n"), PING_MS);
       const end = setTimeout(() => close(), LIFETIME_MS);
@@ -50,6 +70,7 @@ export async function GET(request: NextRequest) {
         clearInterval(ping);
         clearTimeout(end);
         followed?.stop();
+        gone();
         request.signal.removeEventListener("abort", close);
         try {
           controller.close();

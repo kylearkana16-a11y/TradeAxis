@@ -417,6 +417,7 @@ In force since 2026-12-26 (owner-approved migration).
 | Exchange-rate requests | user | 20 in 10 minutes |
 | Full page loads / synchronized records / one account's live view | user | 180 / 120 / 600 a minute |
 | Opening the live stream | user | 60 a minute |
+| Live streams open at a time (P2K.7) | workspace | 20 |
 
 - **Change a limit** without a new build: `TRADEAXIS_RATE_LIMITS`, for example `{"reserve": 100}`. An invalid value is ignored.
 - **Answers:** route handlers send 429 with `Retry-After`. Server Actions cannot set a status; they answer `code: "limited"` with `retryAfter`.
@@ -513,6 +514,24 @@ deletion. Settings says it is not available.
 - The first password also sends the "password changed" message, which uses up one of the hourly messages.
 - Signing out everywhere is up to the user. After 30 days without a visit the browser drops its session (P2K.6). An idle limit on the server
   itself is a paid Supabase option and is not used.
+
+## Shared live figures (P2K.7)
+
+Built 2026-12-26; in force once its migration is applied (owner approval required).
+
+- **Private stream only.** `GET /api/live` needs the signed-in session and uses its own workspace; there is no channel name to guess or join. No key,
+  token or broker password reaches the browser.
+- **Every write proves the device again.** `app.live_put` takes the token's hash, finds the device itself and compares workspace, account and connection. A
+  revoked or unknown token writes nothing.
+- **Every question proves the reader again.** `app.live_poll` returns a workspace only for its owner and names ended sessions, whose streams close within 5 s.
+- **Revocation** (disconnect, archive, delete, account deletion) blanks the shared picture in the same transaction through a trigger and tells every process.
+- **Replay and order.** A picture older than the stored one, or the same one again, is ignored.
+- **No direct access.** The three tables have row level security without a policy, and no role has a grant. The functions are `SECURITY DEFINER` with a fixed
+  `search_path`, executable by `tradeaxis_app` only.
+- **Bounded.** 20 open streams per workspace over all processes, 2,000 per process, one question at a time per process, sizes checked before storing.
+- **Read-only.** Nothing travels from TradeAxis to MT5 except the existing pause, resume and synchronize requests. No order can be sent.
+
+Tested in `tests/db/live-shared.test.ts`, `tests/unit/live-wire.test.ts` and, with two server processes, `tests/auth/workspace-zzzzzzzz-desktop-connector.spec.ts`.
 
 ## Browser and hosting protection (P2K.6)
 
