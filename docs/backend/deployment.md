@@ -36,7 +36,7 @@ TradeAxis launches as a **public multi-user application on Vercel**.
 | Abuse protection | Registration abuse protection: rate limits per IP and per address on sign-up, sign-in, resend and recovery, a bot check, no enumeration of addresses. Use only free options unless the owner approves a purchase |
 | Multi-user isolation | A/B tests across every module (accounts, prop firms, connections, ledger, settlements, trades, journal, strategies, analytics, reports, currency, files, imports, sync) at the database and server layers, plus a browser test with two users |
 | Grant review | Done in P2K.3 (every table, `security.md` "Database permissions"; migration applied 2026-12-26) |
-| Private files: mandatory public-launch items (owner, P2H-R.1, 2026-12-24) | All eight are required before public access and none is built yet: (1) per-user storage quotas; (2) file upload rate limiting; (3) public-user abuse prevention for uploads; (4) a scheduled cleanup worker; (5) malware scanning and a file-serving security review; (6) Storage consumption monitoring; (7) workspace isolation regression for files; (8) production hosting request-size verification |
+| Private files: mandatory public-launch items (owner, P2H-R.1, 2026-12-24) | All eight are required before public access: (1) per-user storage quotas (built in P2K.4, migration awaits approval); (2) file upload rate limiting (same); (3) public-user abuse prevention for uploads (same); (4) a scheduled cleanup worker; (5) malware scanning and a file-serving security review; (6) Storage consumption monitoring; (7) workspace isolation regression for files; (8) production hosting request-size verification |
 | Private files (P2H, P2H-R) details | Per-user storage quotas decided (Supabase Free: 1 GB of Storage per project, shared by every user; 50 MB per file globally, the app caps at 3 MB); malware scanning reviewed (none today; files are never executed or rendered by the server); upload abuse protection (rate limit per user and IP on `/api/files/{id}` and on reservations; uploads pass through the app server, so each one costs a function invocation and up to 3 MB of request body, under Vercel's 4.5 MB limit); a scheduled cleanup worker for workspaces whose owner never returns (P2H-R cleanup runs only on use today); the two-user Storage policy tests (`tests/auth/storage-policies.spec.ts`) pass against the public configuration; the file backup routine (`operations.md`, "Private files") has a schedule |
 | Security and regression | Automated security tests (secrets in the bundle, headers, auth bypass, RLS catalog) and the full unit, database and browser suites pass in CI |
 
@@ -65,6 +65,11 @@ TradeAxis launches as a **public multi-user application on Vercel**.
 
 - **Vercel plan:** Vercel's Hobby plan is for personal, non-commercial use. A public multi-user app may need Pro. Check the terms that
   apply when P2L starts.
+- **Report size on Vercel:** Vercel refuses request bodies above 4.5 MB with 413 (https://vercel.com/docs/functions/limitations, read 2026-12-26). A
+  report travels as base64, so the 10 MB report limit works only up to about 3.3 MB there. Options: send the report as plain bytes and
+  lower the limit to 4 MB, or upload it in parts. Decide before P2L.
+- **Request volume:** a connected account sends up to 80 requests a minute (`implementation-plan.md`, "P2K.4"). Compare with the plan's included calls.
+- **File storage:** Supabase Free includes 1 GB of files and 5 GB of downloads a month (https://supabase.com/pricing, read 2026-12-26): about 10 workspaces at 100 MB each.
 - **Email capacity:** a free Gmail account has a daily sending cap, and the project is currently limited to 10 messages an hour. Public
   registration may need a higher limit or a transactional email provider, which may be paid.
 - **Supabase plan:** the free plan pauses projects that sit inactive and has no daily backups (`operations.md`). Real public users may need

@@ -64,7 +64,8 @@ async function party(email: string): Promise<Party> {
 }
 
 /** A reservation as the app's server writes it: a pending row at a random key that has nothing to do with the file's id. */
-async function reserve(p: Party, purpose = "journal", mime = "image/png", size = 1000) {
+// P2K.4: as in the app, the reservation covers the file that follows (png() gives up to about 1 KB); the database refuses a larger one.
+async function reserve(p: Party, purpose = "journal", mime = "image/png", size = 2000) {
   const id = randomUUID();
   const key = `${p.workspace}/${purpose}/${randomUUID()}`;
   await sql(

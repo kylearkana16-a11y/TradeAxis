@@ -391,6 +391,48 @@ Rules for new code:
 
 Tested in `tests/unit/resource-limits.test.ts`, `tests/db/abuse.test.ts` and `connector-desktop/tests/test_api.py`.
 
+## Usage controls (P2K.4)
+
+Built; its migration awaits owner approval.
+
+**Limits** (`RULES` in `src/server/rate-limit.ts`), counted by all server processes together in `app.take_rate`, one atomic statement:
+
+| What | Counted per | Limit |
+|---|---|---|
+| Failed sign-in | address and email / address / email | 10 and 60 in 10 minutes / 100 an hour |
+| Emailed code, wrong attempts | address and email / address / email | 10 and 60 in 10 minutes / 30 an hour |
+| Emailed code or recovery message | address / email | 20 / 10 an hour |
+| Emailed link | address | 30 in 10 minutes |
+| Password change | user | 10 in 10 minutes |
+| Registration (no endpoint exists yet) | address / email | 5 / 3 an hour |
+| Connection code, pairing | address | 10 in 10 minutes |
+| Desktop approval polling | address | 300 in 10 minutes |
+| Refused connector tokens | address | 30 in 10 minutes |
+| Connector: saved messages / live / screenshots | device | 120 / 600 / 60 a minute |
+| Create codes, approve or synchronize | user | 30 in 10 minutes |
+| File reservations / uploads / view addresses | user | 240 / 240 / 1,000 in 10 minutes |
+| Report import steps | user | 120 in 10 minutes |
+| Exchange-rate requests | user | 20 in 10 minutes |
+| Full page loads / synchronized records / one account's live view | user | 180 / 120 / 600 a minute |
+| Opening the live stream | user | 60 a minute |
+
+- **Change a limit** without a new build: `TRADEAXIS_RATE_LIMITS`, for example `{"reserve": 100}`. An invalid value is ignored.
+- **Answers:** route handlers send 429 with `Retry-After`. Server Actions cannot set a status; they answer `code: "limited"` with `retryAfter`.
+- **No blocking of others:** accepted connectors count per device, never per address. Everything after sign-in counts per user.
+- **Privacy:** keys are keyed hashes. No address, email or token is stored.
+- **Database not answering:** the same limits hold per process, so nobody is locked out.
+
+**Quotas** are decided in the database, under one lock per workspace, so simultaneous requests cannot pass together:
+
+- **Storage:** stored files, unfinished uploads and screenshots waiting to be saved all count. Space is freed only after the object is
+  confirmed gone. A file larger than its reservation is refused, as is a 21st unfinished upload.
+- **Connected accounts:** checked when a connector becomes active or changes account, never during synchronization. Pause and reconnect keep the place.
+- **Nothing existing is removed.** A workspace over a limit keeps everything; only new files or connections are refused.
+- **At a time:** 1 import and 2 uploads per user; a place expires if the server stops.
+- The app role can read `app.usage_limits` and cannot change it. It cannot read the counters at all.
+
+Tested in `tests/db/usage.test.ts` and `tests/unit/usage.test.ts`.
+
 ## Automatic screenshots (P2J-R1)
 
 Design: `automatic-screenshots.md`. No Storage policy, bucket or grant changes; the connector never receives Storage authorization or a
