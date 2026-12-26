@@ -12,6 +12,7 @@ Copy `.env.example` to `.env.local` (ignored by Git) and fill in the values from
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Browser and server | Public |
 | `NEXT_PUBLIC_APP_MODE`, `TRADEAXIS_OWNER_ID`, `APP_URL` | The running app | See `.env.example` |
 | `TRADEAXIS_TRUSTED_PROXY` | The running app | Optional. `1` only behind a proxy that writes `X-Forwarded-For` itself. Not needed on localhost or Vercel |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | The running app | Bot check (`security.md`). Empty until the owner approves it |
 | `DATABASE_URL` | The running app (`src/server/env.ts` validates it) | `tradeaxis_app`, transaction pooler, port 6543 |
 | `DIRECT_URL` | Prisma CLI only | `postgres`, session pooler, port 5432. A network without IPv6 cannot use the direct address |
 | `TEST_DATABASE_URL` | Database tests only | A local server |
@@ -31,6 +32,18 @@ and the host name. `DIRECT_URL` for the Prisma CLI only encrypts (`sslmode=requi
 3. `npm run build && npm run start`, open http://localhost:3000, choose "Forgot password?" and follow the emailed link in the same browser profile.
    Ask once, on this computer, and open the newest email. If none arrives, read the server's output for `auth:` lines and wait an hour.
 4. The browser suite needs the demo: `NEXT_PUBLIC_APP_MODE=demo npm run build`, then `npm run test:e2e`.
+
+### Local server (P2K.6)
+
+`Downloads\TradeAxis-start-server.cmd` runs `scripts/start-local.mjs` in `Downloads\TradeAxis-release`, a worktree that always holds the last released
+`main` with its personal build. The settings stay in one place, `Downloads\TradeAxis\.env.local`.
+
+- **Already running:** it opens the browser and starts nothing.
+- **An older TradeAxis is running:** it asks before stopping it, and stops only a Next.js server or an earlier launcher.
+- **Another program holds port 3000:** it leaves that alone and says so.
+- **Reach:** the server answers on this computer only (127.0.0.1 and ::1), no longer on the home network.
+- **After a release:** stop the server, then in that folder `git checkout --detach origin/main`, `npm ci` when `package-lock.json` changed, and build
+  with `NEXT_PUBLIC_APP_MODE=personal` and the settings file. Records are in Supabase and are not touched.
 
 Before the first real record (P2D): make both backup files below, restore them into a local database once, and record the row counts.
 Done 2026-12-23 (P2D-R), see the backup log below.

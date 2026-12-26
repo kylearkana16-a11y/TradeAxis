@@ -217,7 +217,7 @@ Only the Supabase URL and publishable key may use `NEXT_PUBLIC_`. The secret key
 
 ## Native MT5 report import (P2I-R)
 
-- The browser sends the report's own bytes (base64, at most 10 MB decoded; Server Action body limit 15 MB); the server checks the type from
+- The browser sends the report's own bytes (at most 10 MB, packed with gzip, to `/api/imports`, see "Browser and hosting protection"); the server checks the type from
   the content (zip signature for `.xlsx`, a table for HTML, the Office spreadsheet namespace for `.xml`), reads it again and recomputes every
   value. The extension alone is never trusted.
 - Files are read as text only. No HTML is rendered: script, style, iframe, object and comment content is dropped before reading cells,
@@ -402,6 +402,7 @@ In force since 2026-12-26 (owner-approved migration).
 | Emailed code, wrong attempts | address and email / address / email | 10 and 60 in 10 minutes / 30 an hour |
 | Emailed code or recovery message | address / email | 20 / 10 an hour |
 | Emailed link | address | 30 in 10 minutes |
+| Bot checks sent to Cloudflare (P2K.6; off) | address | 120 in 10 minutes |
 | Password change | user | 10 in 10 minutes |
 | Registration, sending it again included (P2K.5; closed until P2L) | address / email | 5 / 3 an hour |
 | Any emailed message while registration is open (P2K.5) | email | 1 a minute |
@@ -480,7 +481,7 @@ refuses to start open on a hosted project unless `APP_URL` is public, visitors' 
 | Finding out who has an account | Same answer for every address on registration, recovery and codes. Messages are sent after the answer, so its time says nothing |
 | Mail scanners and replay | Opening a link shows a button; only the button uses the one-time token, which works once and for an hour. A new link replaces the old one |
 | Being signed in to a stranger's account | After registering, the user signs in with the address and password. A sign-in link works only in the browser that asked for it (httpOnly cookie) |
-| Mass registration and mail flooding | The limits above, one message a minute per address, and a hidden field that only programs fill in. A CAPTCHA would need owner approval |
+| Mass registration and mail flooding | The limits above, one message a minute per address, and a hidden field that only programs fill in. Cloudflare Turnstile is built and off ("Browser and hosting protection") |
 | Weak passwords | 12 to 72 characters; common ones, runs, repeats and the user's own address are refused |
 | Stolen session | Settings, Security lists sessions and ends them. A changed or reset password ends all of them |
 | Open redirect | Sign-in returns only to fixed pages or the connector's authorization page |
@@ -510,3 +511,48 @@ deletion. Settings says it is not available.
 
 - The check against leaked passwords is a paid Supabase option and is not used.
 - The first password also sends the "password changed" message, which uses up one of the hourly messages.
+- Signing out everywhere is up to the user. After 30 days without a visit the browser drops its session (P2K.6). An idle limit on the server
+  itself is a paid Supabase option and is not used.
+
+## Browser and hosting protection (P2K.6)
+
+Built 2026-12-26. No migration, no new package, nothing bought.
+
+**Headers** (`src/lib/security-headers.ts`). The Content Security Policy is set per answer in `src/proxy.ts`, the others in `next.config.ts`:
+
+| Header | Value and reason |
+| --- | --- |
+| Content-Security-Policy | Scripts run only with the nonce of that very answer; no inline handlers, plugins, `<base>` or foreign frames; data goes to this site only; images also from the project's Storage. API answers allow nothing |
+| Strict-Transport-Security | One year, only when `APP_URL` is `https`. No subdomains and no preload until the domain is chosen |
+| X-Frame-Options, `frame-ancestors 'none'` | The app cannot be framed (clickjacking) |
+| Permissions-Policy | Camera, microphone, location, payment and similar are off |
+| Cross-Origin-Opener-Policy and Resource-Policy | `same-origin` |
+| X-Content-Type-Options, Referrer-Policy | `nosniff`, `same-origin` |
+
+- **Inline styles stay allowed.** Charts, menus and the report window need them. They run no code, and the policy leaves them nowhere to send data.
+- **The demo build** keeps inline scripts, because its pages are built in advance and cannot carry a nonce. It has no sign-in and no private record.
+- **`strict-dynamic`:** a script that already runs may load further ones, as the framework does for its own files. The policy stops injected markup, not code that is already running.
+- **New code** never adds an inline script without the nonce (`x-nonce` in `src/app/layout.tsx`), a foreign script or `dangerouslySetInnerHTML`.
+
+**Requests from other sites.** Every request that changes something must name our own origin (`src/server/origin.ts`), or the proxy answers 403,
+sign-in included. The comparison uses `APP_URL`, never the Host header. A read of `/api` that another site started is refused as well. Connector
+routes use no cookie and are exempt.
+
+**Session cookies:** httpOnly, SameSite=Lax. Over `https` also Secure and named `__Host-`, so no other site under the domain can set them.
+
+**Reports** go to `POST /api/imports/preview` and `/confirm` (`src/lib/import-transfer.ts`, `src/server/import-run.ts`) as raw bytes packed with gzip. The
+session, origin and limits come first. Unpacking stops at 10 MB plus settings. The file stays in memory for that request, so there is no
+temporary copy to protect or clean up. Staged upload was evaluated and not built: the private bucket takes only images and PDFs up to 3 MB, so
+it would need a migration and looser Storage rules.
+
+**Bot check:** Cloudflare Turnstile on registration, sign-in, emailed codes and recovery (`src/server/turnstile.ts`). Off, and the owner decides whether
+to use it. With both keys set, the server verifies every token with Cloudflare, including the form and host it was made for. Missing, used,
+expired or foreign tokens are refused, and so is everything while Cloudflare does not answer. The limits of P2K.4 still apply after it.
+On the Supabase project it stays off while registration is closed, and registration cannot open there without it. A visitor's browser
+contacts Cloudflare once this is on, which the Privacy Policy must say.
+
+**Hosted settings:** a hosted build fails without `https`, or with `SUPABASE_SERVICE_ROLE_KEY` or `DIRECT_URL` set. The running app accepts the project only
+in the production deployment, so a preview never reaches it. The project's publishable key is in no browser file either; CI checks both.
+
+Tested in `tests/unit/browser-security.test.ts`, `turnstile.test.ts`, `import-transfer.test.ts`, `tests/auth/auth.spec.ts` and
+`tests/auth-public/bot-check.spec.ts`. Every browser suite also fails when a page breaks the policy (`tests/e2e/hydrated.ts`).

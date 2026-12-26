@@ -6,11 +6,13 @@ import { Button } from "@/components/ui/button";
 import { TextField } from "@/components/ui/field";
 import { requestReset } from "@/server/actions/auth";
 import { AuthHeading, AuthMessage } from "./auth-card";
+import { useBotCheck } from "./bot-check";
 import { authLink } from "./login-form";
 import { ResendButton, SENT_NOTICE } from "./resend-button";
 
-export function ForgotForm({ notice }: { notice?: string }) {
+export function ForgotForm({ notice, botKey }: { notice?: string; botKey?: string }) {
   const [state, action, pending] = useActionState(requestReset, {});
+  const { check, waiting } = useBotCheck(botKey, "recovery", state);
   const [email, setEmail] = useState("");
   return (
     <>
@@ -25,11 +27,12 @@ export function ForgotForm({ notice }: { notice?: string }) {
           onChange={(e) => setEmail(e.target.value)}
           required
         />
+        {check}
         <AuthMessage error={state.error} notice={state.sentAt ? SENT_NOTICE : notice} />
         {state.sentAt ? (
-          <ResendButton key={state.sentAt} sentAt={state.sentAt} pending={pending} />
+          <ResendButton key={state.sentAt} sentAt={state.sentAt} pending={pending} waiting={waiting} />
         ) : (
-          <Button type="submit" variant="primary" className="w-full" busy={pending}>
+          <Button type="submit" variant="primary" className="w-full" busy={pending} disabled={waiting}>
             {pending ? "Sending…" : "Send reset link"}
           </Button>
         )}

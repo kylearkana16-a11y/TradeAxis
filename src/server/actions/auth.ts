@@ -15,6 +15,7 @@ import { readServerEnv } from "@/server/env";
 import { clientOf, UNKNOWN_CLIENT } from "@/server/connector-route";
 import { rateKey, refundRates, type RuleName, takeRate, takeRates, withTimeout } from "@/server/rate-limit";
 import { verifiedViewer, type Viewer } from "@/server/session";
+import { refusedAsBot } from "@/server/turnstile";
 import { describeFailure } from "./results";
 
 export interface AuthState {
@@ -80,6 +81,8 @@ const endListed = (viewer: Viewer, target: string | null) =>
 
 export async function signIn(_: AuthState, form: FormData): Promise<AuthState> {
   const email = emailOf(form);
+  const bot = await refusedAsBot(form, "sign-in");
+  if (bot) return { error: bot };
   const limit = await attempt({ address: "signInAddress", pair: "signInPair", email: "signInEmail" }, email);
   if (limit.refused) return { error: limit.refused };
   const client = await serverAuthClient();
@@ -95,6 +98,8 @@ export async function signIn(_: AuthState, form: FormData): Promise<AuthState> {
 
 export async function sendCode(_: AuthState, form: FormData): Promise<AuthState> {
   const email = emailOf(form);
+  const bot = await refusedAsBot(form, "sign-in-code");
+  if (bot) return { error: bot };
   const limit = await attempt({ address: "messageAddress", email: "messageEmail", ...cooldown() }, email);
   if (limit.refused) return { error: limit.refused };
   const { appUrl, registration } = readServerEnv();
@@ -120,6 +125,8 @@ export async function verifyCode(_: AuthState, form: FormData): Promise<AuthStat
 
 export async function requestReset(_: AuthState, form: FormData): Promise<AuthState> {
   const email = emailOf(form);
+  const bot = await refusedAsBot(form, "recovery");
+  if (bot) return { error: bot };
   const limit = await attempt({ address: "messageAddress", email: "messageEmail", ...cooldown() }, email);
   if (limit.refused) return { error: limit.refused };
   const { appUrl, registration } = readServerEnv();
@@ -136,6 +143,8 @@ export async function register(_: AuthState, form: FormData): Promise<AuthState>
   if (!PERSONAL || !readServerEnv().registration) return { error: "Registration is not open yet." };
   const email = emailOf(form);
   if (!isEmail(email)) return { error: "Enter a complete email address." };
+  const bot = await refusedAsBot(form, "register");
+  if (bot) return { error: bot };
   const limit = await attempt({ address: "registerAddress", email: "registerEmail", ...cooldown() }, email);
   if (limit.refused) return { error: limit.refused };
   // A field people never see. Programs that fill in every field get the usual answer, and nothing is sent.

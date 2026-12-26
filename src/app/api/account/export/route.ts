@@ -2,19 +2,20 @@ import { NextResponse, type NextRequest } from "next/server";
 import { PERSONAL } from "@/lib/mode";
 import { exportData } from "@/server/dal/identity";
 import { SessionEnded } from "@/server/db";
+import { fromOtherSite } from "@/server/origin";
 import { takeRate } from "@/server/rate-limit";
 import { currentViewer } from "@/server/session";
 
 /** P2K.5: the signed-in user's own data as a JSON file. A failure in the middle breaks the download off, so a partial file never looks complete. */
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 const refuse = (status: number, error: string, retryAfter?: number) =>
   NextResponse.json({ ok: false, error }, { status, headers: { "cache-control": "private, no-store", ...(retryAfter && { "retry-after": String(retryAfter) }) } });
 
 export async function GET(request: NextRequest) {
   if (!PERSONAL) return refuse(404, "The export needs a private workspace.");
-  const site = request.headers.get("sec-fetch-site");
-  if (site && site !== "same-origin" && site !== "none") return refuse(403, "Start the export from Settings.");
+  if (fromOtherSite(request)) return refuse(403, "Start the export from Settings.");
   const viewer = await currentViewer();
   if (!viewer) return refuse(401, "Sign in again.");
   const verdict = await takeRate("export", viewer.sub);

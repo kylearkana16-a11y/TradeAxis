@@ -7,12 +7,14 @@ import { TextField } from "@/components/ui/field";
 import { cleanCode, CODE_LENGTH } from "@/lib/auth";
 import { sendCode, verifyCode } from "@/server/actions/auth";
 import { AuthHeading, AuthMessage } from "./auth-card";
+import { useBotCheck } from "./bot-check";
 import { authLink } from "./login-form";
 import { ResendButton, SENT_NOTICE } from "./resend-button";
 
-export function CodeForm() {
+export function CodeForm({ botKey }: { botKey?: string }) {
   const [request, requestAction, sending] = useActionState(sendCode, {});
   const [check, checkAction, checking] = useActionState(verifyCode, {});
+  const bot = useBotCheck(botKey, "sign-in-code", request);
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const { sentAt } = request;
@@ -43,11 +45,12 @@ export function CodeForm() {
         </form>
       )}
       <form action={requestAction} className="grid gap-4">
+        {sentAt && bot.check}
         <AuthMessage error={request.error} />
         {sentAt ? (
           <>
             <input type="hidden" name="email" value={email} />
-            <ResendButton key={sentAt} sentAt={sentAt} pending={sending} />
+            <ResendButton key={sentAt} sentAt={sentAt} pending={sending} waiting={bot.waiting} />
           </>
         ) : (
           <>
@@ -60,7 +63,8 @@ export function CodeForm() {
               onChange={(e) => setEmail(e.target.value)}
               required
             />
-            <Button type="submit" variant="primary" className="w-full" busy={sending}>
+            {bot.check}
+            <Button type="submit" variant="primary" className="w-full" busy={sending} disabled={bot.waiting}>
               {sending ? "Sending…" : "Send message"}
             </Button>
           </>

@@ -5,7 +5,7 @@ import { enter } from "@/server/concurrency";
 import { readBody } from "@/server/request-body";
 import { describeFailure, type Result } from "@/server/actions/results";
 import { storeFile } from "@/server/dal/files";
-import { readServerEnv } from "@/server/env";
+import { fromOwnPage } from "@/server/origin";
 import { currentViewer } from "@/server/session";
 import { takeRate, withSlot } from "@/server/rate-limit";
 import { waitText } from "@/lib/usage";
@@ -19,6 +19,7 @@ import { waitText } from "@/lib/usage";
  * is read up to the largest approved limit plus one byte; anything larger is refused without reading on.
  */
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The largest approved limit (journal, certificate, receipt). Each purpose's own limit is applied to the bytes by `storeFile`. */
@@ -30,15 +31,7 @@ const answer = <T,>(result: Result<T>, status = 200) =>
   NextResponse.json(result, { status, headers: { "cache-control": "private, no-store", ...(!result.ok && result.retryAfter && { "retry-after": String(result.retryAfter) }) } });
 const refuse = (status: number, code: "invalid" | "denied" | "unavailable" | "limited", error: string, retryAfter?: number) => answer({ ok: false, code, error, retryAfter }, status);
 
-function sameOrigin(request: NextRequest): boolean {
-  if (request.headers.get(UPLOAD_HEADER) !== "1") return false;
-  const site = request.headers.get("sec-fetch-site");
-  if (site && site !== "same-origin") return false;
-  const origin = request.headers.get("origin");
-  if (!origin) return false;
-  const allowed = new Set([readServerEnv().appUrl, request.nextUrl.origin]);
-  return allowed.has(origin);
-}
+const sameOrigin = (request: NextRequest) => request.headers.get(UPLOAD_HEADER) === "1" && fromOwnPage(request);
 
 /** Uploads of one user (each has one workspace) at the same time, across all server processes (P2K.4). A page sends one after another. */
 const UPLOADS_AT_ONCE = 2;

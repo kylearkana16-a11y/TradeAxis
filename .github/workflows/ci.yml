@@ -187,7 +187,9 @@ jobs:
       - name: No demo record in a personal build, and no server setting in browser code
         run: |
           ! grep -rlE '87041026|15048291' .next/static .next/server --include='*.js' --include='*.html' --include='*.rsc'
-          ! grep -rlE 'tradeaxis_app|DATABASE_URL|DIRECT_URL|SERVICE_ROLE|OWNER_ID|sb_secret_' .next/static
+          ! grep -rlE 'tradeaxis_app|DATABASE_URL|DIRECT_URL|SERVICE_ROLE|OWNER_ID|sb_secret_|TURNSTILE_SECRET' .next/static
+          # P2K.6: no page talks to Supabase's own API, so its key stays on the server too.
+          ! grep -rlF "$NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY" .next/static
       # P2H: the bucket and its policies came with the migration; files are reached only through the signed-in user's own session.
       - name: Private bucket and no privileged key in the application
         run: |

@@ -296,7 +296,7 @@ test("two users never reach each other's records, files or actions", async () =>
   const view = await requestWith(ids.file);
   expect(await send(ana, view)).toContain("token=");
   expect(await send(ben, view)).not.toContain("token=");
-  expect((await ben.request.post(`/api/files/${ids.file}`, { data: makePng(6, 64, 64) })).status()).toBeGreaterThanOrEqual(400);
+  expect((await ben.request.post(`/api/files/${ids.file}`, { headers: { origin: new URL(ben.url()).origin, "x-tradeaxis-upload": "1" }, data: makePng(6, 64, 64) })).status()).toBeGreaterThanOrEqual(400);
 
   // A write into Ana's journal.
   await open(ana, `/journal/${ids.trade}`);

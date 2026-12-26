@@ -229,15 +229,13 @@ describe("live hub memory", () => {
   });
 });
 
-describe("import action", () => {
-  let user = "u1";
+describe("import of files", () => {
   let release: () => void = () => {};
   let running = 0;
   let most = 0;
   beforeEach(() => {
     vi.resetModules();
     vi.stubEnv("NEXT_PUBLIC_APP_MODE", "personal");
-    vi.doMock("@/server/session", () => ({ requireUser: async () => ({ sub: user }) }));
     const gate = new Promise<void>((r) => (release = r));
     [running, most] = [0, 0];
     vi.doMock("@/server/dal/imports", () => ({
@@ -250,17 +248,15 @@ describe("import action", () => {
     }));
   });
   afterEach(() => {
-    vi.doUnmock("@/server/session");
     vi.doUnmock("@/server/dal/imports");
     vi.unstubAllEnvs();
   });
-  const file = { format: "csv", text: "a,b\n1,2", fileName: "a.csv" };
+  const file = { meta: { format: "csv", fileName: "a.csv" }, file: new TextEncoder().encode("a,b\n1,2") };
 
   test("one file per user at a time, two together, and another user still gets a turn", async () => {
-    const { previewImportAction } = await import("@/server/actions/imports");
+    const { importFile } = await import("@/server/import-run");
     const as = async (sub: string) => {
-      user = sub;
-      const answer = previewImportAction(file);
+      const answer = importFile({ sub }, "preview", async () => file);
       await new Promise((r) => setTimeout(r, 5));
       return { answer };
     };
@@ -283,9 +279,10 @@ describe("visitors", () => {
     let viewer: object | null = null;
     vi.doMock("@/server/session", () => ({ verifiedViewer: async () => viewer }));
     vi.doMock("@/server/auth-client", () => ({ authClient: () => ({}) }));
+    vi.doMock("@/server/env", () => ({ LOOPBACK: ["localhost"], readServerEnv: () => ({ appUrl: "http://localhost", supabaseUrl: "http://127.0.0.1:1", turnstile: null }) }));
     const { proxy } = await import("@/proxy");
     const { NextRequest } = await import("next/server");
-    const send = async (path: string, length: number) => (await proxy(new NextRequest(`http://localhost${path}`, { method: "POST", headers: { "content-length": String(length) } }))).status;
+    const send = async (path: string, length: number) => (await proxy(new NextRequest(`http://localhost${path}`, { method: "POST", headers: { "content-length": String(length), origin: "http://localhost" } }))).status;
     expect(await send("/login", 500)).toBe(200);
     expect(await send("/login", 1_000_000)).toBe(413);
     expect(await send("/imports", 1_000_000)).toBe(307); // an ended session goes to the sign-in page, as before
@@ -294,6 +291,7 @@ describe("visitors", () => {
     expect(await send("/imports", 9_000_000)).toBe(200);
     vi.doUnmock("@/server/session");
     vi.doUnmock("@/server/auth-client");
+    vi.doUnmock("@/server/env");
     vi.unstubAllEnvs();
   });
 });

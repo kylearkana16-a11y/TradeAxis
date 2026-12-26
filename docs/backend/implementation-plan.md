@@ -1191,8 +1191,7 @@ Upper bounds from the measured rates, every user connected with one account and 
 
 ### Known limitations
 
-- **Vercel accepts request bodies up to 4.5 MB.** A report travels as base64, so reports above about 3.3 MB would be refused there. This must be
-  solved before P2L (`deployment.md`).
+- Reports above about 3.3 MB would have been refused by Vercel. Solved in P2K.6.
 - The limits on failed sign-ins for one email from everywhere are wide, but many addresses together can still use them up. The emailed
   code or link stays available.
 - Without a trusted forwarding header (`TRADEAXIS_TRUSTED_PROXY`) sign-in has no limit per address, only per email.
@@ -1221,10 +1220,27 @@ sign-in. No new dependency or paid service, no change to formulas or to the read
 - **Open:** legal review of the texts and of how long backups may keep deleted data; two-factor enrolment; a transactional email provider; the real
   delivery test to outside addresses (P2L).
 
+## P2K.6: browser, API and hosting protection (2026-12-26)
+
+Built on `feat/p2k6-browser-hosting-hardening`. No migration, new dependency, purchase or deployment; formulas, records and the read-only MT5
+synchronization are unchanged. Rules: `security.md`, "Browser and hosting protection". Hosting: `deployment.md`.
+
+- **Browser:** a Content Security Policy with a nonce per answer, HSTS over `https`, Permissions-Policy, isolation headers, `__Host-` cookies.
+- **Requests:** anything that changes something must come from our own origin, sign-in included.
+- **Reports:** raw bytes packed with gzip instead of base64 in a server action, never stored. The 10 MB limit stays and now fits the hosting limit.
+  The import itself (`src/server/dal/imports.ts`) did not change.
+- **Bot check:** Cloudflare Turnstile on four forms, off until the owner approves it. Tested against a stand-in; nothing was sent to Cloudflare.
+- **Hosted settings:** refused with a privileged credential, in a preview deployment, or open for registration without the bot check.
+- **Local launcher:** `operations.md`, "Local server".
+- **Not built, for the owner to decide:** two-factor sign-in; an idle limit on the server; approved legal texts.
+
 ## Exact next task
 
-**P2K.5:** owner verification: sign in, open Settings (profile, Security, Privacy and data), save a profile field and reload. Then the owner decides on
-P2K.6, which is not started. Registration stays closed: `deployment.md`, "Launch gates".
+**P2K.6:** owner verification: start with the launcher, sign in, check the charts, a private image and a PDF in both themes, and preview one MT5
+report. Decide on Cloudflare Turnstile. P2K.7 is not started.
+
+**P2K.5:** owner verification: sign in, open Settings (profile, Security, Privacy and data), save a profile field and reload. Registration stays closed:
+`deployment.md`, "Launch gates".
 
 Owner verification of P2K.4 (sign in, open Workspace settings and check the Usage card).
 

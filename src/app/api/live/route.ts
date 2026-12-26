@@ -8,10 +8,12 @@ import { currentViewer } from "@/server/session";
 
 /**
  * P2J-R1-R: pushes the signed-in owner's live pictures to an open page (server-sent events, one direction, same origin). Nothing is read
- * from the database after the start. The stream ends after five minutes so that the page reconnects through a fresh session check.
+ * from the database after the start. The stream ends after about five minutes so that the page reconnects through a fresh session check.
  */
 export const dynamic = "force-dynamic";
-const LIFETIME_MS = 5 * 60_000;
+/** The host ends a function after `maxDuration` seconds; the stream closes itself before that. */
+export const maxDuration = 300;
+const LIFETIME_MS = 285_000;
 const PING_MS = 15_000;
 const refused = (status: number, retryAfter?: number) =>
   new Response(null, { status, headers: { "cache-control": "no-store", ...(retryAfter !== undefined && { "retry-after": String(retryAfter) }) } });

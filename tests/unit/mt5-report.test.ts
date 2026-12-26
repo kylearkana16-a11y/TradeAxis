@@ -1,6 +1,6 @@
 ﻿import { describe, expect, test } from "vitest";
 import { checkMt5File, type ExistingRecords, suggestDealMapping } from "@/lib/mt5-import";
-import { accountMismatch, checkReport, csvAccount, detectAccount, formatOfName, parseReport, type ReportFormat, reportSnapshot, toBase64 } from "@/lib/mt5-report";
+import { accountMismatch, checkReport, csvAccount, detectAccount, formatOfName, parseReport, type ReportFormat, reportSnapshot } from "@/lib/mt5-report";
 import { type FixtureReport, reportCsv, reportHtml, reportSpreadsheetMl, reportXlsx, standardReport, zip } from "./mt5-report-fixture";
 
 /* P2I-R: native MT5 reports. Every file is synthetic (tests/unit/mt5-report-fixture.ts); the layout follows real MT5 reports. */
@@ -156,11 +156,6 @@ describe("P2I-R reading native MT5 reports", () => {
     expect(accountMismatch(account, { login: "7009999", server: "Synthetic-Live", currency: "USD" })).toMatch(/login 7001234/);
     expect(accountMismatch(account, { login: "7001234", server: "Other-Server", currency: "USD" })).toMatch(/server Synthetic-Live/);
     expect(accountMismatch(account, { login: "7001234", server: "Synthetic-Live", currency: "EUR" })).toMatch(/in USD/);
-  });
-
-  test("base64 transport keeps every byte of a large file", () => {
-    const data = new Uint8Array(200_000).map((_, i) => (i * 31) % 256);
-    expect(Buffer.from(toBase64(data), "base64").equals(Buffer.from(data))).toBe(true);
   });
 });
 

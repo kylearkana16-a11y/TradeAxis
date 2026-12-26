@@ -29,6 +29,8 @@ export const RULES = {
   messageEmail: { limit: 10, seconds: 60 * MINUTE },
   linkAddress: { limit: 30, seconds: 10 * MINUTE },
   password: { limit: 10, seconds: 10 * MINUTE },
+  // Bot checks sent to Cloudflare (P2K.6). Above the limits of the forms, which count after it.
+  botAddress: { limit: 120, seconds: 10 * MINUTE },
   // Registration (P2K.5), each message sent again included. One address gets at most one message a minute, whatever asked for it.
   registerAddress: { limit: 5, seconds: 60 * MINUTE },
   registerEmail: { limit: 3, seconds: 60 * MINUTE },

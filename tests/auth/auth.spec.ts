@@ -179,6 +179,57 @@ test("the owner signs in to an empty workspace on the current day", async () => 
   await expect(page).toHaveURL("/forgot-password");
 });
 
+test("a private page runs only its own scripts, and answers no other site", async ({ browser, request }) => {
+  const own = await browser.newContext({ storageState: await context.storageState() });
+  const tab = await own.newPage();
+  const nonces = new Set<string>();
+  for (const path of ["/", "/accounts", "/imports", "/settings"]) {
+    const headers = (await tab.goto(path))!.headers();
+    nonces.add(/script-src 'nonce-([^']+)' 'strict-dynamic';/.exec(headers["content-security-policy"])![1]);
+    expect(headers["cache-control"], path).toMatch(/private.*no-store|no-store.*private/);
+  }
+  expect(nonces.size).toBe(4);
+  await expect(tab.locator("html[data-workspace]")).toHaveCount(1);
+  // Injected markup, first as part of the server's own answer, then added to the open page. (A script that running code creates is allowed by
+  // `strict-dynamic`: whoever can do that runs code already.)
+  const hit = "window.injected='yes'";
+  const ran = () => tab.evaluate(() => (window as { injected?: string }).injected ?? "no");
+  await tab.route("**/settings", async (route) => {
+    const answer = await route.fetch();
+    const bad = `<script>${hit}</script><script nonce="guessed">${hit}</script><script src="https://attacker.example/x.js"></script><img src="x:" onerror="${hit}">`;
+    await route.fulfill({ response: answer, body: (await answer.text()).replace("</body>", `${bad}</body>`) });
+  });
+  const refused: string[] = [];
+  tab.on("console", (m) => /Content Security Policy/i.test(m.text()) && refused.push(m.text()));
+  await tab.goto("/settings");
+  await expect.poll(() => refused.length).toBeGreaterThanOrEqual(4);
+  expect(await ran()).toBe("no");
+  await tab.unroute("**/settings");
+  await tab.goto("/");
+  refused.length = 0;
+  await tab.evaluate((code) => {
+    document.body.insertAdjacentHTML("beforeend", `<img src="x:" onerror="${code}"><iframe src="https://attacker.example"></iframe><base href="https://attacker.example/"><a id="bad" href="javascript:${code}">x</a>`);
+    document.getElementById("bad")!.click();
+  }, hit);
+  await expect.poll(() => refused.length).toBeGreaterThanOrEqual(4);
+  expect(await ran()).toBe("no");
+  expect(await tab.evaluate(() => document.baseURI)).toContain("http://localhost:3000/");
+
+  // The signed-in browser's cookies, sent by a page of another site.
+  const from = (origin: string, site: string) => ({ headers: { origin, "sec-fetch-site": site, "x-tradeaxis-import": "1", "x-tradeaxis-upload": "1" }, data: "x", maxRedirects: 0 });
+  for (const path of ["/", "/settings", "/api/imports/confirm", "/api/files/6d1f3c1e-7f0a-4a55-9b57-0d6b3f0c1a11"]) {
+    expect((await tab.request.post(path, from("https://attacker.example", "cross-site"))).status(), path).toBe(403);
+    expect((await tab.request.post(path, from("http://localhost:3000", "same-site"))).status(), path).toBe(403);
+  }
+  expect((await tab.request.get("/api/live", { headers: { "sec-fetch-site": "cross-site" } })).status()).toBe(403);
+  // From our own page the damaged file itself is refused; without a session nothing is read.
+  expect((await tab.request.post("/api/imports/preview", from("http://localhost:3000", "same-origin"))).status()).toBe(422);
+  const visitor = await request.post("/api/imports/preview", from("http://localhost:3000", "same-origin"));
+  expect(visitor.status()).toBe(307);
+  expect(new URL(visitor.headers().location, "http://localhost:3000").pathname).toBe("/login");
+  await own.close();
+});
+
 test("the session lasts across reloads and tabs, and nothing private is kept in the browser", async () => {
   await open(page, "/settings");
   await expect(page.getByLabel("Email address")).toHaveValue(EMAIL);

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { Client } from "pg";
@@ -216,12 +217,18 @@ test("P2I-R2: the demo account's own page, Overview and Calendar show its import
   await page.getByLabel("Overview environment").selectOption("real");
 });
 
-test("P2K.4: a report of 9 MB, more than 10 MB on its way, reaches the server whole", async () => {
+test("a report of 9 MB reaches the server whole, in a request small enough for the hosting provider (P2K.6)", async () => {
   const html = withSummary(reportHtml(REPORT)).toString("utf16le");
   const large = Buffer.from(html.replace("</style>", `${" ".repeat(4_600_000)}</style>`), "utf16le");
   expect(large.length).toBeGreaterThan(9_000_000);
+  const sent = page.waitForRequest((r) => r.url().endsWith("/api/imports/preview"));
+  const answered = page.waitForResponse((r) => r.url().endsWith("/api/imports/preview"));
   await previewReport("large-report.html", large);
   await expect(tab(/^New 0$/)).toBeVisible(); // every trade is recorded already
+  expect((await (await sent).allHeaders())["content-length"]).toMatch(/^\d{1,7}$/);
+  expect(Number((await (await sent).allHeaders())["content-length"])).toBeLessThan(4_500_000);
+  const { data } = await (await answered).json();
+  expect(data.fileSha256).toBe(createHash("sha256").update(large).digest("hex"));
 });
 
 test("cleanup through the app: deleting the account removes its imported trades, deals, batches and rows", async () => {

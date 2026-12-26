@@ -4,7 +4,7 @@ import { SUPABASE_CA } from "./supabase-ca";
 
 type Env = Record<string, string | undefined>;
 
-const LOOPBACK = ["localhost", "127.0.0.1", "[::1]"];
+export const LOOPBACK = ["localhost", "127.0.0.1", "[::1]"];
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 function urlOf(env: Env, name: string): URL {
@@ -12,6 +12,21 @@ function urlOf(env: Env, name: string): URL {
   // The value itself is never part of a message: it may hold a password.
   if (!value || !URL.canParse(value)) throw new Error(`${name} is missing or not a valid URL. See .env.example.`);
   return new URL(value);
+}
+
+const VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+
+function turnstileOf(env: Env, local: boolean) {
+  const siteKey = env.TURNSTILE_SITE_KEY ?? "";
+  const secretKey = env.TURNSTILE_SECRET_KEY ?? "";
+  if (!siteKey && !secretKey) return null;
+  if (!siteKey || !secretKey) throw new Error("TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY belong together.");
+  // Cloudflare's published test keys accept everybody.
+  if (!local && [siteKey, secretKey].some((key) => /^[1-3]x0{8}/.test(key))) throw new Error("Turnstile's test keys work only with a local Supabase stack.");
+  // The tests answer in Cloudflare's place. Only a local stack may do that, and only from this computer.
+  const stand = local && env.TURNSTILE_VERIFY_URL ? urlOf(env, "TURNSTILE_VERIFY_URL") : null;
+  if (stand && !LOOPBACK.includes(stand.hostname)) throw new Error("TURNSTILE_VERIFY_URL must be on this computer.");
+  return { siteKey, secretKey, verifyUrl: stand?.href ?? VERIFY_URL };
 }
 
 /** Validates the server's settings. Called on first use, so the demo needs none of them. */
@@ -51,6 +66,10 @@ export function readServerEnv(env: Env = process.env) {
     if (env.VERCEL !== "1" && env.TRADEAXIS_TRUSTED_PROXY !== "1") throw new Error("TRADEAXIS_REGISTRATION=open needs visitors' addresses from a trusted proxy.");
     if (LAUNCH_CONSENTS.some((d) => !CONSENTS[d].approved)) throw new Error("TRADEAXIS_REGISTRATION=open needs approved legal texts (src/lib/consent.ts).");
   }
+  // P2K.6: a preview of a branch must not reach real accounts. `next.config.ts` refuses credentials that do not belong in the hosted app.
+  if (!local && env.VERCEL === "1" && env.VERCEL_ENV !== "production") throw new Error("Only the production deployment may use the Supabase project.");
+  const turnstile = turnstileOf(env, local);
+  if (registration && !local && !turnstile) throw new Error("TRADEAXIS_REGISTRATION=open needs the bot check (TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY).");
   return {
     supabaseUrl: supabase.origin,
     supabasePublishableKey: key,
@@ -63,5 +82,7 @@ export function readServerEnv(env: Env = process.env) {
     ownerId,
     /** P2K.5: anyone with a confirmed address may sign in, each to a workspace of their own. Supabase must allow it as well. */
     registration,
+    /** P2K.6: the bot check of the sign-in forms, or null. Off on the Supabase project while registration is closed. */
+    turnstile: registration || local ? turnstile : null,
   };
 }

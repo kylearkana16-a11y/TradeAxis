@@ -344,6 +344,10 @@ Full plan: `docs/backend/deployment.md`.
 7. Profile and ranking visibility is private by default (permanent owner decision, 2026-12-26). Public profiles and leaderboards belong to
    Phase 3 (on hold).
 8. Never open registration before every line of `docs/backend/deployment.md`, "Launch gates", is verified.
+9. Browser and hosting protection (P2K.6; `docs/backend/security.md`): never loosen the policy in `src/lib/security-headers.ts` to silence a browser
+   error, and add no inline script without the nonce. Every new route under `/api` checks who asks first; one that changes something is reached only
+   from our own origin (`src/server/origin.ts`). Files go through a route with `readBody`, never through a server action. Never set the Turnstile keys
+   for the official project without the owner, and never put `DIRECT_URL` or the service role key at the hosting provider.
 
 ## Temporary Public Repository (owner decision, 2026-12-24)
 
