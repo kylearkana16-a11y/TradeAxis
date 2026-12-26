@@ -11,6 +11,8 @@ import { parseBatch, type SyncBatch } from "@/lib/connector/protocol";
  */
 
 const admin = new Client(inject("adminUrl"));
+/** Names this file's own sessions: other test files use the same database at the same time. */
+const SESSIONS = `abuse-${randomUUID()}`;
 let connector: typeof import("@/server/dal/connector");
 let captures: typeof import("@/server/dal/captures");
 let accounts: typeof import("@/server/dal/accounts");
@@ -25,6 +27,7 @@ let post: Record<"connect" | "claim" | "live", (request: never) => Promise<Respo
 beforeAll(async () => {
   const url = new URL(inject("appUrl"));
   url.searchParams.set("options", "-c TimeZone=Asia/Manila");
+  url.searchParams.set("application_name", SESSIONS);
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:54321");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test");
   vi.stubEnv("TRADEAXIS_OWNER_ID", randomUUID());
@@ -191,7 +194,7 @@ describe("transactions", () => {
     const { viewer, workspace } = await newAccount("EUR");
     const open: number[] = [];
     const fetcher = async () => {
-      open.push(Number((await admin.query("SELECT count(*) n FROM pg_stat_activity WHERE usename = 'tradeaxis_app' AND datname = current_database() AND state LIKE 'idle in transaction%'")).rows[0].n));
+      open.push(Number((await admin.query("SELECT count(*) n FROM pg_stat_activity WHERE application_name = $1 AND state LIKE 'idle in transaction%'", [SESSIONS])).rows[0].n));
       return { ok: true, status: 200, json: async () => ({ base: "EUR", rates: { "2026-12-18": { USD: 1.0512 } } }) };
     };
     const id = await fx.withDayRate((rate) => core.inWorkspace(viewer, (t, w) => fx.saveDayRate(t, viewer, w, "EUR", "USD", "2026-12-19", "2026-12-24", rate, true)), fetcher);

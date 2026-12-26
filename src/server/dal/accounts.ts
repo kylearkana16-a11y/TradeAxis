@@ -4,7 +4,7 @@ import type { InitialEntry } from "@/lib/accounts/initial-records";
 import { initials } from "@/lib/accounts/manual-account";
 import type { Prisma } from "@/generated/prisma/client";
 import type { VerifiedClaims } from "@/server/db";
-import { ACCOUNT, accountRecords, audit, dateColumn, type Db, inWorkspace, inWorkspaceThenRecheck, isUniqueViolation, RecordError, toRecord } from "./core";
+import { ACCOUNT, accountRecords, audit, dateColumn, type Db, inWorkspace, inWorkspaceThenRecheck, isUniqueViolation, RecordError, toRecord, withSnapshots } from "./core";
 import { stageParentFiles } from "./files";
 import { createInitialEntries } from "./ledger";
 
@@ -49,7 +49,7 @@ async function firmNamed(db: Db, workspaceId: string, name: string, nameKey: str
 async function accountRow(db: Db, workspaceId: string, id: string) {
   const row = await db.account.findFirst({ where: { id, workspaceId }, select: ACCOUNT });
   if (!row) throw new RecordError("missing", MISSING_ACCOUNT);
-  return row;
+  return (await withSnapshots(db, workspaceId, [row]))[0];
 }
 
 /**
@@ -131,7 +131,7 @@ export async function updateAccount(viewer: VerifiedClaims, id: string, values: 
         stage: values.stage,
         currency,
       };
-      const row = await db.account.update({ where: { id: before.id }, data, select: ACCOUNT });
+      const row = { ...(await db.account.update({ where: { id: before.id }, data, select: ACCOUNT })), snapshot: before.snapshot };
       const after = toRecord(row);
       const old = toRecord(before);
       const fields = (Object.keys(after) as (keyof AccountRecord)[]).filter((k) => JSON.stringify(after[k]) !== JSON.stringify(old[k]));
@@ -149,7 +149,8 @@ export async function updateAccount(viewer: VerifiedClaims, id: string, values: 
 export function setAccountArchived(viewer: VerifiedClaims, id: string, archived: boolean) {
   return inWorkspaceThenRecheck(viewer, async (db, workspaceId) => {
     const before = await accountRow(db, workspaceId, id);
-    const row = await db.account.update({ where: { id: before.id }, data: { archivedAt: archived ? new Date() : null }, select: ACCOUNT });
+    const saved = await db.account.update({ where: { id: before.id }, data: { archivedAt: archived ? new Date() : null }, select: ACCOUNT });
+    const row = { ...saved, snapshot: before.snapshot };
     await audit(db, viewer, workspaceId, archived ? "account.archived" : "account.restored", "account", row.id, {});
     return toRecord(row);
   });
@@ -232,7 +233,7 @@ export async function updateFirm(viewer: VerifiedClaims, id: string, values: Fir
       const fields = (["name", "code"] as const).filter((k) => before[k] !== firm[k]);
       await audit(db, viewer, workspaceId, "prop_firm.updated", "prop_firm", id, { fields });
       const rows = await db.account.findMany({ where: { workspaceId, propFirmId: id }, select: ACCOUNT });
-      return { firm, accounts: rows.map(toRecord) };
+      return { firm, accounts: (await withSnapshots(db, workspaceId, rows)).map(toRecord) };
     });
   } catch (error) {
     if (isUniqueViolation(error)) throw new RecordError("duplicate", DUPLICATE_FIRM);

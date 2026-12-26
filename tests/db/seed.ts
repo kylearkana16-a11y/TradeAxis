@@ -71,5 +71,18 @@ export async function seedWorkspace(db: Client, external_key = "T1") {
     ...ws, account_id: account, title: "Payout", type: "Payout", issued_on: "2026-12-01", file_id: await file("certificate"),
   });
   await insert(db, "audit_events", { ...ws, actor_id: user, actor_type: "user", action: "create", entity_type: "account", entity_id: account });
+  await insert(db, "exchange_rates", { ...ws, base_currency: "EUR", quote_currency: "USD", rate_date: "2026-12-01", rate: "1.05", source: "Synthetic" });
+  // Revoked, so no test finds a live connector it did not make.
+  await insert(db, "connector_devices", { ...ws, account_id: account, status: "revoked", revoked_at: "2026-12-01T00:00:00Z" });
+  const seen = { ...ws, account_id: account, observed_at: "2026-12-01T00:00:00Z" };
+  const order = { ...seen, ticket: "1", symbol: "XAUUSD", volume: "0.10", raw_time: "2026.12.01 02:00" };
+  await insert(db, "open_positions", { ...order, direction: "Buy", open_price: "1900", opened_at: "2026-12-01T00:00:00Z" });
+  await insert(db, "pending_orders", { ...order, type: "buy_limit", price: "1890", state: "placed", placed_at: "2026-12-01T00:00:00Z" });
+  await insert(db, "account_symbols", { ...seen, symbol: "XAUUSD", digits: 2 });
+  await insert(db, "trading_events", { ...ws, account_id: account, event_key: "synthetic", kind: "position_opened", occurred_at: "2026-12-01T00:00:00Z" });
+  await insert(db, "trade_captures", {
+    ...ws, account_id: account, deal_ticket: "1", symbol: "XAUUSD", side: "entry", status: "unavailable", captured_at: "2026-12-01T00:00:00Z",
+    expires_at: "2026-12-02T00:00:00Z",
+  });
   return { user, workspace, firm, account, trade, strategy, pending, receipt, batch, profilePhoto: await file("profile") };
 }

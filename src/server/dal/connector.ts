@@ -683,6 +683,7 @@ export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error:
       const stored = new Map((await db.pendingOrder.findMany({ where })).map((r) => [r.ticket, r]));
       const kept = new Set(batch.orders.map((o) => o.ticket));
       if ([...stored.keys()].some((t) => !kept.has(t))) await db.pendingOrder.deleteMany({ where: { ...where, ticket: { notIn: [...kept] } } });
+      const placedNow: Prisma.PendingOrderCreateManyInput[] = [];
       for (const o of batch.orders) {
         const placed = brokerInstant(o.time, zone);
         const expires = o.expiration ? brokerInstant(o.expiration, zone) : null;
@@ -692,9 +693,10 @@ export async function ingestBatch(tokenHash: string, batch: SyncBatch | { error:
           placedAt: new Date(placed), rawTime: o.time, expiresAt: expires === null ? null : new Date(expires), observedAt: at,
         };
         const old = stored.get(o.ticket);
-        if (!old) await db.pendingOrder.create({ data: { ...where, ticket: o.ticket, ...values } });
+        if (!old) placedNow.push({ ...where, ticket: o.ticket, ...values });
         else if (changed(old, values)) await db.pendingOrder.update({ where: { id: old.id }, data: values });
       }
+      if (placedNow.length) await db.pendingOrder.createMany({ data: placedNow, skipDuplicates: true });
     }
 
     // 3. Deals, insert-only. A ticket already stored with different values keeps the stored deal and is reported.

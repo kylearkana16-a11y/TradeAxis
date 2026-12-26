@@ -1,6 +1,7 @@
 """P2K.2: the device token goes only to the address the owner entered, and answers are bounded. Two local servers, no real address."""
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -65,3 +66,11 @@ def test_ordinary_and_error_answers_are_read_as_before(monkeypatch):
     finally:
         good.shutdown()
         bad.shutdown()
+
+
+def test_the_unused_image_expression_module_is_neither_imported_nor_shipped():
+    """P2K.3: PIL.ImageMath has an advisory without a fixed version."""
+    root = Path(__file__).resolve().parent.parent
+    assert '"PIL.ImageMath"' in (root / "build" / "TradeAxisConnector.spec").read_text(encoding="utf-8").split("excludes=")[1].split("]")[0]
+    for source in (root / "tradeaxis_connector").glob("*.py"):
+        assert "ImageMath" not in source.read_text(encoding="utf-8"), source.name

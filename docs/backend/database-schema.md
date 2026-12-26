@@ -141,7 +141,7 @@ All new tables carry `workspace_id` with the composite foreign key to `accounts 
 device) for a live exact hash; EXECUTE is revoked from PUBLIC and granted to `tradeaxis_app`. Additive only: existing rows get the defaults
 (`source = 'import'`) and nulls; nothing is rewritten. 27 tables with RLS afterwards.
 
-Indexes beyond keys: `trades (workspace_id, trading_day)`, `trades (account_id, trading_day)`, `trades (strategy_id)`,
+Indexes beyond keys (P2K.3 added `trade_deals (account_id, position_ticket)` and `trade_deals (account_id, type, executed_at DESC)`): `trades (workspace_id, trading_day)`, `trades (account_id, trading_day)`, `trades (strategy_id)`,
 `ledger_entries (workspace_id, entry_date)`, `ledger_entries (account_id, entry_date)`, `account_snapshots (account_id, observed_at desc)`,
 `audit_events (workspace_id, created_at desc)`, `exchange_rates (workspace_id, base_currency, quote_currency, rate_date)`,
 `ledger_entries (fx_rate_id)`, `import_rows (trade_id)`, and every foreign key that no key above covers.

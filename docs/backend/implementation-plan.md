@@ -1089,10 +1089,51 @@ Owner decisions (2026-12-26): the repository stays public temporarily; the full 
 preferred shared rate limiter for P2K.4, subject to a benchmark; Supabase Realtime is the preferred candidate for P2K.7, subject to security
 and performance tests; no paid service without approval; no public deployment or registration; Phase 3 stays on hold.
 
+## P2K.3: database security and performance (2026-12-26)
+
+Released 2026-12-26 (PR #51), owner verification pending. No formula, stored record or interface changes. The app before and after works with the database before
+and after, in any order.
+
+- **Migration `20261226000000_database_hardening`** (sha256 `a96a89c461f669b6ec16a4af9530d0270f314dd03dfa911721982212398226ad`), applied to the official project 2026-12-26 with owner approval (backup log in `operations.md`). It changes rights, policies,
+  function settings, one trigger and two indexes. It adds no table or column and touches no row. Rules: `security.md`, "Database permissions".
+
+| App role | Before | After |
+|---|---|---|
+| Tables where every column could be updated | 16 | 0 |
+| Columns it may update | 335 | 215 |
+| Tables it may delete from | 24 | 11 |
+| Functions it may call | 4 | 3 |
+| Broker values of a synchronized or imported trade | protected by the server code | protected by the database too |
+
+- **Slow pages:** every page read each account's complete balance history to show its newest balance. It now reads one row per account
+  (`withSnapshots` in `core.ts`). This part needs no migration.
+- **Dependencies:** `mysql2` 3.25.0 and `effect` 3.22.6, both used only by the Prisma command line tool, are pinned with `overrides`; Prisma stays on
+  7.10.1. `npm audit` reports 0 vulnerabilities. Remove the overrides when Prisma ships these versions. Pillow has no fixed version yet; the affected
+  module is left out of the next connector build.
+
+Measured on this PC with synthetic data (2 workspaces; 50,000 trades, 100,000 deals and 50,000 balance snapshots in the larger one). Median
+milliseconds, through the real server functions:
+
+| | Before | After |
+|---|---|---|
+| All records for the pages | 8,257 (database 6,518) | 3,464 (database 617) |
+| Account list | 2,017 | 13 |
+| Account deletion preview | 1,322 | 35 |
+| Live account view | 29 | 18 |
+| Save Journal | 17 | 20 |
+| Synchronize a closed trade | 61 | 58 |
+| Synchronize a heartbeat | 26 | 32 |
+
+The last three are the same within measurement noise. The rest of the first row is the app turning 50,000 trades into page data.
+
+- **Same results:** old and new code gave identical trades, totals (Real and Demo apart), settlements, balances and live figures on both workspaces.
+- **Tests:** `tests/db/permissions.test.ts`, `isolation.test.ts` (now every table), `grants.ts`.
+- **Open:** pages still load a workspace's complete history (measure again in the P2K load test).
+
 ## Exact next task
 
-Owner verification of P2K.2 (import a known MT5 report, use one connection code, watch the connector keep synchronizing). P2K.3 is not
-started and needs separate owner approval. Real-market verification of P2J stays pending:
+Owner verification of P2K.3 (sign in, edit a record, synchronize one MT5 account, compare its figures). Owner verification of P2K.2 stays pending (import a known MT5
+report, use one connection code, watch the connector keep synchronizing). P2K.4 is not started. Real-market verification of P2J stays pending:
 
 
 Owner verification of P2J-R2 together with P2J-R1 and P2J-R1-R: install connector 1.3.0 over 1.2.0, connect with a code, watch the live

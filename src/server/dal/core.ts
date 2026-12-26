@@ -2,7 +2,7 @@ import "server-only";
 import type { AccountRecord, AccountSnapshotRecord } from "@/lib/accounts/account-input";
 import type { AccountConnectionState, AccountEnvironment, AccountStage, AccountStatus, AccountType } from "@/lib/domain/types";
 import { accountSync, type DeviceState } from "@/lib/connector/state";
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import { DESKTOP } from "@/lib/connector/protocol";
 import { type VerifiedClaims, withUser } from "@/server/db";
 import { forgetDevices } from "@/server/live-hub";
@@ -45,8 +45,6 @@ export const ACCOUNT = {
       captureRevokedAt: true,
     },
   },
-  // Only the newest snapshot: the pages show the latest recorded balance and never a history that was not recorded.
-  snapshots: { orderBy: [{ observedAt: "desc" }, { createdAt: "desc" }], take: 1, select: { observedAt: true, balance: true, equity: true, margin: true, freeMargin: true, floatingPl: true, source: true } },
   // P2J: the account's connectors, for its derived connection state.
   devices: {
     orderBy: { createdAt: "desc" }, take: 10,
@@ -57,7 +55,33 @@ export const ACCOUNT = {
   },
 } as const satisfies Prisma.AccountSelect;
 
-export type AccountRow = Prisma.AccountGetPayload<{ select: typeof ACCOUNT }>;
+type SavedAccount = Prisma.AccountGetPayload<{ select: typeof ACCOUNT }>;
+interface NewestSnapshot {
+  observedAt: Date;
+  balance: Prisma.Decimal;
+  equity: Prisma.Decimal | null;
+  margin: Prisma.Decimal | null;
+  freeMargin: Prisma.Decimal | null;
+  floatingPl: Prisma.Decimal | null;
+  source: string;
+}
+export type AccountRow = SavedAccount & { snapshot: NewestSnapshot | null };
+
+/**
+ * Adds each account's newest snapshot: the pages show the latest recorded balance and never a history that was not recorded. One indexed
+ * lookup per account inside one statement (P2K.3); a relation with `take: 1` reads the whole history of every account to keep one row.
+ */
+export async function withSnapshots(db: Db, workspaceId: string, rows: SavedAccount[]): Promise<AccountRow[]> {
+  if (!rows.length) return [];
+  const newest = await db.$queryRaw<(NewestSnapshot & { accountId: string })[]>(Prisma.sql`
+    SELECT a.id AS "accountId", s.observed_at AS "observedAt", s.balance, s.equity, s.margin, s.free_margin AS "freeMargin",
+      s.floating_pl AS "floatingPl", s.source
+    FROM unnest(${rows.map((r) => r.id)}::uuid[]) AS a(id) CROSS JOIN LATERAL (
+      SELECT * FROM app.account_snapshots n WHERE n.account_id = a.id AND n.workspace_id = ${workspaceId}::uuid
+      ORDER BY n.observed_at DESC, n.created_at DESC LIMIT 1) s`);
+  const of = new Map(newest.map((s) => [s.accountId, s]));
+  return rows.map((row) => ({ ...row, snapshot: of.get(row.id) ?? null }));
+}
 
 const manilaDay = (instant: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(instant);
 export const isoDate = (date: Date | null) => (date ? date.toISOString().slice(0, 10) : null);
@@ -96,15 +120,15 @@ export function toRecord(row: AccountRow): AccountRecord {
         status: row.devices.find((d) => d.status === "active")?.captureStatus ?? null,
       },
     },
-    ...(row.snapshots[0] && {
+    ...(row.snapshot && {
       snapshot: {
-        observedAt: row.snapshots[0].observedAt.toISOString(),
-        balance: row.snapshots[0].balance.toFixed(2),
-        equity: row.snapshots[0].equity?.toFixed(2) ?? null,
-        margin: row.snapshots[0].margin?.toFixed(2) ?? null,
-        freeMargin: row.snapshots[0].freeMargin?.toFixed(2) ?? null,
-        floatingPl: row.snapshots[0].floatingPl?.toFixed(2) ?? null,
-        source: row.snapshots[0].source as AccountSnapshotRecord["source"],
+        observedAt: row.snapshot.observedAt.toISOString(),
+        balance: row.snapshot.balance.toFixed(2),
+        equity: row.snapshot.equity?.toFixed(2) ?? null,
+        margin: row.snapshot.margin?.toFixed(2) ?? null,
+        freeMargin: row.snapshot.freeMargin?.toFixed(2) ?? null,
+        floatingPl: row.snapshot.floatingPl?.toFixed(2) ?? null,
+        source: row.snapshot.source as AccountSnapshotRecord["source"],
       },
     }),
   };
@@ -165,5 +189,6 @@ export const isUniqueViolation = (error: unknown) => (error as { code?: string }
 
 /** Every account of the workspace, archived ones included, oldest first. */
 export async function accountRecords(db: Db, workspaceId: string): Promise<AccountRecord[]> {
-  return (await db.account.findMany({ where: { workspaceId }, orderBy: { createdAt: "asc" }, select: ACCOUNT })).map(toRecord);
+  const rows = await db.account.findMany({ where: { workspaceId }, orderBy: { createdAt: "asc" }, select: ACCOUNT });
+  return (await withSnapshots(db, workspaceId, rows)).map(toRecord);
 }
