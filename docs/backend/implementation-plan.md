@@ -1091,10 +1091,10 @@ and performance tests; no paid service without approval; no public deployment or
 
 ## P2K.3: database security and performance (2026-12-26)
 
-Built on `feat/p2k3-database-hardening`. No formula, stored record or interface changes. The app before and after works with the database before
+Released 2026-12-26 (PR #51), owner verification pending. No formula, stored record or interface changes. The app before and after works with the database before
 and after, in any order.
 
-- **Migration `20261226000000_database_hardening`** (sha256 `a96a89c461f669b6ec16a4af9530d0270f314dd03dfa911721982212398226ad`), **not applied: it awaits owner approval.** It changes rights, policies,
+- **Migration `20261226000000_database_hardening`** (sha256 `a96a89c461f669b6ec16a4af9530d0270f314dd03dfa911721982212398226ad`), applied to the official project 2026-12-26 with owner approval (backup log in `operations.md`). It changes rights, policies,
   function settings, one trigger and two indexes. It adds no table or column and touches no row. Rules: `security.md`, "Database permissions".
 
 | App role | Before | After |
@@ -1132,7 +1132,7 @@ The last three are the same within measurement noise. The rest of the first row 
 
 ## Exact next task
 
-Owner approval of the P2K.3 migration; then a fresh backup, apply, compare, merge. Owner verification of P2K.2 stays pending (import a known MT5
+Owner verification of P2K.3 (sign in, edit a record, synchronize one MT5 account, compare its figures). Owner verification of P2K.2 stays pending (import a known MT5
 report, use one connection code, watch the connector keep synchronizing). P2K.4 is not started. Real-market verification of P2J stays pending:
 
 
