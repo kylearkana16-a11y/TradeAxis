@@ -11,14 +11,14 @@ import { authorizeCapture } from "@/server/dal/captures";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
-  const gate = deviceGate(request, { rate: "capture", atOnce: 2 });
+  const gate = await deviceGate(request, { rate: "capture", atOnce: 2 });
   if ("refusal" in gate) return gate.refusal;
   try {
     const body = await readJson(request, BODY.small);
     if ("error" in body) return refuse(body.status, "invalid", body.error);
     const parsed = parseCaptureRequest(body.value);
     if ("error" in parsed) return refuse(422, "invalid", parsed.error);
-    return deviceAnswer(gate, await authorizeCapture(gate.hash, parsed));
+    return await deviceAnswer(gate, await authorizeCapture(gate.hash, parsed));
   } catch (error) {
     console.error("capture authorization failed:", (error as Error).name);
     return refuse(503, "unavailable", "TradeAxis could not authorize this screenshot. The connector tries again.");

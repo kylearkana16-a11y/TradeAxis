@@ -73,3 +73,25 @@ export async function livePairings(hashes: readonly string[]): Promise<Set<strin
     SELECT h.hash FROM unnest(${[...hashes]}::text[]) AS h(hash) CROSS JOIN LATERAL app.connector_pairing(h.hash) AS p`;
   return new Set(rows.map((r) => r.hash));
 }
+
+/**
+ * P2K.4 shared counters and places (src/server/rate-limit.ts). Each call is one short statement of its own, outside any transaction, on
+ * tables the app role cannot read or change: only these functions reach them.
+ */
+export const rateStore = {
+  async take(keys: string[], limits: number[], seconds: number[], cost: number) {
+    const [row] = await client().$queryRaw<{ granted: number; ends_in: number; refused: number }[]>`
+      SELECT * FROM app.take_rate(${keys}::text[], ${limits}::int[], ${seconds}::int[], ${cost}::int)`;
+    return { granted: row.granted, endsIn: row.ends_in, refused: row.refused };
+  },
+  async refund(keys: string[]) {
+    await client().$queryRaw`SELECT 1 FROM (SELECT app.refund_rate(${keys}::text[])) AS r`;
+  },
+  async takeSlot(key: string, places: number, seconds: number) {
+    const [row] = await client().$queryRaw<{ token: string | null }[]>`SELECT app.take_slot(${key}, ${places}::int, ${seconds}::int)::text AS token`;
+    return row.token;
+  },
+  async releaseSlot(key: string, token: string) {
+    await client().$queryRaw`SELECT 1 FROM (SELECT app.release_slot(${key}, ${token}::uuid)) AS r`;
+  },
+};

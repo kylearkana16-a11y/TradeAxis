@@ -52,6 +52,7 @@ beforeAll(async () => {
 afterAll(() => admin.end());
 beforeEach(() => {
   delete (globalThis as { tradeAxisLimits?: unknown }).tradeAxisLimits;
+  delete (globalThis as { tradeAxisRates?: unknown }).tradeAxisRates;
   vi.stubEnv("VERCEL", "");
   vi.stubEnv("TRADEAXIS_TRUSTED_PROXY", "");
 });
@@ -145,7 +146,7 @@ describe("terminals and tokens", () => {
         expect(new Set((await answer.json()).terminals.map((t: { status: string }) => t.status))).toEqual(new Set(["waiting"]));
       }
     });
-    expect(work).toEqual({ transactions: 0, statements: 10 }); // it was one transaction per terminal
+    expect(work).toEqual({ transactions: 0, statements: 11 }); // it was one transaction per terminal; P2K.4 adds one shared count per 20 messages
     expect([...hub.trustedDevices().keys()]).toEqual(trusted);
   });
 

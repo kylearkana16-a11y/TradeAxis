@@ -71,6 +71,7 @@ model Workspace {
   tradingEvents      TradingEvent[]
   accountSymbols     AccountSymbol[]
   tradeCaptures      TradeCapture[]
+  usageLimit         UsageLimit?
 
   @@index([ownerId])
   @@map("workspaces")
@@ -881,5 +882,43 @@ model TradeCapture {
   @@unique([accountId, dealTicket, side])
   @@index([workspaceId, status])
   @@map("trade_captures")
+  @@schema("app")
+}
+
+/// P2K.4 limits: the row without a workspace is the default, a workspace's own row replaces it. The app only reads them.
+model UsageLimit {
+  id                String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId       String?    @unique @map("workspace_id") @db.Uuid
+  storageBytes      BigInt     @map("storage_bytes")
+  connectedAccounts Int        @map("connected_accounts") @db.Integer
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace         Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@map("usage_limits")
+  @@schema("app")
+}
+
+/// P2K.4 shared counters (unlogged). No grant: reached only through app.take_rate and app.refund_rate. Keys are keyed hashes.
+model RateLimit {
+  key       String   @id @db.Text
+  used      BigInt
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+
+  @@index([expiresAt])
+  @@map("rate_limits")
+  @@schema("app")
+}
+
+/// P2K.4 work under way per user across servers (unlogged). No grant: reached only through app.take_slot and app.release_slot.
+model UsageSlot {
+  key       String   @db.Text
+  slot      Int      @db.Integer
+  token     String   @db.Uuid
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+
+  @@id([key, slot])
+  @@index([expiresAt])
+  @@map("usage_slots")
   @@schema("app")
 }

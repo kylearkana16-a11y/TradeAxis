@@ -4,7 +4,7 @@ import { CONNECT_CODE, PAIRING } from "@/lib/connector/protocol";
 
 /**
  * P2J connector secrets. A pairing code (shown once, 10 minutes) and a device token (32 random bytes, given to the connector once) are
- * stored only as SHA-256 hashes; neither is ever logged. Rate limits are per process and in memory; shared limits are a later P2K step.
+ * stored only as SHA-256 hashes; neither is ever logged. The rate limits here are the first, per-process check in memory; the limits all processes share are in rate-limit.ts.
  */
 
 export const sha256 = (secret: string) => createHash("sha256").update(secret, "utf8").digest("hex");
@@ -77,6 +77,10 @@ export function withinLimit(key: string, limit: number, windowMs: number, now = 
   bucket.count++;
   return bucket.count <= limit;
 }
+/** Marks `key` as used up until `until`: another process counted the rest. */
+export function exhaust(key: string, until: number) {
+  limits().buckets.set(key, { count: Number.MAX_SAFE_INTEGER, resetAt: until });
+}
 /** For tests: how many counts are kept. */
 export const countedKeys = () => limits().buckets.size;
 
@@ -85,6 +89,9 @@ export const countedKeys = () => limits().buckets.size;
  * lately still passes: one wrong or old connector never stops the others behind the same address.
  */
 export const tokenBlocked = (hash: string, client: string) => limitReached(`denied:${client}`, RATE.denied.limit) && !limits().known.has(hash);
+
+/** Whether the database accepted this token lately. */
+export const tokenKnown = (hash: string) => limits().known.has(hash);
 
 /** Records the database's answer about a token. True when the address has now used up its refusals. */
 export function noteToken(hash: string, accepted: boolean, client: string): boolean {

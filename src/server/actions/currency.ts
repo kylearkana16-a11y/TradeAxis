@@ -6,6 +6,7 @@ import { RecordError } from "@/server/dal/core";
 import * as dal from "@/server/dal/currency";
 import { forgetPageCheck, refreshRates } from "@/server/dal/fx-auto";
 import { requireUser } from "@/server/session";
+import { limitUser } from "@/server/user-limits";
 import { describeFailure, type Result } from "./results";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -35,6 +36,7 @@ function textFields<K extends string>(raw: unknown, keys: readonly K[]): Record<
 /** P2I-R2: fetches the missing rates for the saved reporting currency and returns every rate with the refresh status. */
 export async function refreshRatesAction() {
   return run("refresh exchange rates", async (viewer) => {
+    await limitUser(viewer, "exchange");
     forgetPageCheck(viewer);
     const { status, rates: transientRates } = await refreshRates(viewer, manilaToday());
     const { rates } = await dal.listRates(viewer);

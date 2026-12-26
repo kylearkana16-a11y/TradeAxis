@@ -7,6 +7,8 @@ import { describeFailure, type Result } from "@/server/actions/results";
 import { storeFile } from "@/server/dal/files";
 import { readServerEnv } from "@/server/env";
 import { currentViewer } from "@/server/session";
+import { takeRate, withSlot } from "@/server/rate-limit";
+import { waitText } from "@/lib/usage";
 
 /**
  * P2H-R: the bytes of one reserved file. The browser sends them here, never to Storage: this server validates them in memory and writes
@@ -24,8 +26,9 @@ const MAX_BODY = 3 * MB;
 /** Long enough for 3 MB over a slow mobile connection. */
 const UPLOAD_MS = 3 * 60_000;
 
-const answer = <T,>(result: Result<T>, status = 200) => NextResponse.json(result, { status, headers: { "cache-control": "private, no-store" } });
-const refuse = (status: number, code: "invalid" | "denied" | "unavailable", error: string) => answer({ ok: false, code, error }, status);
+const answer = <T,>(result: Result<T>, status = 200) =>
+  NextResponse.json(result, { status, headers: { "cache-control": "private, no-store", ...(!result.ok && result.retryAfter && { "retry-after": String(result.retryAfter) }) } });
+const refuse = (status: number, code: "invalid" | "denied" | "unavailable" | "limited", error: string, retryAfter?: number) => answer({ ok: false, code, error, retryAfter }, status);
 
 function sameOrigin(request: NextRequest): boolean {
   if (request.headers.get(UPLOAD_HEADER) !== "1") return false;
@@ -37,8 +40,11 @@ function sameOrigin(request: NextRequest): boolean {
   return allowed.has(origin);
 }
 
-/** Uploads of one user at the same time: a page sends one after another, a few tabs at once are fine. */
-const UPLOADS_AT_ONCE = 4;
+/** Uploads of one user (each has one workspace) at the same time, across all server processes (P2K.4). A page sends one after another. */
+const UPLOADS_AT_ONCE = 2;
+/** Longer than receiving, writing and reading back can take together. */
+const SLOT_SECONDS = 420;
+const BUSY = "Two files are being saved already. Wait for them, then try again. Nothing was saved.";
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   if (!PERSONAL) return refuse(404, "unavailable", "Files are saved only in the private workspace.");
@@ -48,7 +54,18 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { id } = await params;
   if (!UUID.test(id)) return refuse(404, "invalid", "This upload no longer exists. Choose the file again.");
   const leave = enter(`upload:${viewer.sub}`, UPLOADS_AT_ONCE);
-  if (!leave) return refuse(429, "unavailable", "Several files are being saved already. Wait for them, then try again. Nothing was saved.");
+  if (!leave) return refuse(429, "limited", BUSY, 10);
+  try {
+    const verdict = await takeRate("upload", viewer.sub);
+    if (!verdict.ok) return refuse(429, "limited", `Too many uploads in a short time. ${waitText(verdict.retryAfter)}, then try again. Nothing was saved.`, verdict.retryAfter);
+    const slot = await withSlot("upload", viewer.sub, UPLOADS_AT_ONCE, SLOT_SECONDS, () => receive(request, viewer, id.toLowerCase()));
+    return slot ? slot.done : refuse(429, "limited", BUSY, 10);
+  } finally {
+    leave();
+  }
+}
+
+async function receive(request: NextRequest, viewer: { sub: string }, id: string) {
   try {
     const body = await readBody(request, MAX_BODY, UPLOAD_MS);
     if ("refused" in body) {
@@ -56,11 +73,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         ? refuse(413, "invalid", `The file is larger than ${MAX_BODY / MB} MB. Nothing was saved.`)
         : refuse(400, "unavailable", "The connection was lost. Nothing was saved. Try again.");
     }
-    return answer({ ok: true, data: await storeFile(viewer, id.toLowerCase(), body.bytes) });
+    return answer({ ok: true, data: await storeFile(viewer, id, body.bytes) });
   } catch (error) {
     const failure = describeFailure("store file", error);
-    return answer(failure, failure.ok ? 200 : failure.code === "unavailable" ? 503 : failure.code === "denied" ? 403 : 409);
-  } finally {
-    leave();
+    return answer(failure, failure.ok ? 200 : failure.code === "unavailable" ? 503 : failure.code === "denied" ? 403 : failure.code === "limited" ? 429 : 409);
   }
 }

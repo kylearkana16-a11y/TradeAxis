@@ -3,6 +3,7 @@ import { DESKTOP, parseDesktopClaim } from "@/lib/connector/protocol";
 import { PERSONAL } from "@/lib/mode";
 import { noteToken, RATE, sha256, withinLimit } from "@/server/connector-auth";
 import { answer, BODY, clientKey, readJson, refuse } from "@/server/connector-route";
+import { takeRate } from "@/server/rate-limit";
 import { claimDesktop } from "@/server/dal/connector";
 
 /**
@@ -12,10 +13,14 @@ import { claimDesktop } from "@/server/dal/connector";
  */
 export const dynamic = "force-dynamic";
 
+const TOO_MANY = "Too many requests. Wait 10 minutes.";
+
 export async function POST(request: NextRequest) {
   if (!PERSONAL) return refuse(404, "unavailable", "Connectors authorize only with the private workspace.");
   const client = clientKey(request);
-  if (!withinLimit(`claim:${client}`, RATE.claim.limit, RATE.claim.windowMs)) return refuse(429, "rate", "Too many requests. Wait 10 minutes.");
+  if (!withinLimit(`claim:${client}`, RATE.claim.limit, RATE.claim.windowMs)) return refuse(429, "rate", TOO_MANY, RATE.claim.windowMs / 1000);
+  const shared = await takeRate("claim", client);
+  if (!shared.ok) return refuse(429, "rate", TOO_MANY, shared.retryAfter);
   const body = await readJson(request, BODY.claim);
   if ("error" in body) return refuse(body.status, "invalid", body.error);
   const parsed = parseDesktopClaim(body.value);

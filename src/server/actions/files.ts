@@ -5,6 +5,7 @@ import { PERSONAL } from "@/lib/mode";
 import { RecordError } from "@/server/dal/core";
 import * as dal from "@/server/dal/files";
 import { requireUser } from "@/server/session";
+import { limitUser } from "@/server/user-limits";
 import { describeFailure, type Result } from "./results";
 
 /*
@@ -49,7 +50,8 @@ function certificateDetails(raw: unknown): dal.CertificateDetails | undefined {
  * bytes to this server (`/api/files/{id}`), which validates and stores them (P2H-R).
  */
 export async function reserveUploadAction(input: unknown) {
-  return run("reserve file", (viewer) => {
+  return run("reserve file", async (viewer) => {
+    await limitUser(viewer, "reserve", "Nothing was saved.");
     const source = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
     const purpose = PURPOSES.find((p) => p === source.purpose) ?? invalid("Unknown file purpose.");
     const clientKey = typeof source.clientKey === "string" && /^[A-Za-z0-9:_-]{8,200}$/.test(source.clientKey) ? source.clientKey : invalid("Choose the file again.");
@@ -77,7 +79,8 @@ export async function removeFileAction(fileId: string) {
 
 /** Short-lived read addresses (5 minutes) for files of this workspace; anything else is left out of the answer. */
 export async function fileAddressesAction(ids: unknown, download = false) {
-  return run("sign file", (viewer) => {
+  return run("sign file", async (viewer) => {
+    await limitUser(viewer, "address");
     const list = Array.isArray(ids) ? [...new Set(ids.map((id) => knownId(id)))] : invalid("Choose a file.");
     if (list.length > 50 || (download && list.length !== 1)) invalid("Too many files at once.");
     return dal.fileAddresses(viewer, list, download === true);

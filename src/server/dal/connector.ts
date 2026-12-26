@@ -15,6 +15,7 @@ import { challengeOf, connectCodeHash, desktopClaimHash, newConnectCode, newDevi
 import { type ConnectorOwner, livePairings, type VerifiedClaims, withConnector } from "@/server/db";
 import { effectiveSwitches, expireCaptures, withdrawRevokedDevices } from "./captures";
 import { audit, type Db, EXPIRED, idleTooLong, inWorkspace, inWorkspaceThenRecheck, RecordError } from "./core";
+import { accountPlaces, accountsFull } from "./usage";
 
 /**
  * P2J automatic MT5 synchronization (docs/backend/mt5-integration.md "P2J"). Owner functions run in the owner's session (`inWorkspace`);
@@ -150,6 +151,8 @@ export function approveDevice(viewer: VerifiedClaims, deviceId: string, zone: st
     if (!device || device.status !== "pending") throw new RecordError("changed", "This connector is no longer waiting for approval. Reload the page.");
     const match = matchOf(device, await matchAccounts(db, workspaceId));
     if (!match || "problem" in match) throw new RecordError("invalid", match?.problem ?? "This connector reported no account.");
+    const places = await accountPlaces(db, workspaceId);
+    if (!places.take(match.accountId)) throw new RecordError("limited", accountsFull(places.limit));
     const at = now();
     const others = await db.connectorDevice.findMany({ where: { workspaceId, accountId: match.accountId, status: { in: ["pending", "active"] }, id: { not: deviceId } }, select: { id: true } });
     if (others.length) {
@@ -996,6 +999,7 @@ export function authorizeDesktop(viewer: VerifiedClaims, challenge: string, dete
     if (!picks.length) throw new RecordError("invalid", "Choose at least one account to connect.");
     if (new Set(picks.map((p) => p.key)).size !== picks.length) throw new RecordError("invalid", "An account is chosen twice.");
     const accounts = await matchAccounts(db, workspaceId);
+    const places = await accountPlaces(db, workspaceId);
     const at = now();
     const expiresAt = new Date(at.getTime() + DESKTOP.claimMinutes * 60_000);
     await db.connectorDevice.deleteMany({ where: { workspaceId, status: "pairing", pairingExpiresAt: { lte: at } } });
@@ -1010,6 +1014,7 @@ export function authorizeDesktop(viewer: VerifiedClaims, challenge: string, dete
         throw new RecordError("changed", `The saved account for MT5 login ${identity.login} changed. Reload this page and check again.`);
       }
       const accountId = found.account.id;
+      if (!places.take(accountId)) throw new RecordError("limited", accountsFull(places.limit));
       // An earlier approval for this account that was never claimed is replaced by this one.
       await db.connectorDevice.deleteMany({ where: { workspaceId, accountId, status: "pairing" } });
       const device = await db.connectorDevice.create({
@@ -1074,6 +1079,8 @@ export async function claimDesktop(request: DesktopClaim): Promise<DesktopClaimR
       if (!account || account.archivedAt || account.login.trim() !== identity.login || serverKeyOf(account.server) !== serverKeyOf(identity.server) || account.currency !== identity.currency) {
         return refuse("The saved TradeAxis account no longer matches this MT5 account. Check it under Accounts, then authorize again.");
       }
+      const places = await accountPlaces(db, owner.workspaceId);
+      if (!places.take(account.id)) return refuse(accountsFull(places.limit));
       const at = now();
       const others = await db.connectorDevice.updateMany({
         where: { workspaceId: owner.workspaceId, accountId: account.id, status: { in: ["pending", "active"] }, id: { not: d.id } },
@@ -1125,6 +1132,8 @@ export function createConnectCode(viewer: VerifiedClaims, picks: readonly Connec
     const zones = new Map((await db.accountConnection.findMany({ where: { workspaceId }, select: { accountId: true, brokerTimezone: true, lastSuccessAt: true } })).map((c) => [c.accountId, c]));
     const at = now();
     const expiresAt = new Date(at.getTime() + CONNECT_CODE.minutes * 60_000);
+    const places = await accountPlaces(db, workspaceId);
+    if (picks.some((p) => !places.take(p.accountId))) throw new RecordError("limited", accountsFull(places.limit));
     await db.connectorDevice.deleteMany({ where: { OR: [unredeemed(workspaceId), { workspaceId, status: "pairing", pairingExpiresAt: { lte: at } }] } });
     const code = newConnectCode();
     const devices: { deviceId: string; accountId: string }[] = [];
@@ -1189,6 +1198,7 @@ export async function redeemConnectCode(code: string): Promise<Redeemed | null> 
     rows.sort((a, b) => hashes.indexOf(a.pairingCodeHash!) - hashes.indexOf(b.pairingCodeHash!));
     const all = await db.account.findMany({ where: { workspaceId, archivedAt: null }, select: { id: true, label: true, login: true, server: true, currency: true, environment: true } });
     const out: Redeemed = { accounts: [], refused: [] };
+    const places = await accountPlaces(db, workspaceId);
     const at = now();
     for (const row of rows) {
       const account = all.find((a) => a.id === row.accountId);
@@ -1197,6 +1207,11 @@ export async function redeemConnectCode(code: string): Promise<Redeemed | null> 
       if (!account || !onlyDigits.test(login) || twins.length !== 1) {
         await db.connectorDevice.delete({ where: { id: row.id } });
         out.refused.push({ label: account?.label ?? "An archived account", error: "It changed in TradeAxis after the code was made. Check it under Accounts, then make a new code." });
+        continue;
+      }
+      if (!places.take(account.id)) {
+        await db.connectorDevice.delete({ where: { id: row.id } });
+        out.refused.push({ label: account.label, error: accountsFull(places.limit) });
         continue;
       }
       const token = newDeviceToken();

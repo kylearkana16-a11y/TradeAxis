@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, inject, test, vi } from "vitest";
-import { CLOSED, DELETABLE, EDITABLE } from "./grants";
+import { CLOSED, DELETABLE, EDITABLE, READ_ONLY } from "./grants";
 import { as, insert, seedWorkspace } from "./seed";
 
 /* P2K.3: the exact rights of the app role, protected broker values, and history lines that name their writer. Synthetic values only. */
@@ -31,7 +31,7 @@ describe("the app role", () => {
       AND has_table_privilege('tradeaxis_app', oid, $1) ORDER BY 1`, [right]).then((r) => r.rows.map((x) => x.t));
     expect(await tables("DELETE")).toEqual(DELETABLE);
     const every = [...Object.keys(EDITABLE), ...CLOSED].sort();
-    expect(await tables("SELECT")).toEqual(every);
+    expect(await tables("SELECT")).toEqual([...every, ...READ_ONLY].sort());
     expect(await tables("INSERT")).toEqual(every);
     for (const right of ["TRUNCATE", "REFERENCES", "TRIGGER"]) expect(await tables(right)).toEqual([]);
   });
@@ -47,7 +47,11 @@ describe("the app role", () => {
     const { rows } = await admin.query(`SELECT p.proname AS name, p.proconfig AS config, has_function_privilege('tradeaxis_app', p.oid, 'EXECUTE') AS app,
       EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) x WHERE x.grantee = 0) AS everyone
       FROM pg_proc p WHERE p.pronamespace IN ('app'::regnamespace, 'app_storage'::regnamespace) ORDER BY 1`);
-    expect(rows.filter((r) => r.app).map((r) => r.name)).toEqual(["connector_device", "connector_pairing", "current_user_id"]);
+    expect(rows.filter((r) => r.app).map((r) => r.name)).toEqual([
+      "connector_device", "connector_pairing", "current_user_id",
+      // P2K.4: shared limits (security definer, on tables the app cannot reach) and quota figures (as the user, under row level security).
+      "lock_usage", "refund_rate", "release_slot", "storage_usage", "take_rate", "take_slot", "usage_limits_of",
+    ]);
     expect(rows.filter((r) => r.everyone)).toEqual([]);
     for (const r of rows) expect(r.config, r.name).toEqual(["search_path=pg_catalog, pg_temp"]);
   });

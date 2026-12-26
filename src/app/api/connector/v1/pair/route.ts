@@ -4,6 +4,7 @@ import { PERSONAL } from "@/lib/mode";
 import { enterInTurn } from "@/server/concurrency";
 import { RATE, withinLimit } from "@/server/connector-auth";
 import { answer, BODY, clientKey, readJson, refuse, UNKNOWN_CLIENT } from "@/server/connector-route";
+import { takeRate } from "@/server/rate-limit";
 import { pairConnector } from "@/server/dal/connector";
 
 /**
@@ -18,8 +19,12 @@ export async function POST(request: NextRequest) {
   if (!PERSONAL) return refuse(404, "unavailable", "Connectors pair only with the private workspace.");
   // As for connection codes: without a known address only a wrong code is refused by the shared count.
   const client = clientKey(request);
-  const within = withinLimit(`pair:${client}`, RATE.pair.limit, RATE.pair.windowMs);
-  if (!within && client !== UNKNOWN_CLIENT) return refuse(429, "rate", TOO_MANY);
+  const local = withinLimit(`pair:${client}`, RATE.pair.limit, RATE.pair.windowMs);
+  // The count all server processes share; not asked once this one already refuses.
+  const shared = local ? await takeRate("pair", client) : null;
+  const within = shared?.ok === true;
+  const wait = shared && !shared.ok ? shared.retryAfter : RATE.pair.windowMs / 1000;
+  if (!within && client !== UNKNOWN_CLIENT) return refuse(429, "rate", TOO_MANY, wait);
   const body = await readJson(request, BODY.small);
   if ("error" in body) return refuse(body.status, "invalid", body.error);
   const parsed = parsePairRequest(body.value);
@@ -28,7 +33,7 @@ export async function POST(request: NextRequest) {
   if (!leave) return refuse(503, "unavailable", "TradeAxis is busy. Try again in a minute.");
   try {
     const result = await pairConnector(parsed);
-    if (result.status === 401 && !within) return refuse(429, "rate", TOO_MANY);
+    if (result.status === 401 && !within) return refuse(429, "rate", TOO_MANY, wait);
     return answer(result.status, result.body);
   } catch (error) {
     console.error("connector pair failed:", (error as Error).name);

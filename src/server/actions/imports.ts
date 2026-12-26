@@ -4,10 +4,11 @@ import { PERSONAL } from "@/lib/mode";
 import { DEAL_FIELDS, type DealMapping, type Decisions, MAX_MT5_BYTES, MAX_MT5_ROWS, type Mt5Options } from "@/lib/mt5-import";
 import { type ImportFormat, MAX_REPORT_BYTES } from "@/lib/mt5-report";
 import { enter, enterInTurn } from "@/server/concurrency";
-import { withinLimit } from "@/server/connector-auth";
 import { RecordError } from "@/server/dal/core";
 import * as dal from "@/server/dal/imports";
+import { withSlot } from "@/server/rate-limit";
 import { requireUser } from "@/server/session";
+import { limitUser } from "@/server/user-limits";
 import { describeFailure, type Result } from "./results";
 
 async function run<T>(name: string, work: (viewer: Awaited<ReturnType<typeof requireUser>>) => Promise<T>): Promise<Result<T>> {
@@ -20,18 +21,25 @@ async function run<T>(name: string, work: (viewer: Awaited<ReturnType<typeof req
   }
 }
 
-/** P2K.2: reading a large file keeps the processor busy, so files are read two at a time, one per user, and each user has a limit. */
-const READS = { atOnce: 2, waiting: 20, waitMs: 20_000, perUser: 120, windowMs: 10 * 60_000 } as const;
+/**
+ * P2K.2: reading a large file keeps the processor busy, so files are read two at a time in this process. P2K.4: one per user (each user has
+ * one workspace) and the limit per user hold across all server processes.
+ */
+const READS = { atOnce: 2, waiting: 20, waitMs: 20_000, slotSeconds: 300 } as const;
+
+const BUSY = "Another file of yours is still being checked or imported. Wait for it, then try again. Nothing was imported.";
 
 async function oneFile<T>(viewer: { sub: string }, work: () => Promise<T>): Promise<T> {
   const leaveOwn = enter(`import:${viewer.sub}`, 1);
-  if (!leaveOwn) throw new RecordError("invalid", "Another file of yours is still being checked or imported. Wait for it, then try again. Nothing was imported.");
+  if (!leaveOwn) throw new RecordError("limited", BUSY, 10);
   try {
-    if (!withinLimit(`import:${viewer.sub}`, READS.perUser, READS.windowMs)) throw new RecordError("invalid", "Too many files in a short time. Wait 10 minutes, then try again. Nothing was imported.");
+    await limitUser(viewer, "import", "Nothing was imported.");
     const leave = await enterInTurn("import", READS.atOnce, READS.waiting, READS.waitMs);
-    if (!leave) throw new RecordError("invalid", "TradeAxis is reading other files right now. Try again in a moment. Nothing was imported.");
+    if (!leave) throw new RecordError("limited", "TradeAxis is reading other files right now. Try again in a moment. Nothing was imported.", 20);
     try {
-      return await work();
+      const slot = await withSlot("import", viewer.sub, 1, READS.slotSeconds, work);
+      if (!slot) throw new RecordError("limited", BUSY, 10);
+      return slot.done;
     } finally {
       leave();
     }

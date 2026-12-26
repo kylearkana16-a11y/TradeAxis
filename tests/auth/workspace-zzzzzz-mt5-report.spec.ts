@@ -216,6 +216,14 @@ test("P2I-R2: the demo account's own page, Overview and Calendar show its import
   await page.getByLabel("Overview environment").selectOption("real");
 });
 
+test("P2K.4: a report of 9 MB, more than 10 MB on its way, reaches the server whole", async () => {
+  const html = withSummary(reportHtml(REPORT)).toString("utf16le");
+  const large = Buffer.from(html.replace("</style>", `${" ".repeat(4_600_000)}</style>`), "utf16le");
+  expect(large.length).toBeGreaterThan(9_000_000);
+  await previewReport("large-report.html", large);
+  await expect(tab(/^New 0$/)).toBeVisible(); // every trade is recorded already
+});
+
 test("cleanup through the app: deleting the account removes its imported trades, deals, batches and rows", async () => {
   await open(page, "/accounts");
   await page.getByRole("button", { name: `Delete ${LABEL}` }).click();

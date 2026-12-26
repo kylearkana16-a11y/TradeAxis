@@ -3,6 +3,7 @@ import type { LiveEvent } from "@/lib/connector/live";
 import { PERSONAL } from "@/lib/mode";
 import { workspaceIdOf } from "@/server/dal/connector";
 import { follow } from "@/server/live-hub";
+import { takeRate } from "@/server/rate-limit";
 import { currentViewer } from "@/server/session";
 
 /**
@@ -12,12 +13,15 @@ import { currentViewer } from "@/server/session";
 export const dynamic = "force-dynamic";
 const LIFETIME_MS = 5 * 60_000;
 const PING_MS = 15_000;
-const refused = (status: number) => new Response(null, { status, headers: { "cache-control": "no-store" } });
+const refused = (status: number, retryAfter?: number) =>
+  new Response(null, { status, headers: { "cache-control": "no-store", ...(retryAfter !== undefined && { "retry-after": String(retryAfter) }) } });
 
 export async function GET(request: NextRequest) {
   if (!PERSONAL) return refused(404);
   const viewer = await currentViewer();
   if (!viewer) return refused(401);
+  const verdict = await takeRate("stream", viewer.sub);
+  if (!verdict.ok) return refused(429, verdict.retryAfter);
   let workspaceId: string;
   try {
     workspaceId = await workspaceIdOf(viewer);

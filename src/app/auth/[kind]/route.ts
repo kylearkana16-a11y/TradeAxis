@@ -3,6 +3,8 @@ import type { NextRequest } from "next/server";
 import { linkProblem } from "@/lib/auth";
 import { PERSONAL } from "@/lib/mode";
 import { serverAuthClient } from "@/server/auth-client";
+import { clientKey, UNKNOWN_CLIENT } from "@/server/connector-route";
+import { takeRate } from "@/server/rate-limit";
 import { verifiedViewer } from "@/server/session";
 
 /**
@@ -13,6 +15,11 @@ import { verifiedViewer } from "@/server/session";
 export async function GET(request: NextRequest, { params }: { params: Promise<{ kind: string }> }) {
   const { kind } = await params;
   if (!PERSONAL || !["callback", "recovery"].includes(kind)) notFound();
+  const sender = clientKey(request);
+  const verdict = sender === UNKNOWN_CLIENT ? null : await takeRate("linkAddress", sender);
+  if (verdict && !verdict.ok) {
+    return new Response("Too many attempts. Wait a few minutes, then open the link again.", { status: 429, headers: { "retry-after": String(verdict.retryAfter), "cache-control": "no-store", "content-type": "text/plain; charset=utf-8" } });
+  }
   const code = request.nextUrl.searchParams.get("code");
   const token = kind === "recovery" ? request.nextUrl.searchParams.get("token_hash") : null;
   const client = await serverAuthClient();

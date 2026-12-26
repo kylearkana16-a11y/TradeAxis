@@ -12,6 +12,7 @@ import { sha256 } from "@/server/connector-auth";
 import { type ConnectorOwner, type VerifiedClaims, withConnector } from "@/server/db";
 import { audit, type Db, EXPIRED, idleTooLong, inWorkspace, RecordError } from "./core";
 import { purgeDeleting, reserveCaptureFile, storeFile } from "./files";
+import { lockUsage, quotaRefusal } from "./usage";
 
 /**
  * P2J-R1 automatic trade screenshots (docs/backend/security.md "Automatic trade screenshots").
@@ -164,6 +165,8 @@ export async function authorizeCapture(tokenHash: string, request: CaptureReques
     if (Number(held.n) >= CAPTURE.holdCount || Number(held.bytes ?? 0) + request.image!.size > CAPTURE.holdBytes) {
       return refuse(429, "queue_full", "Screenshots are waiting to be saved. Open TradeAxis to save them; the connector tries again later.");
     }
+    // P2K.4: its room in the workspace storage is reserved now; the trigger on app.trade_captures refuses what does not fit.
+    await lockUsage(db, "storage", owner.workspaceId);
     const ticket = newUploadTicket();
     const row = await db.tradeCapture.create({
       data: {
@@ -172,6 +175,10 @@ export async function authorizeCapture(tokenHash: string, request: CaptureReques
       },
     });
     return { status: 200, body: { ok: true, captureId: row.id, uploadTicket: ticket, expiresIn: CAPTURE.ticketSeconds, maxBytes: CAPTURE.maxBytes } } as CaptureAnswer;
+  }).catch((error: unknown) => {
+    if (quotaRefusal(error) !== "storage") throw error;
+    // The code the connector already knows: it keeps the image, asks again later and gives up after a day.
+    return refuse(429, "queue_full", "The TradeAxis storage of this workspace is full. Remove files there to save new screenshots; the connector tries again later.");
   });
   return result ?? refuse(401, "revoked", "This connector is not authorized or was revoked. Authorize it again in TradeAxis.");
 }
