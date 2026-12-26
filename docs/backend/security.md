@@ -531,6 +531,7 @@ Built 2026-12-26. No migration, no new package, nothing bought.
 
 - **Inline styles stay allowed.** Charts, menus and the report window need them. They run no code, and the policy leaves them nowhere to send data.
 - **The demo build** keeps inline scripts, because its pages are built in advance and cannot carry a nonce. It has no sign-in and no private record.
+- **`strict-dynamic`:** a script that already runs may load further ones, as the framework does for its own files. The policy stops injected markup, not code that is already running.
 - **New code** never adds an inline script without the nonce (`x-nonce` in `src/app/layout.tsx`), a foreign script or `dangerouslySetInnerHTML`.
 
 **Requests from other sites.** Every request that changes something must name our own origin (`src/server/origin.ts`), or the proxy answers 403,
