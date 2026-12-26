@@ -6,6 +6,7 @@ import { publishCaptures } from "@/server/dal/captures";
 import { RecordError } from "@/server/dal/core";
 import * as dal from "@/server/dal/trading";
 import { requireUser } from "@/server/session";
+import { limitUser } from "@/server/user-limits";
 import { describeFailure, type Result } from "./results";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -37,6 +38,7 @@ function textFields<K extends string>(raw: unknown, keys: readonly K[]): Record<
 
 export async function loadTradingAction() {
   return run("load trading", async (viewer) => {
+    await limitUser(viewer, "records");
     await publishCaptures(viewer).catch(() => undefined);
     return dal.listTrading(viewer);
   });

@@ -25,7 +25,7 @@ export function ForgotForm({ notice }: { notice?: string }) {
           onChange={(e) => setEmail(e.target.value)}
           required
         />
-        <AuthMessage notice={state.sentAt ? SENT_NOTICE : notice} />
+        <AuthMessage error={state.error} notice={state.sentAt ? SENT_NOTICE : notice} />
         {state.sentAt ? (
           <ResendButton key={state.sentAt} sentAt={state.sentAt} pending={pending} />
         ) : (

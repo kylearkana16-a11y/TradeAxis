@@ -20,6 +20,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { VerifiedClaims } from "@/server/db";
 import { BUCKET, readObject, removeObjects, signRead, signReads, StorageFault, writeObject } from "@/server/storage";
 import { audit, type Db, dateColumn, inWorkspace, isoDate, isUniqueViolation, RecordError } from "./core";
+import { lockUsage, quotaRefusal, storageFull } from "./usage";
 
 /**
  * P2H private files, P2H-R strict lifecycle. Storage and the database share no transaction, so every file follows one explicit path:
@@ -272,6 +273,8 @@ export async function reserveFile(viewer: VerifiedClaims, input: ReserveInput): 
         }
         throw new RecordError("changed", "This upload expired. Choose the file again.");
       }
+      // P2K.4: reservations of one workspace are decided one after another; the trigger on app.files refuses what does not fit.
+      await lockUsage(db, "storage", workspaceId);
       await expireStale(db, workspaceId);
       const id = randomUUID();
       const base = {
@@ -328,13 +331,23 @@ export async function reserveFile(viewer: VerifiedClaims, input: ReserveInput): 
       return { fileId: id };
     });
 
+  const again = async (error: unknown): Promise<Reservation> => {
+    const refusal = quotaRefusal(error);
+    if (refusal === "unfinished") throw new RecordError("limited", "Many uploads of yours are not finished yet. Wait for them, then try again. Nothing was saved.", 60);
+    if (refusal !== "storage") throw error;
+    // Files waiting for their removal still use storage: finish that first, then ask once more.
+    await reconcileFiles(viewer).catch(() => undefined);
+    return reserve().catch(async (second: unknown) => {
+      throw quotaRefusal(second) === "storage" ? await storageFull(viewer, input.size) : second;
+    });
+  };
   try {
-    return await reserve();
+    return await reserve().catch(again);
   } catch (error) {
     // A concurrent duplicate of the same submission, or a concurrent upload that took the last slot.
     if (!isUniqueViolation(error)) throw error;
-    return reserve().catch((again: unknown) => {
-      throw isUniqueViolation(again) ? new RecordError("invalid", "Too many uploads at once for this record. Try again.") : again;
+    return reserve().catch(again).catch((second: unknown) => {
+      throw isUniqueViolation(second) ? new RecordError("invalid", "Too many uploads at once for this record. Try again.") : second;
     });
   }
 }
@@ -524,11 +537,15 @@ export async function storeFile(viewer: VerifiedClaims, fileId: string, bytes: U
   if (claimed.replay) return inWorkspace(viewer, (db, workspaceId) => linkedView(db, workspaceId, viewer, file));
   await validationProbe.at?.("validating", file.id);
 
-  // 2. The bytes themselves decide. Refused content never reaches Storage.
+  // 2. The bytes themselves decide. Refused content never reaches Storage. More bytes than reserved would pass the storage quota.
   const check = inspectFile(bytes, { name: file.originalName, mime: file.mime }, file.purpose as FilePurpose);
   if (!check.ok) {
     await endValidation(viewer, file.id, "rejected", "content");
     throw new RecordError("invalid", `${check.error} The file was not saved.`);
+  }
+  if (bytes.length > file.byteSize) {
+    await endValidation(viewer, file.id, "rejected", "content");
+    throw new RecordError("invalid", "The file is larger than the one that was chosen. Choose it again. Nothing was saved.");
   }
   const sha256 = createHash("sha256").update(bytes).digest("hex");
 

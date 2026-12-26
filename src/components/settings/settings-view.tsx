@@ -9,6 +9,7 @@ import { toggleTheme, useUi } from "@/state/ui-store";
 import { oneOf, useQueryState } from "@/state/use-query-state";
 import { CurrencySettings } from "./currency-settings";
 import { ProfileSettings } from "./profile-settings";
+import { UsageSettings } from "./usage-settings";
 
 const TABS = [
   ["profile", "Trader profile"],
@@ -61,6 +62,7 @@ function WorkspacePreferences() {
         </label>
       </div>
     </Card>
+    <UsageSettings />
     <CurrencySettings />
     </>
   );

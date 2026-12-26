@@ -8,11 +8,14 @@ import { publishCaptures } from "@/server/dal/captures";
 import { refreshRatesForPage } from "@/server/dal/fx-auto";
 import { openWorkspace } from "@/server/dal/workspace";
 import { requireUser } from "@/server/session";
+import { takeRate } from "@/server/rate-limit";
 import type { AccountStart } from "@/state/workspace-store";
 
 export default async function WorkspaceLayout({ children }: { children: ReactNode }) {
   if (!PERSONAL) return <AppShell>{children}</AppShell>;
   const viewer = await requireUser();
+  // P2K.4: far above anyone's own use. Past it a page says its records were not loaded, without reading them.
+  const allowed = (await takeRate("page", viewer.sub)).ok;
   const { profile } = await openWorkspace(viewer);
   // A failed read is shown as a failure. It never becomes an empty workspace or falls back to sample records.
   // Accounts, the financial ledger and the trading records are read in one transaction (P2G), so every page computes from one consistent
@@ -20,14 +23,14 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
   // P2I-R2: missing exchange rates are fetched first (server-side, cached as saved rates; checked at most once a minute per user, and
   // not at all with the provider off). A provider failure never blocks the page:
   // the records then convert with what is saved, disclosed as partial or stale.
-  const fx = await refreshRatesForPage(viewer, manilaToday()).catch((error: unknown) => {
+  const fx = !allowed ? null : await refreshRatesForPage(viewer, manilaToday()).catch((error: unknown) => {
     describeFailure("refresh exchange rates", error);
     return null;
   });
   // P2J-R1: automatic MT5 screenshots waiting for the owner's session are saved to the journal through the P2H-R path (at most 3 per
   // request; one indexed query when none waits). A failure never blocks the page; the capture stays held and is retried.
-  await publishCaptures(viewer).catch((error: unknown) => describeFailure("publish screenshots", error));
-  const accounts: AccountStart = await loadWorkspaceRecords(viewer).then(
+  if (allowed) await publishCaptures(viewer).catch((error: unknown) => describeFailure("publish screenshots", error));
+  const accounts: AccountStart = !allowed ? { status: "error" } : await loadWorkspaceRecords(viewer).then(
     (records) => ({ status: "ready" as const, ...records, fx: fx?.status ?? null, transientRates: fx?.rates ?? [] }),
     (error: unknown) => {
       const failure = describeFailure("load workspace", error);

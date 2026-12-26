@@ -9,7 +9,8 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // P2I: an MT5 CSV of up to 1 MB is sent as text to the import actions; JSON escaping can push it past the 1 MB default.
   // P2I-R: a native MT5 report of up to 10 MB travels as base64 (4/3 of its size).
-  experimental: { serverActions: { bodySizeLimit: "15mb" } },
+  // P2K.4: requests pass src/proxy.ts, whose own limit (10 MB by default) would cut off a report above about 7.5 MB.
+  experimental: { serverActions: { bodySizeLimit: "15mb" }, proxyClientMaxBodySize: "15mb" },
   turbopack: {
     root: __dirname,
     // A personal build holds no synthetic record.

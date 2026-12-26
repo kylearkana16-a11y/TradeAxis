@@ -7,11 +7,11 @@ import { revokeSelf } from "@/server/dal/connector";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
-  const gate = deviceGate(request, { rate: "capture", atOnce: 1, unpaired: "This connector is not paired." });
+  const gate = await deviceGate(request, { rate: "capture", atOnce: 1, unpaired: "This connector is not paired." });
   if ("refusal" in gate) return gate.refusal;
   try {
     const revoked = await revokeSelf(gate.hash);
-    return deviceAnswer(gate, revoked
+    return await deviceAnswer(gate, revoked
       ? { status: 200, body: { ok: true, status: "revoked" } }
       : { status: 401, body: { ok: false, code: "revoked", error: "This connector was already disconnected." } });
   } catch (error) {

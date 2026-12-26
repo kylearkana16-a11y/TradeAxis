@@ -1130,10 +1130,85 @@ The last three are the same within measurement noise. The rest of the first row 
 - **Tests:** `tests/db/permissions.test.ts`, `isolation.test.ts` (now every table), `grants.ts`.
 - **Open:** pages still load a workspace's complete history (measure again in the P2K load test).
 
+## P2K.4: shared rate limits, storage quota and usage controls (2026-12-26)
+
+Released 2026-12-26 (PR #52); migration owner-approved and applied. Owner acceptance pending. No formula, stored record, connector or
+automation-only rule changes. Rules: `security.md`, "Usage controls (P2K.4)".
+
+- **Migration `20261227000000_usage_controls`** (sha256 `05a205708ddad98b34d542fcd2993123f2c4fd9b69b50748178e51d06f5ef0fa`), applied to the official project 2026-12-26. It adds
+  three tables, their functions and three triggers, and changes no existing row, column, policy or right. Order: migration first, then the app. The
+  earlier app works on the new database; this app needs the migration.
+- **Shared limits** replace the per-process ones as the deciding count. The per-process ones stay in front, as a first stop and as the fallback.
+- **Quota:** 100 MB per workspace, 8 connected MT5 accounts, 1 import and 2 uploads at a time. Unchanged: 8 screenshots per trade, 3 MB per
+  screenshot, receipt or certificate, 2 MB per profile or strategy image, 10 MB per report.
+- **Usage** card in Workspace settings. The demo has none.
+- **Large reports:** Next.js cut request bodies at 10 MB, and a report travels as base64, so reports above about 7.5 MB failed. The limit is now
+  15 MB (`next.config.ts`), and a browser test previews a 9 MB report.
+
+### Measurements
+
+On this PC, PostgreSQL 17, synthetic data, four server processes with five connections each, through the real connector routes. Every user has
+one connected account that sends live figures every second (the maximum) and a saved message every three seconds. **These compare two versions
+on one computer. They are not a production capacity.** The official database is far away, so each database call takes longer there.
+
+Milliseconds, median / 95th percentile, first seconds left out:
+
+| Users | Live, before | Live, after | Saved message, before | Saved message, after | Refused by a limit |
+|---|---|---|---|---|---|
+| 10 | 0.5 / 10 | 0.9 / 12 | 30 / 65 | 30 / 49 | 0 |
+| 50 | 0.4 / 8 | 0.8 / 11 | 29 / 141 | 30 / 123 | 0 |
+| 100 (60 s, after only) | - | 0.6 / 2.4 | - | 24 / 78 | 0 |
+| 200 (14 s of warm-up) | 0.3 / 0.6 | 0.6 / 1.7 | 22 / 279 | 24 / 61 | 0 |
+| 250, all starting at once | 0.5 / 4,072 | 2,379 / 6,523 | 3,181 / 4,883 | 4,839 / 8,123 | 0 |
+| 500, all starting at once | 9,940 / 10,066 | 10,004 / 10,103 | 10,038 / 10,188 | 10,026 / 10,220 | 0 |
+
+- **200 users once running:** no meaningful difference. **250 starting at once:** both versions queue for the 20 connections and the new one
+  queues longer, because every process first asks for every connector. **500:** both versions overload this PC and refuse messages, which
+  connectors send again.
+- **Database writes by the limits:** 1,340 rows a minute with 100 users (about 13 per user), out of 7,540 in total. 8,000 messages a minute need
+  far fewer counts because a process takes several uses at once.
+- **One count:** 0.45 ms median alone, 0.7 ms with 5 connections, 3 ms with 20 (about 6,000 a second), 9 ms with 50.
+- **Atomic:** 20 connections asking about 5,500 times a second for one key with a limit of 1,000 got exactly 1,000.
+- **Table size:** 3 rows per connected user (280 KB with 100 users). 100,000 expired rows were removed by ordinary calls within seconds; the
+  file on disk (36 MB in that test) is reused, not given back.
+- **Quota calculation:** 1.3 ms with 100 files, 1.7 ms with 1,000, 7 ms with 10,000.
+
+**Verdict:** PostgreSQL is suitable. The connector's own database work reaches its limit first, not the counts. Redis is not recommended.
+
+### Estimated use
+
+Upper bounds from the measured rates, every user connected with one account and prices moving all day; 500 is extrapolated.
+
+| Users | Limit writes a minute | Requests a day (live and saved) | Files if every quota is full |
+|---|---|---|---|
+| 10 | 130 | 1.2 million | 1 GB |
+| 50 | 670 | 5.8 million | 5 GB |
+| 100 | 1,340 | 11.5 million | 10 GB |
+| 500 | 6,700 | 58 million | 50 GB |
+
+- **Requests are the main cost risk.** One account sends up to 115,000 a day, each one a function call on Vercel. Decide this with P2K.7, before P2L.
+- **Storage:** Supabase Free holds 1 GB of files for the whole project, so about 10 full workspaces.
+
+### Known limitations
+
+- **Vercel accepts request bodies up to 4.5 MB.** A report travels as base64, so reports above about 3.3 MB would be refused there. This must be
+  solved before P2L (`deployment.md`).
+- The limits on failed sign-ins for one email from everywhere are wide, but many addresses together can still use them up. The emailed
+  code or link stays available.
+- Without a trusted forwarding header (`TRADEAXIS_TRUSTED_PROXY`) sign-in has no limit per address, only per email.
+- Cleanup of unfinished uploads runs on use; there is no scheduled worker. Unfinished uploads count until then.
+- Replacing a file needs room for both files until the old one is removed.
+- Past the page limit (180 full page loads a minute) a page says its records were not loaded.
+- Live figures are still held in one server process (P2K.7).
+
 ## Exact next task
 
+**P2K.5** (public registration, authentication and onboarding), authorized 2026-12-26. Any migration needs its own owner approval. P2K.6 is not started.
+
+Owner verification of P2K.4 (sign in, open Workspace settings and check the Usage card).
+
 Owner verification of P2K.3 (sign in, edit a record, synchronize one MT5 account, compare its figures). Owner verification of P2K.2 stays pending (import a known MT5
-report, use one connection code, watch the connector keep synchronizing). P2K.4 is not started. Real-market verification of P2J stays pending:
+report, use one connection code, watch the connector keep synchronizing). Real-market verification of P2J stays pending:
 
 
 Owner verification of P2J-R2 together with P2J-R1 and P2J-R1-R: install connector 1.3.0 over 1.2.0, connect with a code, watch the live

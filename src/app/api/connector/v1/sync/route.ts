@@ -13,12 +13,12 @@ export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
   // Two at once: a repeated message may wait for the one it repeats.
-  const gate = deviceGate(request, { rate: "sync", atOnce: 2, unpaired: "This connector is not paired. Pair it in TradeAxis." });
+  const gate = await deviceGate(request, { rate: "sync", atOnce: 2, unpaired: "This connector is not paired. Pair it in TradeAxis." });
   if ("refusal" in gate) return gate.refusal;
   try {
     const body = await readJson(request, BODY.sync);
     if ("error" in body) return refuse(body.status, "invalid", body.error);
-    return deviceAnswer(gate, await ingestBatch(gate.hash, parseBatch(body.value)));
+    return await deviceAnswer(gate, await ingestBatch(gate.hash, parseBatch(body.value)));
   } catch (error) {
     console.error("connector sync failed:", (error as Error).name);
     return refuse(503, "unavailable", "TradeAxis could not save this message. The connector retries it.");

@@ -11,14 +11,14 @@ import { receiveLive } from "@/server/dal/connector";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
-  const gate = deviceGate(request, { rate: "live", atOnce: 4, unpaired: "This connector is not paired. Pair it in TradeAxis." });
+  const gate = await deviceGate(request, { rate: "live", atOnce: 4, unpaired: "This connector is not paired. Pair it in TradeAxis." });
   if ("refusal" in gate) return gate.refusal;
   try {
     const body = await readJson(request, BODY.sync);
     if ("error" in body) return refuse(body.status, "invalid", body.error);
     const batch = parseBatch(body.value);
     if ("error" in batch) return refuse(422, "invalid", batch.error);
-    return deviceAnswer(gate, await receiveLive(gate.hash, batch));
+    return await deviceAnswer(gate, await receiveLive(gate.hash, batch));
   } catch (error) {
     console.error("connector live failed:", (error as Error).name);
     return refuse(503, "unavailable", "TradeAxis could not check this connector. It tries again.");

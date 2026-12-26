@@ -12,8 +12,10 @@ export type Db = Prisma.TransactionClient;
 /** A refusal the owner can act on. Anything else is a fault and is reported as unavailable. */
 export class RecordError extends Error {
   constructor(
-    readonly code: "invalid" | "duplicate" | "missing" | "changed" | "dependent",
+    readonly code: "invalid" | "duplicate" | "missing" | "changed" | "dependent" | "limited",
     message: string,
+    /** With `limited`: after how many seconds the same request can work. Absent when waiting alone does not help (a full storage). */
+    readonly retryAfter?: number,
   ) {
     super(message);
   }
@@ -184,6 +186,16 @@ export const EXPIRED = "This connector was not used for 90 days and its authoriz
 /** One audit line. It names the changed fields, never their values, so no amount outlives a permanent deletion. */
 export const audit = (db: Db, viewer: VerifiedClaims, workspaceId: string, action: string, entityType: string, entityId: string, changes: object) =>
   db.auditEvent.create({ data: { workspaceId, actorId: viewer.sub, actorType: "user", action, entityType, entityId, changes } });
+
+/** Walks an error and its causes, for the database's own SQLSTATE. Prisma's codes (P1xxx to P6xxx) are none; it keeps the driver's error in `meta`. */
+export function sqlState(error: unknown): string | undefined {
+  for (let current = error, depth = 0; current && typeof current === "object" && depth < 5; depth++) {
+    const record = current as { code?: unknown; originalCode?: unknown; cause?: unknown; meta?: { code?: unknown; driverAdapterError?: unknown } };
+    for (const code of [record.originalCode, record.meta?.code, record.code]) if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code) && !/^P[1-9]/.test(code)) return code;
+    current = record.cause ?? record.meta?.driverAdapterError;
+  }
+  return undefined;
+}
 
 export const isUniqueViolation = (error: unknown) => (error as { code?: string } | null)?.code === "P2002";
 

@@ -146,6 +146,15 @@ Indexes beyond keys (P2K.3 added `trade_deals (account_id, position_ticket)` and
 `audit_events (workspace_id, created_at desc)`, `exchange_rates (workspace_id, base_currency, quote_currency, rate_date)`,
 `ledger_entries (fx_rate_id)`, `import_rows (trade_id)`, and every foreign key that no key above covers.
 
+### Usage controls (P2K.4, migration `20261227000000_usage_controls`, applied 2026-12-26)
+
+- **`usage_limits`:** storage bytes and connected accounts. One default row without a workspace; a row naming a workspace replaces it there.
+- **`rate_limits`:** one row per counted key and window. **`usage_slots`:** places held by running imports and uploads. Both are unlogged
+  (no write-ahead log; a database crash empties them) and hold minutes of data. Neither has a policy or a grant: only `take_rate`,
+  `refund_rate`, `take_slot` and `release_slot` reach them.
+- **Triggers:** `files_storage_quota`, `trade_captures_storage_quota` and `connector_devices_account_limit` refuse what would pass a limit
+  (SQLSTATE TX001 storage full, TX002 larger than its reservation, TX003 too many unfinished uploads, TX004 connected accounts).
+
 ## Entities evaluated and not given a table
 
 | Entity | Reason |

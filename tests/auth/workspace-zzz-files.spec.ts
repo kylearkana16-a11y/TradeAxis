@@ -441,6 +441,39 @@ test("responsive, light and dark: attachment controls at 390, 768 and 1440 px, w
   await page.setViewportSize({ width: 1440, height: 900 });
 });
 
+test("P2K.4: Usage shows the stored files, a full workspace says so and refuses a new file, and saved files stay", async () => {
+  const [{ used }] = await sql<{ used: string }>("SELECT sum(byte_size)::text AS used FROM app.files");
+  const mb = `${(Math.ceil((Number(used) / 1048576) * 10) / 10).toLocaleString("en-US")} MB`;
+  const card = () => page.locator(".info-card").filter({ has: page.getByRole("heading", { name: "Usage", exact: true }) });
+  await open(page, "/settings?tab=workspace");
+  await expect(card()).toContainText(`${mb} of 100 MB`);
+  await expect(card()).toContainText("8 accounts, 8 free");
+  await expect(card().getByRole("progressbar", { name: "Storage used" })).toHaveAttribute("aria-valuenow", used);
+  await expect(card()).not.toContainText(/upgrade|plan|price/i);
+  for (const [mode, width] of [["dark", 1440], ["light", 390]] as const) {
+    await theme(mode);
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await card().scrollIntoViewIfNeeded();
+    await shot(`usage-${mode}-${width}`);
+  }
+  await theme("dark");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  const files = await sql("SELECT id FROM app.files WHERE status = 'ready' ORDER BY id");
+  await sql("INSERT INTO app.usage_limits (workspace_id, storage_bytes, connected_accounts) VALUES ($1, 1, 8)", [ids.workspace]);
+  try {
+    await page.reload();
+    await expect(card()).toContainText("Storage is full. Saved files stay");
+    await open(page, "/settings");
+    await page.locator('input[type="file"]').first().setInputFiles(file("full.png", png(77)));
+    await expect(page.getByText("Storage is full:", { exact: false }).first()).toBeVisible();
+    expect(await sql("SELECT id FROM app.files WHERE status = 'ready' ORDER BY id")).toEqual(files);
+  } finally {
+    await sql("DELETE FROM app.usage_limits WHERE workspace_id = $1", [ids.workspace]);
+  }
+});
+
 test("L: permanently deleting the account removes its screenshots and certificate files, and nothing unrelated", async () => {
   const strategyFiles = await readyFiles("strategy");
   const receiptFiles = await readyFiles("receipt");

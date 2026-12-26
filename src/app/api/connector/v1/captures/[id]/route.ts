@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const gate = deviceGate(request, { rate: "capture", atOnce: 2 });
+  const gate = await deviceGate(request, { rate: "capture", atOnce: 2 });
   if ("refusal" in gate) return gate.refusal;
   try {
     const { id } = await params;
@@ -26,7 +26,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         ? refuse(413, "too_large", "The screenshot is larger than 3 MB. Nothing was saved.")
         : refuse(400, "interrupted", "The upload was interrupted. Nothing was saved; the connector tries again.");
     }
-    return deviceAnswer(gate, await receiveCapture(gate.hash, id.toLowerCase(), ticket, body.bytes));
+    return await deviceAnswer(gate, await receiveCapture(gate.hash, id.toLowerCase(), ticket, body.bytes));
   } catch (error) {
     console.error("capture upload failed:", (error as Error).name);
     return refuse(503, "unavailable", "TradeAxis could not save this screenshot. The connector tries again.");

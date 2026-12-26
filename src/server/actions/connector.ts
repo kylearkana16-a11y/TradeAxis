@@ -7,6 +7,7 @@ import * as captures from "@/server/dal/captures";
 import * as dal from "@/server/dal/connector";
 import { installerInfo } from "@/server/installer";
 import { requireUser } from "@/server/session";
+import { limitUser } from "@/server/user-limits";
 import { describeFailure, type Result } from "./results";
 
 /**
@@ -40,7 +41,10 @@ export async function installerInfoAction() {
 }
 
 export async function createPairingAction() {
-  return run("create pairing code", (viewer) => dal.createPairing(viewer));
+  return run("create pairing code", async (viewer) => {
+    await limitUser(viewer, "authorize");
+    return dal.createPairing(viewer);
+  });
 }
 
 export async function approveDeviceAction(deviceId: string, zone: string) {
@@ -56,11 +60,15 @@ export async function disconnectAccountAction(accountId: string) {
 }
 
 export async function requestSyncAction(accountId: string) {
-  return run("request sync", (viewer) => dal.requestSync(viewer, id(accountId)));
+  return run("request sync", async (viewer) => {
+    await limitUser(viewer, "authorize");
+    return dal.requestSync(viewer, id(accountId));
+  });
 }
 
 export async function liveAccountAction(accountId: string) {
   return run("load live account", async (viewer) => {
+    await limitUser(viewer, "account");
     // P2J-R1: while Live MT5 Data is open it refreshes every 15 s; each refresh also publishes held screenshots in the owner's own
     // session (the only identity allowed to write Storage), so they appear within seconds instead of at the next page load.
     await captures.publishCaptures(viewer).catch((error: unknown) => describeFailure("publish screenshots", error));
@@ -78,7 +86,8 @@ export async function resolveCandidateAction(accountId: string, position: string
 
 /** P2J-R: the owner approves accounts a TradeAxis Connector detected. The link's accounts are parsed again; matches are found on the server. */
 export async function authorizeDesktopAction(challenge: string, encoded: string, picks: unknown) {
-  return run("authorize connector", (viewer) => {
+  return run("authorize connector", async (viewer) => {
+    await limitUser(viewer, "authorize");
     const detected = parseDetected(typeof encoded === "string" ? encoded : "");
     if ("error" in detected) throw new RecordError("invalid", detected.error);
     if (!Array.isArray(picks)) throw new RecordError("invalid", "Choose at least one account to connect.");
@@ -92,7 +101,8 @@ export async function authorizeDesktopAction(challenge: string, encoded: string,
 
 /** P2J-R2: one short-lived connection code for the accounts the owner selected; it replaces any code still waiting. */
 export async function createConnectCodeAction(picks: unknown) {
-  return run("create connection code", (viewer) => {
+  return run("create connection code", async (viewer) => {
+    await limitUser(viewer, "authorize");
     if (!Array.isArray(picks)) throw new RecordError("invalid", "Select at least one account.");
     // One more than allowed, so a longer list is refused instead of shortened.
     const list = picks.slice(0, CONNECT_CODE.maxAccounts + 1).map((p: unknown) => {

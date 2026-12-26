@@ -4,6 +4,7 @@ import { PERSONAL } from "@/lib/mode";
 import { enterInTurn } from "@/server/concurrency";
 import { noteToken, RATE, sha256, withinLimit } from "@/server/connector-auth";
 import { answer, BODY, clientKey, readJson, refuse, UNKNOWN_CLIENT } from "@/server/connector-route";
+import { takeRate } from "@/server/rate-limit";
 import { redeemConnectCode } from "@/server/dal/connector";
 
 /**
@@ -20,8 +21,12 @@ export async function POST(request: NextRequest) {
   // Attempts are limited per address and never for everyone together. Senders without a known address share one count, so there only a
   // wrong code is refused by it: a correct one always connects.
   const client = clientKey(request);
-  const within = withinLimit(`connect:${client}`, RATE.connect.limit, RATE.connect.windowMs);
-  if (!within && client !== UNKNOWN_CLIENT) return refuse(429, "rate", TOO_MANY);
+  const local = withinLimit(`connect:${client}`, RATE.connect.limit, RATE.connect.windowMs);
+  // The count all server processes share; not asked once this one already refuses.
+  const shared = local ? await takeRate("connect", client) : null;
+  const within = shared?.ok === true;
+  const wait = shared && !shared.ok ? shared.retryAfter : RATE.connect.windowMs / 1000;
+  if (!within && client !== UNKNOWN_CLIENT) return refuse(429, "rate", TOO_MANY, wait);
   const body = await readJson(request, BODY.small);
   if ("error" in body) return refuse(body.status, "invalid", body.error);
   const parsed = parseConnectRequest(body.value);
@@ -35,7 +40,7 @@ export async function POST(request: NextRequest) {
       for (const account of result.accounts) noteToken(sha256(account.token), true, client);
       return answer(200, { ok: true, ...result });
     }
-    if (!within) return refuse(429, "rate", TOO_MANY);
+    if (!within) return refuse(429, "rate", TOO_MANY, wait);
     return refuse(410, "code", "This code does not work. It may be mistyped, expired, already used or replaced by a newer one. Generate a new code in TradeAxis.");
   } catch (error) {
     console.error("connector code failed:", (error as Error).name);

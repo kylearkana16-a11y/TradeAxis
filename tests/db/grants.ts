@@ -61,6 +61,11 @@ export const EDITABLE: Record<string, string[]> = {
 /** Tables the app only reads and adds to. */
 export const CLOSED = ["account_snapshots", "audit_events", "goals", "journal_images", "strategy_accounts", "strategy_images", "sync_runs", "trading_events"];
 
+/** Tables the app only reads (P2K.4): the database owner alone changes limits. usage.test.ts covers its isolation. */
+export const READ_ONLY = ["usage_limits"];
+/** Tables only database functions reach (P2K.4). */
+export const UNREACHABLE = ["rate_limits", "usage_slots"];
+
 /** Tables whose rows the app deletes itself. Everything else goes only with its parent, through the foreign keys. */
 export const DELETABLE = [
   "accounts", "certificates", "connector_devices", "files", "journal_images", "ledger_entries", "open_positions", "pending_orders", "prop_firms",

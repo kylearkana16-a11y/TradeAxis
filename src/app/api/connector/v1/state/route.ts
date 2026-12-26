@@ -8,14 +8,14 @@ import { reportState } from "@/server/dal/captures";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
-  const gate = deviceGate(request, { rate: "capture", atOnce: 2 });
+  const gate = await deviceGate(request, { rate: "capture", atOnce: 2 });
   if ("refusal" in gate) return gate.refusal;
   try {
     const body = await readJson(request, BODY.small);
     if ("error" in body) return refuse(body.status, "invalid", body.error);
     const parsed = parseStateReport(body.value);
     if ("error" in parsed) return refuse(422, "invalid", parsed.error);
-    return deviceAnswer(gate, await reportState(gate.hash, parsed));
+    return await deviceAnswer(gate, await reportState(gate.hash, parsed));
   } catch (error) {
     console.error("connector state failed:", (error as Error).name);
     return refuse(503, "unavailable", "TradeAxis could not save the connector state. The connector tries again.");

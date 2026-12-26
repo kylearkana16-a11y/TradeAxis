@@ -43,6 +43,7 @@ export function CodeForm() {
         </form>
       )}
       <form action={requestAction} className="grid gap-4">
+        <AuthMessage error={request.error} />
         {sentAt ? (
           <>
             <input type="hidden" name="email" value={email} />
