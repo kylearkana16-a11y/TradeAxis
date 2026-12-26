@@ -1,6 +1,6 @@
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, inject, test, vi } from "vitest";
-import { CLOSED, DELETABLE, EDITABLE, READ_ONLY, UNREACHABLE } from "./grants";
+import { CLOSED, DELETABLE, EDITABLE, PERSONAL_RECORDS, READ_ONLY, UNREACHABLE } from "./grants";
 import { as, insert, seedWorkspace } from "./seed";
 
 const admin = new Client(inject("adminUrl"));
@@ -24,7 +24,7 @@ const asA = (sql: string, values: unknown[] = []) => as(app, a.user, () => app.q
 
 test("every table of the database is covered here and has row level security", async () => {
   const { rows } = await admin.query("SELECT tablename, rowsecurity FROM pg_tables WHERE schemaname = 'app' AND tablename <> '_prisma_migrations' ORDER BY 1");
-  expect(rows.map((r) => r.tablename)).toEqual([...OWNED, ...READ_ONLY, ...UNREACHABLE, "user_profiles", "workspaces"].sort());
+  expect(rows.map((r) => r.tablename)).toEqual([...OWNED, ...READ_ONLY, ...UNREACHABLE, ...PERSONAL_RECORDS, "user_profiles", "workspaces"].sort());
   expect(rows.every((r) => r.rowsecurity)).toBe(true);
 });
 

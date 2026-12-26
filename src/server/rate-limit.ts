@@ -29,9 +29,13 @@ export const RULES = {
   messageEmail: { limit: 10, seconds: 60 * MINUTE },
   linkAddress: { limit: 30, seconds: 10 * MINUTE },
   password: { limit: 10, seconds: 10 * MINUTE },
-  // For the registration endpoints of the public launch; none exists while registration is off.
+  // Registration (P2K.5), each message sent again included. One address gets at most one message a minute, whatever asked for it.
   registerAddress: { limit: 5, seconds: 60 * MINUTE },
   registerEmail: { limit: 3, seconds: 60 * MINUTE },
+  messageCooldown: { limit: 1, seconds: MINUTE },
+  // Account settings of a signed-in user.
+  profile: { limit: 60, seconds: 10 * MINUTE },
+  export: { limit: 5, seconds: 60 * MINUTE },
   // Connector, per address.
   connect: { limit: 10, seconds: 10 * MINUTE },
   pair: { limit: 10, seconds: 10 * MINUTE },

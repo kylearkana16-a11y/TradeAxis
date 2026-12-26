@@ -328,7 +328,7 @@ describe("workspace isolation", () => {
     const { rows } = await admin.query(
       "SELECT c.relrowsecurity AS rls, count(*)::int AS n FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'app' AND c.relkind = 'r' AND c.relname <> '_prisma_migrations' GROUP BY 1",
     );
-    expect(rows).toEqual([{ rls: true, n: 32 }]);
+    expect(rows).toEqual([{ rls: true, n: 35 }]);
     const grants = await admin.query(
       "SELECT privilege_type FROM information_schema.role_table_grants WHERE grantee = 'tradeaxis_app' AND table_schema = 'app' AND table_name = 'audit_events' ORDER BY 1",
     );

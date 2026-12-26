@@ -1,5 +1,6 @@
 import { DesktopAuthorize } from "@/components/accounts/desktop-authorize";
 import { Notice, PageHeader, PanelHead } from "@/components/common/primitives";
+import { SyncConsent } from "@/components/onboarding/sync-consent";
 import { Card } from "@/components/ui/card";
 import { CHALLENGE, matchCode, parseDetected } from "@/lib/connector/protocol";
 import { PERSONAL } from "@/lib/mode";
@@ -35,7 +36,9 @@ export default async function ConnectorAuthorizePage({ searchParams }: { searchP
   return (
     <>
       {header}
-      <DesktopAuthorize challenge={c} encoded={a} code={matchCode(c)} device={device} items={items} />
+      <SyncConsent>
+        <DesktopAuthorize challenge={c} encoded={a} code={matchCode(c)} device={device} items={items} />
+      </SyncConsent>
     </>
   );
 }

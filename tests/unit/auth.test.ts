@@ -18,7 +18,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe("accepted sessions", () => {
   test("the owner's, and nobody else's", () => {
-    expect(viewerFrom(claims, NOW)).toEqual({ sub: OWNER, email: "a@example.com", provedMailbox: false });
+    expect(viewerFrom(claims, NOW)).toEqual({ sub: OWNER, email: "a@example.com", provedMailbox: false, secondFactor: false });
     expect(viewerFrom(undefined)).toBeNull();
     for (const wrong of [
       { sub: "0d6b3f0c-7f0a-4a55-9b57-6d1f3c1e1a11" }, { sub: undefined }, { role: "anon" }, { role: "service_role" }, { is_anonymous: true },
@@ -37,7 +37,7 @@ describe("accepted sessions", () => {
 });
 
 test("only the sign-in pages are open to visitors", () => {
-  for (const path of ["/login", "/login/code", "/forgot-password", "/auth/callback", "/auth/recovery"]) expect(isPublicPath(path)).toBe(true);
+  for (const path of ["/login", "/login/code", "/forgot-password", "/auth/callback", "/auth/recovery", "/register", "/auth/confirm"]) expect(isPublicPath(path)).toBe(true);
   for (const path of ["/", "/journal/1", "/reset-password", "/login/", "/login/other", "/loginx", "//login"]) expect(isPublicPath(path)).toBe(false);
 });
 

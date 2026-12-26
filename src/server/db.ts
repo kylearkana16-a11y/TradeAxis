@@ -6,6 +6,15 @@ import { readServerEnv } from "./env";
 /** Claims of a session that the server has verified. Never build them from request input. */
 export interface VerifiedClaims {
   sub: string;
+  /** Supabase's session id. With it, a session that was ended stops working at once instead of when its access token expires. */
+  sessionId?: string;
+}
+
+/** The session was ended elsewhere, or its account was deleted. Nothing was read or written. */
+export class SessionEnded extends Error {
+  constructor() {
+    super("session ended");
+  }
 }
 
 // Kept on `globalThis` so a development reload reuses the pool instead of opening another.
@@ -21,18 +30,22 @@ function client() {
 }
 
 /** The user of this transaction for row level security, and UTC: saved instants must not depend on the server's or role's own time zone. */
-const actAs = (db: Prisma.TransactionClient, sub: string) =>
-  db.$queryRaw`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub })}, true), set_config('TimeZone', 'UTC', true)`;
+async function actAs(db: Prisma.TransactionClient, sub: string, sessionId: string | null = null) {
+  // P2K.5: the check travels with the statement every transaction needs anyway, so it costs no extra round trip.
+  const [{ ended }] = await db.$queryRaw<{ ended: boolean }[]>`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub })}, true),
+    set_config('TimeZone', 'UTC', true), app.session_ended(${sub}::uuid, ${sessionId}::uuid) AS ended`;
+  if (ended) throw new SessionEnded();
+}
 
 /**
  * The only way to the database. Runs `work` in one transaction that row level security limits to this user.
  * The claims end with the transaction, so a pooled connection never carries them to another user.
  */
-export function withUser<T>(claims: VerifiedClaims, work: (db: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+export function withUser<T>(claims: VerifiedClaims, work: (db: Prisma.TransactionClient) => Promise<T>, timeout?: number): Promise<T> {
   return client().$transaction(async (db) => {
-    await actAs(db, claims.sub);
+    await actAs(db, claims.sub, claims.sessionId);
     return work(db);
-  });
+  }, timeout ? { timeout } : undefined);
 }
 
 export interface ConnectorOwner {

@@ -144,7 +144,7 @@ jobs:
           docker exec "$db" sh -c 'pg_dump -U postgres -Fc --schema=app -f /tmp/app.dump postgres && createdb -U postgres restore_check &&
             pg_restore -U postgres --no-owner --exit-on-error -d restore_check /tmp/app.dump'
           count=$(docker exec "$db" psql -U postgres -d restore_check -tAc "select count(*) from pg_tables where schemaname = 'app' and tablename <> '_prisma_migrations' and rowsecurity")
-          test "$count" = 32
+          test "$count" = 35
 
   # A personal build with real sign-in, against Supabase's own Auth server and a mail catcher on the runner. No message leaves it.
   auth:
@@ -206,6 +206,16 @@ jobs:
           docker exec "$(docker ps --format '{{.Names}}' | grep '^supabase_db_')" psql -U postgres -tAc \
             "select (select count(*) from app.user_profiles), (select count(*) from app.workspaces), (select count(*) from app.accounts), (select count(*) from app.prop_firms), (select count(*) from app.account_connections), (select count(*) from app.ledger_entries), (select count(*) from app.payout_settlements), (select count(*) from auth.users), (select count(*) from app.trades), (select count(*) from app.journal_entries), (select count(*) from app.strategy_accounts), (select count(*) from app.strategies), (select count(*) from app.exchange_rates), (select string_agg(base_currency, ',') from app.workspaces), (select count(*) from app.files), (select count(*) from app.certificates), (select count(*) from storage.objects)" | tee counts
           grep -qx '1|1|0|0|0|0|0|1|0|0|0|3|15|USD|0|0|0' counts
+      # P2K.5: the same build and database with registration open, as two new synthetic users would meet it. Closed is the committed setting.
+      - name: Open registration on the disposable stack
+        run: |
+          npx --yes supabase@2.109.1 stop > /dev/null
+          sed -i '0,/^enable_signup = false/s//enable_signup = true/' supabase/config.toml
+          npx --yes supabase@2.109.1 start -x realtime,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor,postgrest > /dev/null
+      - run: npm run test:auth:public -- --trace=retain-on-failure --reporter=list,html
+        env:
+          TRADEAXIS_REGISTRATION: open
+          PLAYWRIGHT_HTML_OPEN: never
       # Synthetic evidence of the authenticated acceptance: PDFs (A4 and Letter), HTML and CSV exports, database readback and timings.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

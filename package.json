@@ -16,6 +16,7 @@
     "test:db": "vitest run --config vitest.db.config.mts",
     "test:e2e": "playwright test",
     "test:auth": "playwright test --config playwright.auth.config.ts",
+    "test:auth:public": "playwright test --config playwright.public.config.ts",
     "db:status": "prisma migrate status",
     "db:deploy": "prisma migrate deploy",
     "db:app-role": "node scripts/app-role.mjs",

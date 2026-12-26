@@ -6,9 +6,8 @@ The restricted role, grants, policies and isolation tests exist since P2B.3, aut
 
 **Public deployment policy (permanent owner decision, 2026-12-24).** TradeAxis launches as a public multi-user application on Vercel.
 There will be no private beta, invitation-only registration or email allowlist, and each user is never approved manually. The table below
-describes the current personal setup, which stays in place during development. P2K adds public registration, email verification, password
-recovery for every user, configurable email limits and resend cooldown, automatic individual workspaces, anti-spam and registration abuse
-protection, and multi-user isolation tests across every module. P2L rotates the exposed credentials before public access and opens
+describes the current personal setup, which stays in place during development. P2K.5 built public registration and everything around it
+("Public accounts" at the end); it stays closed until P2L. P2L rotates the exposed credentials before public access and opens
 registration. Plan: `deployment.md`.
 
 
@@ -24,8 +23,8 @@ registration. Plan: `deployment.md`.
 `getClaims()` verifies the token. `getSession()` on the server does not, so it is never used for a decision. Permanent deletion checks the user
 again with `getUser()`, because a token stays valid for a short time after a user is disabled.
 
-A session ended elsewhere can still open pages until its access token expires, at most one hour, because `getClaims()` checks it without
-asking Supabase. The session cookies are httpOnly, so the browser client (`src/lib/supabase/browser.ts`) has no session.
+`getClaims()` checks a token without asking Supabase. Since P2K.5 every database transaction also asks whether the session was ended, so a
+session ended in TradeAxis stops at its next request instead of within an hour. The session cookies are httpOnly, so the browser client (`src/lib/supabase/browser.ts`) has no session.
 
 ### Email
 
@@ -36,7 +35,7 @@ asking Supabase. The session cookies are httpOnly, so the browser client (`src/l
 - Supabase's own link works only in the browser profile that asked. The branded recovery link carries the one-time token instead
   (`token_hash`) and works in any browser on this computer, because the owner's mail opened elsewhere twice. Anyone who reads that email
   and reaches this server could therefore use the link; until the app has a public address, that means this computer or its network.
-  Before a public address, put a button between the link and its use: mail scanners open links.
+  Since P2K.5 a button sits between the link and its use (`/auth/confirm`), so a mail scanner that opens it uses nothing up.
 
 - The page never shows that Supabase refused a message, because it refuses only for a known address. The server log does:
   `auth: recovery message not sent (over_email_send_rate_limit)`. A refused link is logged there too, without its code.
@@ -404,7 +403,9 @@ In force since 2026-12-26 (owner-approved migration).
 | Emailed code or recovery message | address / email | 20 / 10 an hour |
 | Emailed link | address | 30 in 10 minutes |
 | Password change | user | 10 in 10 minutes |
-| Registration (no endpoint exists yet) | address / email | 5 / 3 an hour |
+| Registration, sending it again included (P2K.5; closed until P2L) | address / email | 5 / 3 an hour |
+| Any emailed message while registration is open (P2K.5) | email | 1 a minute |
+| Profile, consents, sessions, guide / data export (P2K.5) | user | 60 in 10 minutes / 5 an hour |
 | Connection code, pairing | address | 10 in 10 minutes |
 | Desktop approval polling | address | 300 in 10 minutes |
 | Refused connector tokens | address | 30 in 10 minutes |
@@ -463,3 +464,49 @@ P2J-R1 final corrections (2026-12-25):
 
 Background publication (without the owner's session) was evaluated and not built: it needs an unrestricted or long-lived credential
 (service-role key, stored refresh token, or S3 keys).
+
+## Public accounts (P2K.5)
+
+Built 2026-12-26. Migration `20261228000000_public_onboarding` applied the same day with owner approval. Closed until P2L.
+
+**Two switches, both closed.** Supabase refuses sign-ups (`enable_signup = false`), and the app needs `TRADEAXIS_REGISTRATION=open`. The app
+refuses to start open on a hosted project unless `APP_URL` is public, visitors' addresses come from a trusted proxy (Vercel or
+`TRADEAXIS_TRUSTED_PROXY=1`), and every legal text in `src/lib/consent.ts` is marked approved. All are drafts now. While closed, only
+`TRADEAXIS_OWNER_ID` is accepted, as before.
+
+| Risk | What happens |
+| --- | --- |
+| Registering somebody else's address | The form takes an address only. The password is chosen behind the emailed link, so nobody can set one for a mailbox they cannot read |
+| Finding out who has an account | Same answer for every address on registration, recovery and codes. Messages are sent after the answer, so its time says nothing |
+| Mail scanners and replay | Opening a link shows a button; only the button uses the one-time token, which works once and for an hour. A new link replaces the old one |
+| Being signed in to a stranger's account | After registering, the user signs in with the address and password. A sign-in link works only in the browser that asked for it (httpOnly cookie) |
+| Mass registration and mail flooding | The limits above, one message a minute per address, and a hidden field that only programs fill in. A CAPTCHA would need owner approval |
+| Weak passwords | 12 to 72 characters; common ones, runs, repeats and the user's own address are refused |
+| Stolen session | Settings, Security lists sessions and ends them. A changed or reset password ends all of them |
+| Open redirect | Sign-in returns only to fixed pages or the connector's authorization page |
+
+- **Sessions:** `app.user_sessions` keeps an id, the browser's name ("Chrome on Windows") and two times; no address. `app.session_ended` is asked
+  in the same statement that sets the user, before any record is read.
+- **Consents:** one line per answer in `app.user_consents` with document, version and the database's time. The app can add lines, never change
+  or delete one. Terms, privacy and data processing are required before anything loads; MT5 synchronization is asked before the first
+  connection, screenshots per account, marketing is optional. Withdrawing the MT5 consent disconnects every connector.
+- **Data collected:** names, username, country, time zone, currency and "how did you hear" are all optional. Date of birth is not asked, because
+  nothing needs it. No device location is requested.
+- **Export:** `/api/account/export`, one JSON file of the user's own records, without token hashes or storage addresses.
+- **Deletion:** password, typed phrase, then connectors are revoked, private files removed through the Storage API, and all records, the profile
+  and the sign-in deleted in one transaction (`app.delete_account`). If a file cannot be removed, nothing else is deleted and it can be
+  repeated. One line stays in `app.account_deletions`: a hash of the user id, three counts and the time. Backups made earlier still hold the
+  data until they are deleted; the retention period is an open legal question. The owner's account of a personal installation cannot be
+  deleted this way.
+- **Profile time zone** is a preference. Trading days still follow Asia/Manila, so no figure changes.
+
+### Two-factor readiness
+
+TOTP is switched on in `supabase/config.toml`, and the verified session already says whether a second factor was passed (`secondFactor`, from
+the token's `aal`). Not built yet: enrolment, the question at sign-in, recovery codes, and asking for it before a password change, export or
+deletion. Settings says it is not available.
+
+### Known limits
+
+- The check against leaked passwords is a paid Supabase option and is not used.
+- The first password also sends the "password changed" message, which uses up one of the hourly messages.

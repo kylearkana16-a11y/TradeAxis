@@ -10,7 +10,7 @@ import { PasswordField } from "./password-field";
 
 export const authLink = "text-[13px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline";
 
-export function LoginForm({ notice, next }: { notice?: string; next?: string | null }) {
+export function LoginForm({ notice, next, registration }: { notice?: string; next?: string | null; registration?: boolean }) {
   const [state, action, pending] = useActionState(signIn, {});
   // Kept here, because React clears a form's own values after its action.
   const [email, setEmail] = useState("");
@@ -42,6 +42,14 @@ export function LoginForm({ notice, next }: { notice?: string; next?: string | n
           Sign in by email
         </Link>
       </div>
+      {registration && (
+        <p className="mt-4 mb-0 border-t border-border pt-4 text-[13px] text-muted-foreground">
+          New to TradeAxis?{" "}
+          <Link className="font-medium text-foreground underline underline-offset-4" href="/register">
+            Create account
+          </Link>
+        </p>
+      )}
     </>
   );
 }
