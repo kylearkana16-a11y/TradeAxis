@@ -39,7 +39,7 @@ and the host name. `DIRECT_URL` for the Prisma CLI only encrypts (`sslmode=requi
 `main` with its personal build. The settings stay in one place, `Downloads\TradeAxis\.env.local`.
 
 - **Already running:** it opens the browser and starts nothing.
-- **An older TradeAxis is running:** it asks before stopping it, and stops only a Next.js server.
+- **An older TradeAxis is running:** it asks before stopping it, and stops only a Next.js server or an earlier launcher.
 - **Another program holds port 3000:** it leaves that alone and says so.
 - **Reach:** the server answers on this computer only (127.0.0.1 and ::1), no longer on the home network.
 - **After a release:** stop the server, then in that folder `git checkout --detach origin/main`, `npm ci` when `package-lock.json` changed, and build

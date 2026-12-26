@@ -23,8 +23,9 @@ export function listeners(netstat, port) {
   return [...new Set(found.filter((m) => m && Number(m[1]) === port).map((m) => Number(m[2])))];
 }
 
-/** Only `next start` run by Node.js is ever offered to be stopped. */
-export const isNextServer = (commandLine) => /node(\.exe)?"?\s/i.test(commandLine) && /next[\\/]dist[\\/]bin[\\/]next"?\s+start\b/i.test(commandLine);
+/** Only `next start` and this launcher, both run by Node.js, are ever offered to be stopped. */
+export const isOwnServer = (commandLine) =>
+  /node(\.exe)?"?\s/i.test(commandLine) && /next[\\/]dist[\\/]bin[\\/]next"?\s+start\b|scripts[\\/]start-local\.mjs\b/i.test(commandLine);
 
 const connects = (host, port) =>
   new Promise((resolve) => {
@@ -78,7 +79,7 @@ async function main() {
   if (state === "foreign") stop(`Port ${port} is used by another program. It was left alone, and TradeAxis was not started.`);
   if (state === "older") {
     const pids = listeners(execFileSync("netstat", ["-ano", "-p", "TCP"], { encoding: "utf8" }) + execFileSync("netstat", ["-ano", "-p", "TCPv6"], { encoding: "utf8" }), port);
-    if (!pids.length || !pids.every((pid) => isNextServer(commandLineOf(pid)))) stop(`Another version of TradeAxis answers at ${address}. Close it, then start again.`);
+    if (!pids.length || !pids.every((pid) => isOwnServer(commandLineOf(pid)))) stop(`Another version of TradeAxis answers at ${address}. Close it, then start again.`);
     if (!process.stdin.isTTY) stop(`An older TradeAxis is running at ${address}. Close it, then start again.`);
     const ask = createInterface({ input: process.stdin, output: process.stdout });
     const answer = await ask.question("An older TradeAxis is running. Stop it and start the released version? [y/N] ");
