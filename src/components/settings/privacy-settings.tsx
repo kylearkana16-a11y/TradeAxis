@@ -21,7 +21,7 @@ import { refreshFromServer } from "@/components/accounts/mt5-connect";
 export function PrivacySettings() {
   const { publicAccount } = useMe();
   return (
-    <>
+    <div className="grid gap-4">
       {publicAccount && <Consents />}
       <Card className="panel info-card">
         <h2>Export your data</h2>
@@ -29,7 +29,7 @@ export function PrivacySettings() {
         <a className={buttonVariants()} href="/api/account/export" download><Download aria-hidden="true" /> Download my data</a>
       </Card>
       {publicAccount && <DeleteAccount />}
-    </>
+    </div>
   );
 }
 

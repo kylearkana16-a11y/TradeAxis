@@ -19,7 +19,7 @@ export function SecuritySettings() {
   const { accounts } = useWorkspace();
   const connected = accounts.filter((a) => a.connection?.sync && !["not_connected", "disconnected"].includes(a.connection.sync.state)).length;
   return (
-    <>
+    <div className="grid gap-4">
       <ChangePassword />
       <Sessions />
       <Card className="panel info-card">
@@ -33,7 +33,7 @@ export function SecuritySettings() {
         <DetailPair label="Status" value="Not available yet" />
         <p>Until then, use a long password that you use nowhere else.</p>
       </Card>
-    </>
+    </div>
   );
 }
 
