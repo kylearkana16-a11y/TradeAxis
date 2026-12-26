@@ -467,7 +467,7 @@ Background publication (without the owner's session) was evaluated and not built
 
 ## Public accounts (P2K.5)
 
-Built 2026-12-26. Needs migration `20261228000000_public_onboarding` (awaiting owner approval). Closed until P2L.
+Built 2026-12-26. Migration `20261228000000_public_onboarding` applied the same day with owner approval. Closed until P2L.
 
 **Two switches, both closed.** Supabase refuses sign-ups (`enable_signup = false`), and the app needs `TRADEAXIS_REGISTRATION=open`. The app
 refuses to start open on a hosted project unless `APP_URL` is public, visitors' addresses come from a trusted proxy (Vercel or

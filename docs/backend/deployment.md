@@ -40,6 +40,20 @@ TradeAxis launches as a **public multi-user application on Vercel**.
 | Private files (P2H, P2H-R) details | Per-user storage quotas decided (Supabase Free: 1 GB of Storage per project, shared by every user; 50 MB per file globally, the app caps at 3 MB); malware scanning reviewed (none today; files are never executed or rendered by the server); upload abuse protection (rate limit per user and IP on `/api/files/{id}` and on reservations; uploads pass through the app server, so each one costs a function invocation and up to 3 MB of request body, under Vercel's 4.5 MB limit); a scheduled cleanup worker for workspaces whose owner never returns (P2H-R cleanup runs only on use today); the two-user Storage policy tests (`tests/auth/storage-policies.spec.ts`) pass against the public configuration; the file backup routine (`operations.md`, "Private files") has a schedule |
 | Security and regression | Automated security tests (secrets in the bundle, headers, auth bypass, RLS catalog) and the full unit, database and browser suites pass in CI |
 
+## Launch gates (owner, 2026-12-26)
+
+Every line must be verified before public registration is enabled. State on 2026-12-26: none is complete.
+
+| Gate | State |
+| --- | --- |
+| Bot and registration spam protection | Limits per address and per email and a hidden field are built. No CAPTCHA: needs an owner decision. Not tested on a public address |
+| Authentication and email delivery limits | Built in the app. The Supabase and SMTP values for launch are not chosen; Gmail SMTP is set to 10 messages an hour |
+| Real registration and password recovery email | Not tested to an address outside the Supabase organization. The new email templates are not pushed |
+| Terms of Service and Privacy Policy | Drafts. Need qualified review and the owner's approval |
+| Two-factor authentication | Prepared only: no enrolment, question at sign-in or recovery codes (`security.md`, "Two-factor readiness"). The owner accepts the remaining risk or has it built |
+| Account deletion and private file cleanup | Built and tested in CI against Supabase's own Auth and Storage. The scheduled cleanup worker and the retention period of backups are open |
+| Credential rotation and production security | Not done. First step of P2L below |
+
 ## P2L: production deployment (owner authorization required)
 
 1. **Rotate exposed credentials before public access.** That means the `postgres` password, the secret/service role key, the `tradeaxis_app`

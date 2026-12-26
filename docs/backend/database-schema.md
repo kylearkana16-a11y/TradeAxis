@@ -155,7 +155,7 @@ Indexes beyond keys (P2K.3 added `trade_deals (account_id, position_ticket)` and
 - **Triggers:** `files_storage_quota`, `trade_captures_storage_quota` and `connector_devices_account_limit` refuse what would pass a limit
   (SQLSTATE TX001 storage full, TX002 larger than its reservation, TX003 too many unfinished uploads, TX004 connected accounts).
 
-### Public accounts (P2K.5, migration `20261228000000_public_onboarding`, awaiting owner approval)
+### Public accounts (P2K.5, migration `20261228000000_public_onboarding`, applied 2026-12-26)
 
 - **`user_profiles`:** first and last name, unique `username`, `heard_from`, `onboarding` (pending or done), `guide_hidden`, `guide_done`. Existing
   profiles start as done with the guide hidden.

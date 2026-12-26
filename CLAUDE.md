@@ -341,6 +341,9 @@ Full plan: `docs/backend/deployment.md`.
    the planned Pro level, up to the 8-account limit. The P2K.4 limits and all security rules stay on. Never add a payment, checkout, card
    request, feature lock, automatic charge or trial expiry. Free, Essential and Pro prices are provisional and belong to Phase 3 (on hold):
    `docs/ROADMAP.md`, "Public testing access and future pricing".
+7. Profile and ranking visibility is private by default (permanent owner decision, 2026-12-26). Public profiles and leaderboards belong to
+   Phase 3 (on hold).
+8. Never open registration before every line of `docs/backend/deployment.md`, "Launch gates", is verified.
 
 ## Temporary Public Repository (owner decision, 2026-12-24)
 

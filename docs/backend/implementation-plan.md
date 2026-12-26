@@ -1215,7 +1215,7 @@ sign-in. No new dependency or paid service, no change to formulas or to the read
 - **Testing access:** every user gets every function. There is no plan, price, payment or lock in the code or the database; the P2K.4 limits hold.
 - **Personal installation (registration closed):** no consent screen, welcome window or account deletion; the owner's profile is marked as onboarded.
 - **Migration** `20261228000000_public_onboarding` (sha256 `d217b4188ad36169f19d4429dc1eb8f7c2a0b9ff1866e5941a7b2d18968790a0`): additive, rehearsed,
-  **not applied**. See `operations.md`.
+  applied 2026-12-26 with owner approval, every existing row unchanged. See `operations.md`.
 - **Tests:** `tests/unit/public-accounts.test.ts`, `tests/db/public-accounts.test.ts`, `tests/auth-public` (two new users in a real browser against
   Supabase's own Auth and Storage in CI, inside the "Sign-in tests" check).
 - **Open:** legal review of the texts and of how long backups may keep deleted data; two-factor enrolment; a transactional email provider; the real
@@ -1223,7 +1223,8 @@ sign-in. No new dependency or paid service, no change to formulas or to the read
 
 ## Exact next task
 
-**P2K.5:** owner approval of migration `20261228000000_public_onboarding`, then apply it, merge the pull request and verify. P2K.6 is not started.
+**P2K.5:** owner verification: sign in, open Settings (profile, Security, Privacy and data), save a profile field and reload. Then the owner decides on
+P2K.6, which is not started. Registration stays closed: `deployment.md`, "Launch gates".
 
 Owner verification of P2K.4 (sign in, open Workspace settings and check the Usage card).
 
