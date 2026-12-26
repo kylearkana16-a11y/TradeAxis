@@ -31,6 +31,28 @@ test("sidebar navigation reaches every section", async ({ page }) => {
   }
 });
 
+test("every answer carries the browser protections, and they last while the app is used", async ({ page, request }) => {
+  for (const path of ["/", "/analytics", "/icon.svg", "/missing"]) {
+    const headers = (await request.get(path)).headers();
+    expect(headers["x-frame-options"], path).toBe("DENY");
+    expect(headers["x-content-type-options"], path).toBe("nosniff");
+    expect(headers["referrer-policy"], path).toBe("same-origin");
+    expect(headers["permissions-policy"], path).toContain("camera=()");
+    expect(headers["cross-origin-opener-policy"], path).toBe("same-origin");
+    // Plain http here: a browser must not be told to insist on https.
+    expect(headers["strict-transport-security"], path).toBeUndefined();
+    expect(headers["x-powered-by"], path).toBeUndefined();
+    if (path !== "/icon.svg") expect(headers["content-security-policy"], path).toMatch(/object-src 'none'.*frame-ancestors 'none'/);
+  }
+  await open(page, "/");
+  for (const [name, path, heading = name] of PAGES) {
+    await page.locator("#sidebar").getByRole("link", { name, exact: true }).click();
+    await expect(page).toHaveURL(path);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(heading);
+  }
+  await open(page, "/");
+});
+
 test("theme and sidebar collapse persist across reloads", async ({ page }) => {
   await open(page, "/");
   const expanded = await sidebarWidth(page);

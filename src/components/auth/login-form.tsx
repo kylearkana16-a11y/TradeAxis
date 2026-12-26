@@ -6,12 +6,14 @@ import { Button } from "@/components/ui/button";
 import { TextField } from "@/components/ui/field";
 import { signIn } from "@/server/actions/auth";
 import { AuthHeading, AuthMessage } from "./auth-card";
+import { useBotCheck } from "./bot-check";
 import { PasswordField } from "./password-field";
 
 export const authLink = "text-[13px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline";
 
-export function LoginForm({ notice, next, registration }: { notice?: string; next?: string | null; registration?: boolean }) {
+export function LoginForm({ notice, next, registration, botKey }: { notice?: string; next?: string | null; registration?: boolean; botKey?: string }) {
   const [state, action, pending] = useActionState(signIn, {});
+  const { check, waiting } = useBotCheck(botKey, "sign-in", state);
   // Kept here, because React clears a form's own values after its action.
   const [email, setEmail] = useState("");
   return (
@@ -29,8 +31,9 @@ export function LoginForm({ notice, next, registration }: { notice?: string; nex
           required
         />
         <PasswordField id="password" label="Password" autoComplete="current-password" />
+        {check}
         <AuthMessage error={state.error} notice={notice} />
-        <Button type="submit" variant="primary" className="w-full" busy={pending}>
+        <Button type="submit" variant="primary" className="w-full" busy={pending} disabled={waiting}>
           {pending ? "Signing in…" : "Sign in"}
         </Button>
       </form>

@@ -179,6 +179,43 @@ test("the owner signs in to an empty workspace on the current day", async () => 
   await expect(page).toHaveURL("/forgot-password");
 });
 
+test("a private page runs only its own scripts, and answers no other site", async ({ browser, request }) => {
+  const own = await browser.newContext({ storageState: await context.storageState() });
+  const tab = await own.newPage();
+  const nonces = new Set<string>();
+  for (const path of ["/", "/accounts", "/imports", "/settings"]) {
+    const headers = (await tab.goto(path))!.headers();
+    nonces.add(/script-src 'nonce-([^']+)' 'strict-dynamic';/.exec(headers["content-security-policy"])![1]);
+    expect(headers["cache-control"], path).toMatch(/private.*no-store|no-store.*private/);
+  }
+  expect(nonces.size).toBe(4);
+  await expect(tab.locator("html[data-workspace]")).toHaveCount(1);
+  // What an injected piece of markup would try.
+  await tab.evaluate(() => {
+    const script = document.createElement("script");
+    script.textContent = "window.injected = 'inline'";
+    document.body.append(script);
+    document.body.insertAdjacentHTML("beforeend", `<img src="missing:" onerror="window.injected='attribute'"><iframe src="https://attacker.example"></iframe><base href="https://attacker.example/">`);
+  });
+  await tab.waitForTimeout(500);
+  expect(await tab.evaluate(() => (window as { injected?: string }).injected)).toBeUndefined();
+  expect(await tab.evaluate(() => document.baseURI)).toContain("http://localhost:3000/");
+
+  // The signed-in browser's cookies, sent by a page of another site.
+  const from = (origin: string, site: string) => ({ headers: { origin, "sec-fetch-site": site, "x-tradeaxis-import": "1", "x-tradeaxis-upload": "1" }, data: "x", maxRedirects: 0 });
+  for (const path of ["/", "/settings", "/api/imports/confirm", "/api/files/6d1f3c1e-7f0a-4a55-9b57-0d6b3f0c1a11"]) {
+    expect((await tab.request.post(path, from("https://attacker.example", "cross-site"))).status(), path).toBe(403);
+    expect((await tab.request.post(path, from("http://localhost:3000", "same-site"))).status(), path).toBe(403);
+  }
+  expect((await tab.request.get("/api/live", { headers: { "sec-fetch-site": "cross-site" } })).status()).toBe(403);
+  // From our own page the damaged file itself is refused; without a session nothing is read.
+  expect((await tab.request.post("/api/imports/preview", from("http://localhost:3000", "same-origin"))).status()).toBe(422);
+  const visitor = await request.post("/api/imports/preview", from("http://localhost:3000", "same-origin"));
+  expect(visitor.status()).toBe(307);
+  expect(new URL(visitor.headers().location, "http://localhost:3000").pathname).toBe("/login");
+  await own.close();
+});
+
 test("the session lasts across reloads and tabs, and nothing private is kept in the browser", async () => {
   await open(page, "/settings");
   await expect(page.getByLabel("Email address")).toHaveValue(EMAIL);

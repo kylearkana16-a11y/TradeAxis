@@ -224,9 +224,10 @@ const NUMERIC = /^-?\d+(\.\d+)?$/;
 
 export function reportXlsx(r: FixtureReport, extra: ZipPart[] = [], sheetPrefix = ""): Buffer {
   const shared: string[] = [];
+  const known = new Map<string, number>();
   const index = (s: string) => {
-    const at = shared.indexOf(s);
-    return at >= 0 ? at : shared.push(s) - 1;
+    if (!known.has(s)) known.set(s, shared.push(s) - 1);
+    return known.get(s)!;
   };
   const rows = reportRows(r)
     .map((cells, i) => {

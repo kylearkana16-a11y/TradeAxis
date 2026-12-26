@@ -37,16 +37,17 @@ import {
   type Mt5Report,
   parseReport,
   type ReportFormat,
-  toBase64,
 } from "@/lib/mt5-report";
 import { centsText, signedCents } from "@/lib/trades/manual-trade";
-import { confirmImportAction, listImportsAction, previewImportAction } from "@/server/actions/imports";
+import { listImportsAction } from "@/server/actions/imports";
+import type { ImportPreview, ImportSaved } from "@/server/import-run";
+import { sendImport } from "@/lib/import-transfer";
 import { callServer } from "@/state/saved-records";
 import { putSaved, putSavedTrades, useWorkspace } from "@/state/workspace-store";
 
 type Position = SerializedReview["positions"][number];
 type Line = SerializedReview["lines"][number];
-type Preview = Extract<Awaited<ReturnType<typeof previewImportAction>>, { ok: true }>["data"];
+type Preview = ImportPreview;
 type History = Extract<Awaited<ReturnType<typeof listImportsAction>>, { ok: true }>["data"];
 type Filter = "all" | "new" | "duplicate" | "ambiguous" | "other";
 
@@ -80,12 +81,12 @@ interface CsvStaged {
   mapping: DealMapping;
   decimal: DecimalMark;
 }
-/** P2I-R: a native MT5 report, sent to the server as its own bytes (base64) and read again there. */
+/** P2I-R: a native MT5 report, sent to the server as its own bytes and read again there. */
 interface ReportStaged {
   kind: "report";
   name: string;
   format: ReportFormat;
-  data: string;
+  data: Uint8Array;
   report: Mt5Report;
 }
 type Staged = CsvStaged | ReportStaged;
@@ -173,7 +174,7 @@ export function Mt5ImportView() {
         return;
       }
       setError("");
-      setStaged({ kind: "report", name: source.name, format: format!, data: toBase64(data!), report: parsed.report });
+      setStaged({ kind: "report", name: source.name, format: format!, data: data!, report: parsed.report });
       return;
     }
     const read = await readMt5File(source);
@@ -198,13 +199,15 @@ export function Mt5ImportView() {
 
   const request = () =>
     report
-      ? { fileName: report.name, format: report.format, data: report.data, options: { timeZone } }
+      ? { file: report.data, meta: { fileName: report.name, format: report.format, options: { timeZone } } }
       : csv && {
-          fileName: csv.name,
-          format: "csv",
-          text: csv.text,
-          mapping: csv.mapping,
-          options: { headerLine: csv.headerLine, timeZone, dateOrder, decimal: csv.decimal },
+          file: csv.text,
+          meta: {
+            fileName: csv.name,
+            format: "csv",
+            mapping: csv.mapping,
+            options: { headerLine: csv.headerLine, timeZone, dateOrder, decimal: csv.decimal },
+          },
         };
 
   async function check() {
@@ -213,7 +216,7 @@ export function Mt5ImportView() {
     setBusy("checking");
     setError("");
     reset();
-    const answer = await callServer(() => previewImportAction(body));
+    const answer = await sendImport<ImportPreview>("preview", body.meta, body.file);
     setBusy("");
     if (answer.ok) setPreview(answer.data);
     else setError(answer.error);
@@ -224,7 +227,7 @@ export function Mt5ImportView() {
     if (!body || !preview) return;
     setBusy("importing");
     setError("");
-    const answer = await callServer(() => confirmImportAction(body, preview.digest, decisions));
+    const answer = await sendImport<ImportSaved>("confirm", { ...body.meta, digest: preview.digest, decisions }, body.file);
     setBusy("");
     if (!answer.ok) {
       setError(answer.error);

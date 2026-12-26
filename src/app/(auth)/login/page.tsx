@@ -3,6 +3,7 @@ import { LoginForm } from "@/components/auth/login-form";
 import { LINK_NOTICES, safeReturn } from "@/lib/auth";
 import { readServerEnv } from "@/server/env";
 import { currentViewer } from "@/server/session";
+import { botSiteKey } from "@/server/turnstile";
 import { PERSONAL } from "@/lib/mode";
 
 const NOTICES: Record<string, string> = {
@@ -17,5 +18,5 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const params = await searchParams;
   const next = safeReturn(params.next);
   if (!PERSONAL || (await currentViewer())) redirect(next ?? "/");
-  return <LoginForm notice={NOTICES[params.notice ?? ""] ?? (next ? "Sign in to authorize TradeAxis Connector." : undefined)} next={next} registration={readServerEnv().registration} />;
+  return <LoginForm notice={NOTICES[params.notice ?? ""] ?? (next ? "Sign in to authorize TradeAxis Connector." : undefined)} next={next} registration={readServerEnv().registration} botKey={botSiteKey()} />;
 }

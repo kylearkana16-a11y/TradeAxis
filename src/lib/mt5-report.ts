@@ -986,10 +986,3 @@ export function accountMismatch(report: Pick<ReportAccount, "login" | "server" |
   }
   return null;
 }
-
-/** Base64 of bytes, in pieces so a large report does not overflow the call stack. */
-export function toBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
-}
