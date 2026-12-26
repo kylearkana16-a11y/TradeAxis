@@ -190,15 +190,29 @@ test("a private page runs only its own scripts, and answers no other site", asyn
   }
   expect(nonces.size).toBe(4);
   await expect(tab.locator("html[data-workspace]")).toHaveCount(1);
-  // What an injected piece of markup would try.
-  await tab.evaluate(() => {
-    const script = document.createElement("script");
-    script.textContent = "window.injected = 'inline'";
-    document.body.append(script);
-    document.body.insertAdjacentHTML("beforeend", `<img src="missing:" onerror="window.injected='attribute'"><iframe src="https://attacker.example"></iframe><base href="https://attacker.example/">`);
+  // Injected markup, first as part of the server's own answer, then added to the open page. (A script that running code creates is allowed by
+  // `strict-dynamic`: whoever can do that runs code already.)
+  const hit = "window.injected='yes'";
+  const ran = () => tab.evaluate(() => (window as { injected?: string }).injected ?? "no");
+  await tab.route("**/settings", async (route) => {
+    const answer = await route.fetch();
+    const bad = `<script>${hit}</script><script nonce="guessed">${hit}</script><script src="https://attacker.example/x.js"></script><img src="x:" onerror="${hit}">`;
+    await route.fulfill({ response: answer, body: (await answer.text()).replace("</body>", `${bad}</body>`) });
   });
-  await tab.waitForTimeout(500);
-  expect(await tab.evaluate(() => (window as { injected?: string }).injected)).toBeUndefined();
+  const refused: string[] = [];
+  tab.on("console", (m) => /Content Security Policy/i.test(m.text()) && refused.push(m.text()));
+  await tab.goto("/settings");
+  await expect.poll(() => refused.length).toBeGreaterThanOrEqual(4);
+  expect(await ran()).toBe("no");
+  await tab.unroute("**/settings");
+  await tab.goto("/");
+  refused.length = 0;
+  await tab.evaluate((code) => {
+    document.body.insertAdjacentHTML("beforeend", `<img src="x:" onerror="${code}"><iframe src="https://attacker.example"></iframe><base href="https://attacker.example/"><a id="bad" href="javascript:${code}">x</a>`);
+    document.getElementById("bad")!.click();
+  }, hit);
+  await expect.poll(() => refused.length).toBeGreaterThanOrEqual(4);
+  expect(await ran()).toBe("no");
   expect(await tab.evaluate(() => document.baseURI)).toContain("http://localhost:3000/");
 
   // The signed-in browser's cookies, sent by a page of another site.
