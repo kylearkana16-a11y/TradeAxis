@@ -146,7 +146,7 @@ Indexes beyond keys (P2K.3 added `trade_deals (account_id, position_ticket)` and
 `audit_events (workspace_id, created_at desc)`, `exchange_rates (workspace_id, base_currency, quote_currency, rate_date)`,
 `ledger_entries (fx_rate_id)`, `import_rows (trade_id)`, and every foreign key that no key above covers.
 
-### Usage controls (P2K.4, migration `20261227000000_usage_controls`, awaits owner approval)
+### Usage controls (P2K.4, migration `20261227000000_usage_controls`, applied 2026-12-26)
 
 - **`usage_limits`:** storage bytes and connected accounts. One default row without a workspace; a row naming a workspace replaces it there.
 - **`rate_limits`:** one row per counted key and window. **`usage_slots`:** places held by running imports and uploads. Both are unlogged

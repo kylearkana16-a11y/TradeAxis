@@ -393,7 +393,7 @@ Tested in `tests/unit/resource-limits.test.ts`, `tests/db/abuse.test.ts` and `co
 
 ## Usage controls (P2K.4)
 
-Built; its migration awaits owner approval.
+In force since 2026-12-26 (owner-approved migration).
 
 **Limits** (`RULES` in `src/server/rate-limit.ts`), counted by all server processes together in `app.take_rate`, one atomic statement:
 

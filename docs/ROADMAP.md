@@ -98,8 +98,9 @@ Design, blockers and owner decisions: `docs/backend/implementation-plan.md`.
 | P2K.1 | Security and capacity assessment | Complete 2026-12-26. The full report is private and stays off GitHub; owner decisions are in `docs/backend/implementation-plan.md`, "P2K.2" |
 | P2K.2 | Server security and abuse prevention: bounded report parsing, request limits, fair rate limits, short transactions | **Built 2026-12-26** on `feat/p2k2-server-hardening`, no migration, no new dependency, no formula or interface change. **Ready for owner verification.** Details: `docs/backend/implementation-plan.md`, "P2K.2" |
 | P2K.3 | Database security and performance: least-privilege grants, protected broker values, faster workspace policies, patched dependencies | **Released 2026-12-26** (PR #51), owner verification pending. Migration `20261226000000_database_hardening` applied with owner approval, every row unchanged; no formula or interface change. Details: `docs/backend/implementation-plan.md`, "P2K.3" |
-| P2K.4 | Limits shared by every server process, storage quota, connected-account limit, Usage in Workspace settings | **Built 2026-12-26** on `feat/p2k4-usage-controls` (PR #52), PostgreSQL only. **Migration `20261227000000_usage_controls` awaits owner approval; not applied, not merged.** Details: `docs/backend/implementation-plan.md`, "P2K.4" |
-| P2K.5 and later | Remaining public-readiness steps. P2K.7: shared live transport, Supabase Realtime preferred, after security and performance tests | Not started; each needs separate owner approval |
+| P2K.4 | Limits shared by every server process, storage quota, connected-account limit, Usage in Workspace settings | **Released 2026-12-26** (PR #52), PostgreSQL only. Migration `20261227000000_usage_controls` owner-approved and applied. Owner acceptance pending. Details: `docs/backend/implementation-plan.md`, "P2K.4" |
+| P2K.5 | Public registration, email verification, password recovery, onboarding, profile, consent records, sessions, data export and account deletion. Registration stays closed on the official project until P2L | Authorized 2026-12-26; any migration needs its own approval |
+| P2K.6 and later | Remaining public-readiness steps. P2K.7: shared live transport, Supabase Realtime preferred, after security and performance tests | Not started; each needs separate owner approval |
 | P2L | Public deployment on Vercel (owner authorization required): rotate exposed credentials before public access; production environment variables; Supabase production authentication URLs; Vercel deployment; public email registration with no per-user owner approval; approved SMTP rate limits; verify real email delivery, registration, login, password recovery, MT5 sync and workspace isolation; production acceptance tests | Not started |
 
 ## Temporary public repository
@@ -114,6 +115,17 @@ Permanent owner decision, 2026-12-24. TradeAxis launches as a public multi-user 
 beta, invitation-only registration or email allowlist, and public registration never needs the owner to approve each user. Until P2L, keep
 the personal authentication settings, the official Supabase project and the Gmail SMTP credentials, and do not deploy. Details:
 `docs/backend/deployment.md`.
+
+## Public testing access and future pricing
+
+Permanent owner decision, 2026-12-26.
+
+- During P2L public testing every registered tester gets every implemented dashboard function free of charge, at the planned Pro level:
+  up to 8 connected MT5 accounts, near-real-time synchronization, automatic history and journal, broker-permitted screenshots, analytics,
+  financial reports, strategies, calendar, certificates and imports. The P2K.4 limits stay on.
+- No payment, checkout, card, feature lock, automatic charge or trial expiry during public testing.
+- **Provisional proposal, Phase 3 only (on hold):** Free $0, Essential $14.99 and Pro $29.99 a month, a 7-day Pro trial, account and
+  synchronization limits per tier, optional account, storage and VPS add-ons. Prices and entitlements wait for measured infrastructure costs.
 
 ## Deferred to the backend phases
 

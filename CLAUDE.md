@@ -335,6 +335,10 @@ Full plan: `docs/backend/deployment.md`.
    limits, verify real email delivery, registration, login, password recovery, MT5 sync and workspace isolation, and run production
    acceptance tests.
 5. No paid service without the owner's approval.
+6. Public testing access (permanent owner decision, 2026-12-26): during P2L every registered tester gets every implemented function free, at
+   the planned Pro level, up to the 8-account limit. The P2K.4 limits and all security rules stay on. Never add a payment, checkout, card
+   request, feature lock, automatic charge or trial expiry. Free, Essential and Pro prices are provisional and belong to Phase 3 (on hold):
+   `docs/ROADMAP.md`, "Public testing access and future pricing".
 
 ## Temporary Public Repository (owner decision, 2026-12-24)
 

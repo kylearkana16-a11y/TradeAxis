@@ -1132,10 +1132,10 @@ The last three are the same within measurement noise. The rest of the first row 
 
 ## P2K.4: shared rate limits, storage quota and usage controls (2026-12-26)
 
-Built on `feat/p2k4-usage-controls` (PR #52). **Blocked on owner approval of the migration.** No formula, stored record, connector or
+Released 2026-12-26 (PR #52); migration owner-approved and applied. Owner acceptance pending. No formula, stored record, connector or
 automation-only rule changes. Rules: `security.md`, "Usage controls (P2K.4)".
 
-- **Migration `20261227000000_usage_controls`** (sha256 `05a205708ddad98b34d542fcd2993123f2c4fd9b69b50748178e51d06f5ef0fa`), not applied to the official project. It adds
+- **Migration `20261227000000_usage_controls`** (sha256 `05a205708ddad98b34d542fcd2993123f2c4fd9b69b50748178e51d06f5ef0fa`), applied to the official project 2026-12-26. It adds
   three tables, their functions and three triggers, and changes no existing row, column, policy or right. Order: migration first, then the app. The
   earlier app works on the new database; this app needs the migration.
 - **Shared limits** replace the per-process ones as the deciding count. The per-process ones stay in front, as a first stop and as the fallback.
@@ -1203,10 +1203,12 @@ Upper bounds from the measured rates, every user connected with one account and 
 
 ## Exact next task
 
-**Owner decision on the P2K.4 migration** (`operations.md`, "Migrating the official project"). After approval: fresh backup, apply, verify, merge PR #52.
+**P2K.5** (public registration, authentication and onboarding), authorized 2026-12-26. Any migration needs its own owner approval. P2K.6 is not started.
+
+Owner verification of P2K.4 (sign in, open Workspace settings and check the Usage card).
 
 Owner verification of P2K.3 (sign in, edit a record, synchronize one MT5 account, compare its figures). Owner verification of P2K.2 stays pending (import a known MT5
-report, use one connection code, watch the connector keep synchronizing). P2K.5 is not started. Real-market verification of P2J stays pending:
+report, use one connection code, watch the connector keep synchronizing). Real-market verification of P2J stays pending:
 
 
 Owner verification of P2J-R2 together with P2J-R1 and P2J-R1-R: install connector 1.3.0 over 1.2.0, connect with a code, watch the live
