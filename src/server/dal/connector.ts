@@ -866,8 +866,10 @@ const LIVE_TRUST = { checkMs: 30_000, trustMs: 60_000 } as const;
 
 async function checkLiveDevice(tokenHash: string): Promise<LiveDevice | ConnectorAnswer> {
   const before = changeCount();
-  const found = await withConnector("device", tokenHash, async (db, owner): Promise<LiveDevice | ConnectorAnswer> => {
+  const found = await withConnector("device", tokenHash, async (db, owner): Promise<LiveDevice | ConnectorAnswer | null> => {
     const d = await db.connectorDevice.findUniqueOrThrow({ where: { id: owner.deviceId } });
+    // Revoked between finding its token and reading its row.
+    if (d.status === "revoked") return null;
     if (idleTooLong(d, now())) return refuse(401, "expired", EXPIRED);
     const account = d.accountId ? await db.account.findFirst({
       where: { id: d.accountId, workspaceId: owner.workspaceId },

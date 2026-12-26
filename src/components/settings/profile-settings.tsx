@@ -110,6 +110,11 @@ export function ProfileSettings() {
           <Button size="small" onClick={removePhoto} disabled={PERSONAL ? !profile.photoFileId : !profile.photo}>
             Remove photo
           </Button>
+          {PERSONAL && (
+            <span className="profile-status mt-2 block" role="status">
+              {status}
+            </span>
+          )}
         </Card>
         {PERSONAL ? <PersonalProfile /> : (
         <Card className="panel profile-form">

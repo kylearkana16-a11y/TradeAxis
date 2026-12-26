@@ -227,16 +227,20 @@ test("the getting-started guide follows saved records, hides and comes back", as
   await expect(ana).toHaveURL("/analytics");
   await open(ana, "/");
   await expect(guide).toContainText("2 of 6 done");
+  // The screen changes at once; a full page load right after would cut the save off.
+  const saved = (hidden: boolean) => expect.poll(async () => (await one("SELECT guide_hidden FROM app.user_profiles WHERE id = $1", [ids.user])).guide_hidden).toBe(hidden);
   await guide.getByRole("button", { name: "Hide getting started" }).click();
   await expect(guide).toHaveCount(0);
+  await saved(true);
   await open(ana, "/settings?tab=workspace");
-  await Promise.all([ana.waitForResponse((r) => Boolean(r.request().headers()["next-action"])), ana.getByLabel("Show getting started").check()]);
+  await ana.getByLabel("Show getting started").check();
+  await saved(false);
   await open(ana, "/");
   await expect(guide).toBeVisible();
 });
 
 test("a tester has every feature and the full capacity, free of charge", async () => {
-  for (const [path, title] of [["/accounts", "Accounts"], ["/analytics", "Analytics"], ["/calendar", "Calendar"], ["/certificates", "Certificates"], ["/finances", "Finances"], ["/imports", "Import"], ["/journal", "Journal"], ["/reports", "Reports"], ["/strategies", "Strategies"]] as const) {
+  for (const [path, title] of [["/accounts", "Accounts"], ["/analytics", "Analytics"], ["/calendar", "Calendar"], ["/certificates", "Certificates"], ["/finances", "Finances"], ["/imports", "Import"], ["/journal", "Trade journal"], ["/reports", "Reports"], ["/strategies", "Strategies"]] as const) {
     await open(ana, path);
     await expect(ana.getByRole("heading", { level: 1 }), path).toContainText(title);
     await expect(ana.locator("main"), path).not.toContainText(/upgrade|subscri|free trial|payment method|\$14\.99|\$29\.99/i);
@@ -272,30 +276,39 @@ test("two users never reach each other's records, files or actions", async () =>
     await expect(ben.locator("body"), path).not.toContainText(/Ana Live|ANAUSD|Ana Plan|Ana Cruz/);
     expect(await ben.content(), path).not.toMatch(/Ana Live|ANAUSD|Ana Plan|Ana Cruz/);
   }
-  // Files, with each user's own session.
-  const mine = await ana.request.get(`/api/files/${ids.file}`, { maxRedirects: 0 });
-  expect(mine.status()).toBeLessThan(400);
-  expect((await ben.request.get(`/api/files/${ids.file}`, { maxRedirects: 0 })).status()).toBeGreaterThanOrEqual(400);
   // The export holds the user's own records only.
   const text = async (page: Page) => (await page.request.get("/api/account/export")).text();
   expect(await text(ana)).toContain("ANAUSD");
   expect(await text(ben)).not.toMatch(/ANAUSD|Ana Live|Ana Plan/);
 
-  // Ben sends Ana's own saved requests with his session: the same action, the same record ids.
+  // Ben sends Ana's own requests with his session: the same action, the same record ids.
   const sent: { url: string; headers: Record<string, string>; body: string }[] = [];
   ana.on("request", (r) => r.headers()["next-action"] && sent.push({ url: r.url(), headers: r.headers(), body: r.postData() ?? "" }));
+  const requestWith = async (...parts: string[]) => {
+    await expect.poll(() => sent.some((r) => parts.every((p) => r.body.includes(p)))).toBe(true);
+    return sent.find((r) => parts.every((p) => r.body.includes(p)))!;
+  };
+  const send = async (page: Page, r: (typeof sent)[number], body = r.body) =>
+    (await page.request.post(r.url, { headers: { "next-action": r.headers["next-action"], "content-type": r.headers["content-type"], accept: "text/x-component", origin: new URL(r.url).origin }, data: body })).text();
+
+  // A private file: its owner gets a short-lived address, the other user none, and no upload into it.
+  await open(ana, "/settings");
+  const view = await requestWith(ids.file);
+  expect(await send(ana, view)).toContain("token=");
+  expect(await send(ben, view)).not.toContain("token=");
+  expect((await ben.request.post(`/api/files/${ids.file}`, { data: makePng(6, 64, 64) })).status()).toBeGreaterThanOrEqual(400);
+
+  // A write into Ana's journal.
   await open(ana, `/journal/${ids.trade}`);
   await ana.getByPlaceholder("What was your setup and trade rationale?").fill("a private note");
   await ana.getByRole("button", { name: "Save journal" }).click();
   await expect.poll(async () => Number((await one("SELECT count(*) AS n FROM app.journal_entries WHERE trade_id = $1", [ids.trade])).n)).toBe(1);
-  const save = sent.find((r) => r.body.includes(ids.trade) && r.body.includes("private note"))!;
+  const save = await requestWith(ids.trade, "a private note");
   const before = await one("SELECT to_jsonb(j)::text AS row FROM app.journal_entries j WHERE trade_id = $1", [ids.trade]);
-  const answer = await ben.request.post(save.url, {
-    headers: { "next-action": save.headers["next-action"], "content-type": save.headers["content-type"], accept: "text/x-component", origin: new URL(save.url).origin },
-    data: save.body.replace("private note", "changed by Ben"),
-  });
-  expect(await answer.text()).not.toContain('"ok":true');
+  expect(await send(ben, save, save.body.replace("a private note", "changed by Ben"))).not.toContain('"ok":true');
   expect(await one("SELECT to_jsonb(j)::text AS row FROM app.journal_entries j WHERE trade_id = $1", [ids.trade])).toEqual(before);
+  // The same request works for Ana, so it was the user that was refused.
+  expect(await send(ana, save)).toContain('"ok":');
 });
 
 test("sessions are listed and end at once, and the password changes only with the old one", async ({ browser }) => {
