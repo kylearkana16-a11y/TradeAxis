@@ -404,6 +404,7 @@ test("deleting an account needs the password and the phrase, and removes everyth
   await expect(refused.getByRole("alert")).toContainText("Nothing was deleted");
   await shot(ana, "9-delete-refused");
   await refused.getByRole("button", { name: "Cancel" }).click();
+  await expect(refused).toHaveCount(0);
   const dialog = await start(ANA.password);
   await dialog.getByRole("button", { name: "Delete my account" }).click();
   await expect(ana).toHaveURL("/login?notice=deleted", { timeout: 60_000 });

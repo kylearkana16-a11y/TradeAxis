@@ -278,7 +278,8 @@ describe("validation races (deterministic)", () => {
     const trade = await addTrade(workspace, await addAccount(viewer));
     const a = png(20);
     const b = png(21, 300);
-    const r = await reserve(viewer, { purpose: "journal", targetId: trade, category: "Entry" }, a);
+    // Reserved at the larger size: more bytes than reserved are refused whoever comes first (P2K.4), which is not the race tested here.
+    const r = await reserve(viewer, { purpose: "journal", targetId: trade, category: "Entry" }, b);
     const results = await Promise.allSettled([files.storeFile(viewer, r.fileId, a), files.storeFile(viewer, r.fileId, b)]);
     // Either the second one lost the claim (refused) or it came after the first finished (a replay that stores nothing).
     expect(results.some((x) => x.status === "fulfilled")).toBe(true);
